@@ -261,7 +261,6 @@ test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_sou
         'server_id' => $this->source->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
-        'host_path' => '/mnt/skip-volume',
         'size_bytes' => 1024 * 1024 * 100,
     ]);
 
@@ -269,7 +268,6 @@ test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_sou
         'server_id' => $this->source->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
-        'host_path' => '/mnt/exclude-volume',
         'size_bytes' => 1024 * 1024 * 200,
     ]);
 
@@ -470,7 +468,6 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
         'server_id' => $this->source->id,
         'name' => 'Backup Skip Volume',
         'mount_path' => '/var/lib/backup-skip',
-        'host_path' => '/mnt/backup-skip',
         'size_bytes' => 1024 * 1024 * 100,
     ]);
 
@@ -478,7 +475,6 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
         'server_id' => $this->source->id,
         'name' => 'Backup Exclude Volume',
         'mount_path' => '/var/lib/backup-exclude',
-        'host_path' => '/mnt/backup-exclude',
         'size_bytes' => 1024 * 1024 * 200,
     ]);
 
@@ -566,7 +562,6 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
         'server_id' => $this->source->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
-        'host_path' => '/mnt/skip-volume',
         'size_bytes' => 1024 * 1024 * 100,
     ]);
 
@@ -574,7 +569,6 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
         'server_id' => $this->source->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
-        'host_path' => '/mnt/exclude-volume',
         'size_bytes' => 1024 * 1024 * 200,
     ]);
 
@@ -610,4 +604,126 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
     preg_match('/<button\b[^>]*data-test="confirm-migration"[^>]*>/', $html, $matches);
     expect($matches)->not->toBeEmpty();
     expect($matches[0])->toMatch('/\sdisabled(\s|=|>)/');
+});
+
+/**
+ * Test: The unresolved-sources callout is visible while the confirm action is
+ * blocked by empty deploy_source_path values.
+ */
+test('unresolved deploy sources callout is visible while the confirm action is blocked', function (): void {
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => null,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => null,
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    // The callout is rendered on the page (reachable without opening the modal).
+    $component->assertSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+    $component->assertSee('Skip Volume')
+        ->assertSee('/var/lib/skip')
+        ->assertSee('Exclude Volume')
+        ->assertSee('/var/lib/exclude');
+});
+
+/**
+ * Test: deployAfterRestore can be turned off while blocked by unresolved
+ * deploy sources, lifting the block.
+ */
+test('deploy after restore can be turned off while blocked by unresolved deploy sources', function (): void {
+    Queue::fake();
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => null,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => null,
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    expect($component->get('confirmBlocked'))->toBeTrue();
+    $component->assertSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+
+    // Turn the toggle off while blocked.
+    $component->set('deployAfterRestore', false);
+
+    expect($component->get('confirmBlocked'))->toBeFalse();
+    $component->assertDontSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+
+    // Confirming now dispatches the job with deployAfterRestore = false.
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) {
+        return $job->sourceServerId === $this->source->id
+            && $job->targetServerId === $this->target->id
+            && $job->backupId === null
+            && $job->deployAfterRestore === false;
+    });
 });

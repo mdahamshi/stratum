@@ -1489,3 +1489,156 @@ test('deploy source path update persists a valid absolute path on the plan item'
     $planItem->refresh();
     expect($planItem->deploy_source_path)->toBe('/var/www/app');
 });
+
+/**
+ * Test: the deploy source input's value attribute is the storage item host_path
+ * (not only the placeholder), seeded from the effective default.
+ */
+test('deploy source input value attribute is the storage item host_path', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Value Path Volume',
+        'mount_path' => '/var/lib/value',
+        'host_path' => '/mnt/value-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="deploy-source-'.$storage->id.'"', escape: false);
+
+    $html = $component->html();
+    preg_match(
+        '/<input\b[^>]*\sdata-test="deploy-source-'.$storage->id.'"[^>]*>/',
+        $html,
+        $matches,
+    );
+
+    expect($matches)->not->toBeEmpty();
+    expect($matches[0])->toContain('value="/mnt/value-volume"');
+});
+
+/**
+ * Test: typing a deploy source path enables open-migrate-confirm without a
+ * server round trip (component state merged into unresolvedDeploySources).
+ */
+test('typing a deploy source path enables the open-migrate-confirm button', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Untyped Volume',
+        'mount_path' => '/var/lib/untyped',
+        'host_path' => null,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    // The beforeEach plan's Cache EXCLUDE item has no host_path, so it would
+    // stay unresolved; drop it so this item is the only deploy source.
+    $this->planItem3->delete();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    $openButton = static function () use ($component): string {
+        $html = $component->html();
+        preg_match('/<button\b[^>]*\sdata-test="open-migrate-confirm"[^>]*>/', $html, $matches);
+        expect($matches)->not->toBeEmpty();
+
+        return $matches[0];
+    };
+
+    expect($openButton())->toMatch('/\sdisabled(\s|=|>)/');
+
+    // The source input binds wire:model.live.debounce.300ms (not wire:model.defer),
+    // so typing reaches updatedDeploySourcePaths without waiting for a poll request.
+    $deploySourceInput = static function () use ($component, $storage): string {
+        $html = $component->html();
+        preg_match(
+            '/<input\b[^>]*\sdata-test="deploy-source-'.$storage->id.'"[^>]*>/',
+            $html,
+            $matches,
+        );
+        expect($matches)->not->toBeEmpty();
+
+        return $matches[0];
+    };
+
+    expect($deploySourceInput())->toContain('wire:model.live.debounce.300ms');
+    expect($deploySourceInput())->not->toContain('wire:model.defer');
+
+    // Type a path into the deploy source input.
+    $component->set('deploySourcePaths.'.$planItem->id, '/typed/deploy/source');
+
+    expect($component->get('confirmBlocked'))->toBeFalse();
+    expect($openButton())->not->toMatch('/\sdisabled(\s|=|>)/');
+});
+
+/**
+ * Test: confirming without an edit persists the effective deploy source
+ * default (persisted deploy_source_path, else the storage item host_path).
+ */
+test('confirming without an edit persists the effective deploy source default', function (): void {
+    Queue::fake();
+
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Defaulted Volume',
+        'mount_path' => '/var/lib/defaulted',
+        'host_path' => '/mnt/defaulted-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    // The beforeEach plan's Cache EXCLUDE item has no host_path, so it would
+    // stay unresolved; drop it so this item is the only deploy source.
+    $this->planItem3->delete();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Seeded from the storage item host_path, so nothing is unresolved.
+    expect($component->get('confirmBlocked'))->toBeFalse();
+
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) {
+        return $job->sourceServerId === $this->source->id
+            && $job->targetServerId === $this->target->id
+            && $job->backupId === null;
+    });
+
+    $planItem->refresh();
+    expect($planItem->deploy_source_path)->toBe('/mnt/defaulted-volume');
+});
