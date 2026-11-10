@@ -1601,3 +1601,87 @@ it('falls back to plan image when application has no image_digest', function ():
         ->and($result['images']['db'])->toBe('postgres:15')
         ->and($result['images']['web'])->toBe('nginx:latest');
 });
+
+/**
+ * Tests for backup manifest image reference resolution in transformImages().
+ */
+it('uses backup manifest digest when present, winning over application image_digest and plan image', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Set a different image_digest on the application (should be overridden by manifest)
+    $dbApp->update(['image_digest' => 'postgres@sha256:app-digest-different-from-manifest']);
+
+    // Add manifest images entry with a digest for the db service
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'images' => [
+                [
+                    'application_id' => $dbApp->id,
+                    'container_name' => 'db',
+                    'compose_project' => 'my-stack',
+                    'compose_working_dir' => '/opt/stack',
+                    'compose_service' => 'db',
+                    'image' => 'postgres:15',
+                    'image_digest' => 'postgres@sha256:manifest-digest-wins',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // The manifest digest should win over both the application's image_digest and the plan image
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->and($result['images']['db'])->toBe('postgres@sha256:manifest-digest-wins')
+        // web should still use plan image (no manifest entry for web)
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});
+
+it('falls back to application image_digest when no manifest entry exists', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Set image_digest on the db app
+    $dbApp->update(['image_digest' => 'postgres@sha256:app-digest-fallback']);
+
+    // No manifest images entry for db
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should fall back to application's image_digest
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->and($result['images']['db'])->toBe('postgres@sha256:app-digest-fallback')
+        // web should still use plan image (no image_digest, no manifest entry)
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});
+
+it('falls back to plan image when no manifest entry and no application image_digest', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // dbApp has no image_digest (null by default)
+    // No manifest images entry
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should fall back to plan image
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->and($result['images']['db'])->toBe('postgres:15')
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});

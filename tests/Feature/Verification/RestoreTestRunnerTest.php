@@ -1828,3 +1828,43 @@ it('verifyApplication restore heartbeat advances the run updated_at during the r
 
     Carbon::setTestNow();
 });
+
+/**
+ * Tests for backup manifest image reference in verifyApplication().
+ */
+it('uses backup manifest digest for single-container docker run command when present', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Add manifest images entry with a digest for the application
+    $backup->update([
+        'manifest' => array_merge($backup->manifest ?? [], [
+            'images' => [
+                [
+                    'application_id' => $application->id,
+                    'container_name' => $application->container_name,
+                    'compose_project' => null,
+                    'compose_working_dir' => null,
+                    'compose_service' => null,
+                    'image' => 'lscr.io/linuxserver/jellyfin:latest',
+                    'image_digest' => 'lscr.io/linuxserver/jellyfin@sha256:manifest-digest-for-scratch',
+                ],
+            ],
+        ]),
+    ]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+    $target = $base."/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed, [
+        'snapshot_paths' => ['/srv/jellyfin'],
+    ]);
+
+    $runner->verifyApplication($server, $run, $backup, $application, $target, ['/srv/jellyfin'], false);
+
+    // The docker run command should end with the manifest digest, not the application's image
+    $runCmd = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+    expect($runCmd)->not->toBeNull()
+        ->and($runCmd)->toEndWith('lscr.io/linuxserver/jellyfin@sha256:manifest-digest-for-scratch');
+});

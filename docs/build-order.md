@@ -862,3 +862,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-842 Collect excluded-mount sources before deploy or migrate
 - 2026-11-10 task-843 Capture the running image reference in every backup
 - 2026-11-10 task-844 Pin captured digests into the staged compose files
+- 2026-11-10 task-845 Verification uses the backup image reference

@@ -11,6 +11,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Backup\BackupImageReferences;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Shared\ComposeInputResolver;
 use App\Support\ShellQuote;
@@ -169,7 +170,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         if ($droppedBinds !== []) {
             Log::warning('verification bind inputs dropped', ['host_paths' => $droppedBinds]);
         }
-        $images = $this->transformImages($plan['services'], $subjectApplications);
+        $images = $this->transformImages($plan['services'], $subjectApplications, $backup);
         $volumes = $plan['volumes']; // Already in correct shape
 
         // Mark each declared volume as restored or not, based on the snapshot's
@@ -436,22 +437,25 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
     /**
      * Transform services from plan format to verification runner images map.
      *
-     * Prefers the owning application's non-empty image_digest over the plan image reference.
-     * Keeps the plan image when the app has no digest or no matching compose_service.
+     * Prefers the backup manifest image reference (from BackupImageReferences)
+     * over the owning application's image_digest, which in turn is preferred
+     * over the plan image reference.
      *
      * @param  list<array{name: string, image: string, engine: string|null}>  $services
      * @param  Collection<int, Application>  $subjectApplications
      * @return array<string, string> compose service name => image
      */
-    private function transformImages(array $services, Collection $subjectApplications): array
+    private function transformImages(array $services, Collection $subjectApplications, Backup $backup): array
     {
-        // Build a lookup: compose_service => application (with image_digest)
+        // Build a lookup: compose_service => application
         $appByService = [];
         foreach ($subjectApplications as $app) {
             if ($app->compose_service !== null && $app->compose_service !== '') {
                 $appByService[$app->compose_service] = $app;
             }
         }
+
+        $backupImageReferences = BackupImageReferences::fromBackup($backup);
 
         $images = [];
         foreach ($services as $service) {
@@ -462,9 +466,17 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 continue;
             }
 
-            // Prefer the application's image_digest if it exists and is non-empty
+            // Prefer the backup manifest image reference if available
             if (isset($appByService[$serviceName])) {
                 $app = $appByService[$serviceName];
+                $backupReference = $backupImageReferences->referenceFor($app);
+                if ($backupReference !== '') {
+                    $images[$serviceName] = $backupReference;
+
+                    continue;
+                }
+
+                // Fall back to application's image_digest
                 $digest = $app->image_digest;
                 if ($digest !== null && $digest !== '') {
                     $images[$serviceName] = $digest;

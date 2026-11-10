@@ -32,6 +32,7 @@ use App\Models\VerificationRunApplication;
 use App\Models\VerificationRunStack;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupImageReferences;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -674,6 +675,9 @@ class RestoreTestRunner
         $error = null;
         $rtoSeconds = 0;
 
+        // Resolve the image reference from the backup manifest (or fallback)
+        $image = BackupImageReferences::fromBackup($backup)->referenceFor($application);
+
         try {
             // Step 1: restore data from backup into scratch target
 
@@ -723,10 +727,10 @@ class RestoreTestRunner
             $this->restoreSlice($server, $backup, $run, $target, $includes);
 
             // Step 2: spin up scratch container from application image and poll health
-            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems);
+            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems, $image);
 
             try {
-                $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), (string) $application->image);
+                $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), $image);
             } catch (\Throwable $e) {
                 if ($e instanceof ConnectionException
                     || ($e instanceof TimeoutException && str_starts_with($e->getMessage(), 'SSH connection to '))) {
@@ -826,7 +830,8 @@ class RestoreTestRunner
         Application $application,
         string $scratchContainer,
         string $target,
-        Collection|array $presentItems
+        Collection|array $presentItems,
+        string $image
     ): string {
         // Get the captured runtime env from the application record
         $envVars = $this->getCapturedRuntimeEnv($application);
@@ -849,7 +854,7 @@ class RestoreTestRunner
             .$envFlags
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
-            .' '.$application->image;
+            .' '.$image;
     }
 
     /**
