@@ -3,9 +3,11 @@
 namespace App\Services\Deploy;
 
 use App\Models\Application;
+use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Backup\BackupImageReferences;
 use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -73,6 +75,9 @@ class DeploymentPlanner
 
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
         $manifestDbDumps = $backup->manifest['db_dumps'] ?? [];
+
+        // Resolve backup image references for this restore's backup
+        $imageReferences = BackupImageReferences::fromBackup($backup);
 
         // Get all applications for the source server, grouped by compose_project
         /** @var Collection<int, Application> $allApplications */
@@ -243,6 +248,7 @@ class DeploymentPlanner
                 dumpProjectKey: $dumpProjectKey,
                 includeDatabaseVolumes: $isUnlabelled,
                 excludedSourcePaths: $excludedSourcePaths,
+                imageOverrides: $imageReferences->serviceDigests($project, $workingDir),
             );
 
             // Merge resolution error with builder errors

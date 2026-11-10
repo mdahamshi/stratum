@@ -37,6 +37,7 @@ class StackProjectPlanBuilder
      * @param  bool  $includeDatabaseVolumes  Whether to include database service volumes (true for unlabelled projects)
      * @param  bool  $requireDatabaseDumps  Whether to require db_dumps for database entries (true for deploy, false for verification)
      * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path for excluded mounts
+     * @param  array<string, string>  $imageOverrides  Map of compose_service => image digest reference from backup manifest
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -80,12 +81,14 @@ class StackProjectPlanBuilder
         bool $includeDatabaseVolumes = false,
         bool $requireDatabaseDumps = true,
         array $excludedSourcePaths = [],
+        array $imageOverrides = [],
     ): array {
         $services = [];
         foreach ($applications as $app) {
             $serviceName = $app->metadata['labels']['com.docker.compose.service'] ?? '';
-            $image = (string) ($app->image ?? '');
-            $engine = $image !== '' ? DatabaseContainerDetector::engineFor($image) : null;
+            $image = $imageOverrides[$serviceName] ?? (string) ($app->image ?? '');
+            // Engine is always derived from the Application image, not the override
+            $engine = $app->image !== '' ? DatabaseContainerDetector::engineFor((string) $app->image) : null;
             $services[] = [
                 'name' => $serviceName,
                 'image' => $image,

@@ -2114,4 +2114,194 @@ describe('DeploymentPlanner::build - unlabelled compose entries resolve data', f
             expect($bind['move'])->toBeTrue();
         });
     });
+
+    describe('DeploymentPlanner::build - backup image references', function (): void {
+        it('a backup manifest digest makes the project service image the digest while the engine stays derived from the Application image', function (): void {
+            // Add images to backup manifest
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [],
+                    'images' => [
+                        [
+                            'application_id' => null,
+                            'container_name' => 'web-app-web-1',
+                            'compose_project' => 'web-app',
+                            'compose_working_dir' => '/opt/web',
+                            'compose_service' => 'web',
+                            'image' => 'nginx:latest',
+                            'image_digest' => 'nginx@sha256:abc123def456',
+                        ],
+                    ],
+                ],
+            ]);
+
+            $app = Application::factory()->create([
+                'server_id' => $this->server->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-web-1',
+                'image' => 'nginx:1.24-alpine', // Different from manifest image
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'web']],
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            ];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Service image should be the digest from manifest
+            expect($project['services'])->toHaveCount(1);
+            $service = $project['services'][0];
+            expect($service['name'])->toBe('web');
+            expect($service['image'])->toBe('nginx@sha256:abc123def456');
+
+            // Engine should be derived from Application image (nginx), not from digest
+            expect($service['engine'])->toBeNull(); // nginx is not a database engine
+        });
+
+        it('no manifest entry keeps the Application image', function (): void {
+            // Backup manifest WITHOUT images entry
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [],
+                    // No 'images' key
+                ],
+            ]);
+
+            $app = Application::factory()->create([
+                'server_id' => $this->server->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-web-1',
+                'image' => 'nginx:1.24-alpine',
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'web']],
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+            ];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Service image should be the Application image
+            expect($project['services'])->toHaveCount(1);
+            $service = $project['services'][0];
+            expect($service['name'])->toBe('web');
+            expect($service['image'])->toBe('nginx:1.24-alpine');
+
+            // Engine should be derived from Application image
+            expect($service['engine'])->toBeNull();
+        });
+
+        it('database service uses digest for image but engine from Application image', function (): void {
+            // Add images to backup manifest with postgres digest
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [
+                        [
+                            'compose_project' => 'web-app',
+                            'service' => 'db',
+                            'container_name' => 'web-app-db-1',
+                            'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'images' => [
+                        [
+                            'application_id' => null,
+                            'container_name' => 'web-app-db-1',
+                            'compose_project' => 'web-app',
+                            'compose_working_dir' => '/opt/web',
+                            'compose_service' => 'db',
+                            'image' => 'postgres:16-alpine',
+                            'image_digest' => 'postgres@sha256:dbdigest789',
+                        ],
+                    ],
+                ],
+            ]);
+
+            $dbApp = Application::factory()->create([
+                'server_id' => $this->server->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-db-1',
+                'image' => 'postgres:15-alpine', // Different major version
+                'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n",
+            ];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Service image should be the digest from manifest
+            expect($project['services'])->toHaveCount(1);
+            $service = $project['services'][0];
+            expect($service['name'])->toBe('db');
+            expect($service['image'])->toBe('postgres@sha256:dbdigest789');
+
+            // Engine should be derived from Application image (postgres), not from digest
+            expect($service['engine'])->toBe('postgres');
+        });
+    });
 });

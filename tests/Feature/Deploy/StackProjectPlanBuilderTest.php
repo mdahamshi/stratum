@@ -737,3 +737,163 @@ it('emits multiple issues when both volume and database failures occur', functio
     expect($dbIssue->volumeName)->toBeNull();
     expect($dbIssue->service)->toBe('db');
 });
+
+describe('StackProjectPlanBuilder::build - image overrides', function (): void {
+    it('an override map sets the service image without changing the engine', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:1.24-alpine',
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'web']],
+        ]);
+
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+
+        // Pass imageOverrides with digests for both services
+        $imageOverrides = [
+            'web' => 'nginx@sha256:webdigest123',
+            'db' => 'postgres@sha256:dbdigest456',
+        ];
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$webApp, $dbApp],
+            storageItems: collect([
+                $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+            ]),
+            manifestDbDumps: $this->backup->manifest['db_dumps'] ?? [],
+            dumpProjectKey: 'web-app',
+            imageOverrides: $imageOverrides,
+        );
+
+        // Both services should have the override images
+        expect($project['services'])->toHaveCount(2);
+
+        $webService = collect($project['services'])->firstWhere('name', 'web');
+        expect($webService)->not->toBeNull();
+        expect($webService['image'])->toBe('nginx@sha256:webdigest123');
+        // Engine should be derived from Application image (nginx:1.24-alpine -> null)
+        expect($webService['engine'])->toBeNull();
+
+        $dbService = collect($project['services'])->firstWhere('name', 'db');
+        expect($dbService)->not->toBeNull();
+        expect($dbService['image'])->toBe('postgres@sha256:dbdigest456');
+        // Engine should be derived from Application image (postgres:15-alpine -> postgres)
+        expect($dbService['engine'])->toBe('postgres');
+    });
+
+    it('service without override uses Application image', function (): void {
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:1.24-alpine',
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'web']],
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+
+        // Empty imageOverrides
+        $imageOverrides = [];
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$app],
+            storageItems: collect([$app->id => StorageItem::where('application_id', $app->id)->get()]),
+            manifestDbDumps: [],
+            dumpProjectKey: 'web-app',
+            imageOverrides: $imageOverrides,
+        );
+
+        expect($project['services'])->toHaveCount(1);
+        $service = $project['services'][0];
+        expect($service['name'])->toBe('web');
+        expect($service['image'])->toBe('nginx:1.24-alpine');
+        expect($service['engine'])->toBeNull();
+    });
+});
