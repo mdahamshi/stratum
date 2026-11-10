@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use App\Models\Application;
+use App\Models\Backup;
 use App\Models\StorageItem;
+use App\Services\Backup\BackupImageReferences;
 
 /**
  * Builds a docker run command for relaunching a restored application.
@@ -13,6 +15,7 @@ use App\Models\StorageItem;
  * - An Application (with its runtime_env KEY=VALUE list and image)
  * - The application's StorageItem rows (for volume mounts)
  * - The list of host paths that were actually restored (from the backup plan's included items)
+ * - Optionally a Backup to resolve the image reference from the manifest
  */
 final class RestoreRelaunchCommandBuilder
 {
@@ -54,9 +57,10 @@ final class RestoreRelaunchCommandBuilder
      * @param  Application  $application  The application to relaunch
      * @param  iterable<StorageItem>  $storageItems  Storage items belonging to the application
      * @param  iterable<string|null>  $restoredPaths  Host paths that were actually restored (from backup plan's included items)
+     * @param  Backup|null  $backup  Optional backup to resolve image reference from manifest
      * @return string The complete docker run command
      */
-    public function build(string $targetPath, Application $application, iterable $storageItems, iterable $restoredPaths = []): string
+    public function build(string $targetPath, Application $application, iterable $storageItems, iterable $restoredPaths = [], ?Backup $backup = null): string
     {
         $containerName = $application->slug.'-restored';
 
@@ -90,9 +94,18 @@ final class RestoreRelaunchCommandBuilder
             }
         }
 
+        // Resolve image: from backup manifest if provided, otherwise from application
+        $image = $application->image;
+        if ($backup !== null) {
+            $manifestImage = BackupImageReferences::fromBackup($backup)->referenceFor($application);
+            if ($manifestImage !== '') {
+                $image = $manifestImage;
+            }
+        }
+
         return "docker run -d --name {$containerName}"
             .$envFlags
             .$mountFlags
-            .' '.ShellQuote::quote($application->image);
+            .' '.ShellQuote::quote($image);
     }
 }

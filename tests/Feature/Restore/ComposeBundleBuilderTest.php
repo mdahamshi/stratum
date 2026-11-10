@@ -439,3 +439,55 @@ it('build() builds both projects when the second project file contains a custom 
         ->and($result[1]['project'])->toBe('db')
         ->and($result[1]['files'][0]['yaml'])->toContain('!reset');
 });
+
+it('build() preserves a pinned digest in the service image', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    // Compose file with a pinned digest in the service image
+    $composeYaml = "services:\n  web:\n    image: nginx@sha256:abcdef1234567890abcdef1234567890abcdef12\n    volumes:\n      - /data/app:/var/www\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            '/opt/app/docker-compose.yml' => $composeYaml,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    // The pinned digest should remain unchanged in the built bundle (YAML dumper quotes the value)
+    expect($result[0]['files'][0]['yaml'])->toContain("image: 'nginx@sha256:abcdef1234567890abcdef1234567890abcdef12'")
+        ->and($result[0]['files'][0]['yaml'])->toContain('/var/tmp/restore/1/data/app:/var/www');
+});

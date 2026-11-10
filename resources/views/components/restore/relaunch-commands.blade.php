@@ -8,7 +8,7 @@
             </flux:text>
             @foreach ($applications as $app)
                 @php
-                    $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredPaths);
+                    $command = app(\App\Support\RestoreRelaunchCommandBuilder::class)->build($restore->target_path, $app, $app->storageItems()->whereNotNull('host_path')->get(), $restoredPaths, $restore->backup);
                 @endphp
                 <div class="mb-3 last:mb-0">
                     <div class="flex flex-wrap items-start justify-between gap-2 mb-1">

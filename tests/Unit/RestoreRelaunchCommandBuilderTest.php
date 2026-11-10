@@ -1,11 +1,15 @@
 <?php
 
 use App\Models\Application;
+use App\Models\Backup;
+use App\Models\Server;
 use App\Models\StorageItem;
 use App\Support\RestoreRelaunchCommandBuilder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 uses(TestCase::class);
+uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->builder = new RestoreRelaunchCommandBuilder;
@@ -230,4 +234,127 @@ test('build: empty restoredPaths produces no -v flags at all', function (): void
 
     expect($command)->not->toContain('-v')
         ->and($command)->toBe("docker run -d --name my-app-restored 'nginx:latest'");
+});
+
+describe('build with backup image reference', function () {
+    beforeEach(function () {
+        $this->server = Server::factory()->create();
+        $this->application = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'slug' => 'my-app',
+            'image' => 'nginx:latest',
+            'image_digest' => 'nginx@sha256:app-digest',
+            'runtime_env' => [],
+        ]);
+    });
+
+    it('uses backup manifest digest when present', function () {
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'manifest' => [
+                'images' => [
+                    [
+                        'application_id' => $this->application->id,
+                        'container_name' => 'my-app',
+                        'compose_project' => null,
+                        'compose_working_dir' => null,
+                        'compose_service' => null,
+                        'image' => 'nginx:latest',
+                        'image_digest' => 'nginx@sha256:manifest-digest',
+                    ],
+                ],
+            ],
+        ]);
+
+        $command = $this->builder->build('/restored/tree', $this->application, [], [], $backup);
+
+        expect($command)->toContain("'nginx@sha256:manifest-digest'");
+    });
+
+    it('uses Application image when no backup is passed', function () {
+        $command = $this->builder->build('/restored/tree', $this->application, [], []);
+
+        expect($command)->toContain("'nginx:latest'");
+    });
+
+    it('falls back to Application image_digest when backup has no matching entry', function () {
+        // Backup with a different application's image
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'manifest' => [
+                'images' => [
+                    [
+                        'application_id' => 999, // Different app id
+                        'container_name' => 'other-app',
+                        'compose_project' => null,
+                        'compose_working_dir' => null,
+                        'compose_service' => null,
+                        'image' => 'redis:latest',
+                        'image_digest' => 'redis@sha256:other-digest',
+                    ],
+                ],
+            ],
+        ]);
+
+        $command = $this->builder->build('/restored/tree', $this->application, [], [], $backup);
+
+        // Should fall back to application's image_digest since no matching manifest entry
+        expect($command)->toContain("'nginx@sha256:app-digest'");
+    });
+
+    it('falls back to Application image when backup has no matching entry and no Application image_digest', function () {
+        $appWithoutDigest = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'slug' => 'app-no-digest',
+            'image' => 'mysql:8.0',
+            'image_digest' => null,
+            'runtime_env' => [],
+        ]);
+
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'manifest' => [
+                'images' => [
+                    [
+                        'application_id' => 999,
+                        'container_name' => 'other-app',
+                        'compose_project' => null,
+                        'compose_working_dir' => null,
+                        'compose_service' => null,
+                        'image' => 'redis:latest',
+                        'image_digest' => 'redis@sha256:other-digest',
+                    ],
+                ],
+            ],
+        ]);
+
+        $command = $this->builder->build('/restored/tree', $appWithoutDigest, [], [], $backup);
+
+        // Should fall back to application's image since no matching manifest entry and no image_digest
+        expect($command)->toContain("'mysql:8.0'");
+    });
+
+    it('falls back to Application image_digest when backup has matching entry with image but no digest', function () {
+        $backup = Backup::factory()->create([
+            'server_id' => $this->server->id,
+            'manifest' => [
+                'images' => [
+                    [
+                        'application_id' => $this->application->id,
+                        'container_name' => 'my-app',
+                        'compose_project' => null,
+                        'compose_working_dir' => null,
+                        'compose_service' => null,
+                        'image' => 'nginx:alpine',
+                        'image_digest' => null,
+                    ],
+                ],
+            ],
+        ]);
+
+        $command = $this->builder->build('/restored/tree', $this->application, [], [], $backup);
+
+        // Application.image_digest takes precedence over manifest image when no manifest digest
+        expect($command)->toContain("'nginx@sha256:app-digest'");
+    });
 });
