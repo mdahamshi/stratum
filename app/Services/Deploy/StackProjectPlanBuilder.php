@@ -6,8 +6,6 @@ use App\Data\Deploy\StackPlanIssue;
 use App\Enums\MountType;
 use App\Enums\StackPlanIssueKind;
 use App\Models\Application;
-use App\Models\Backup;
-use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Backup\DatabaseContainerDetector;
 use App\Services\Shared\ComposeInputResolver;
@@ -65,8 +63,6 @@ class StackProjectPlanBuilder
      * }
      */
     public function build(
-        Server $sourceServer,
-        Backup $backup,
         string $targetPath,
         string $projectName,
         string $workingDir,
@@ -242,7 +238,7 @@ class StackProjectPlanBuilder
     {
         // First, parse only this project's compose YAML to get declared volumes
         /** @var array<string, array{external: bool, name?: string}> $declaredVolumes */
-        $declaredVolumes = $this->parseDeclaredVolumes($project, $composeYaml, $targetPath, $projectComposePaths);
+        $declaredVolumes = $this->parseDeclaredVolumes($composeYaml, $projectComposePaths);
 
         $volumeMap = [];
 
@@ -316,7 +312,7 @@ class StackProjectPlanBuilder
      * @param  list<string>  $projectComposePaths
      * @return array<string, array{external: bool, name?: string}>
      */
-    private function parseDeclaredVolumes(string $project, array $composeYaml, string $targetPath, array $projectComposePaths): array
+    private function parseDeclaredVolumes(array $composeYaml, array $projectComposePaths): array
     {
         /** @var array<string, array{external: bool, name?: string}> $volumes */
         $volumes = [];
@@ -506,7 +502,7 @@ class StackProjectPlanBuilder
             }
 
             $volumeKeys = $this->getDatabaseServiceVolumeKeys($project, $serviceName, $composeYaml, $projectComposePaths);
-            $declaredVolumes = $this->parseDeclaredVolumes($project, $composeYaml, $targetPath, $projectComposePaths);
+            $declaredVolumes = $this->parseDeclaredVolumes($composeYaml, $projectComposePaths);
             $volumeDeclarations = [];
             foreach ($volumeKeys as $key) {
                 $volumeDeclarations[$key] = $declaredVolumes[$key] ?? ['external' => false];

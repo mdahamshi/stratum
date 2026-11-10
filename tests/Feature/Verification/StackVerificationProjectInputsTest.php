@@ -730,7 +730,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
     $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
     $sharedBuilder->shouldReceive('build')
         ->once()
-        ->andReturnUsing(function ($source, $backup, $targetPath, $projectName, $workingDir, $slug, $deployPath, $composeDir, $composeYaml, $projectComposePaths, $envPath, $applications, $storageItems, $manifestDbDumps, $dumpProjectKey, $includeDatabaseVolumes) {
+        ->andReturnUsing(function ($targetPath, $projectName, $workingDir, $slug, $deployPath, $composeDir, $composeYaml, $projectComposePaths, $envPath, $applications, $storageItems, $manifestDbDumps, $dumpProjectKey, $includeDatabaseVolumes) {
             // Verify key parameters passed to shared builder
             expect($projectName)->toBe('my-stack');
             expect($workingDir)->toBe('/opt/stack');

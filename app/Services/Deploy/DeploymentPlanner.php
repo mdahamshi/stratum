@@ -227,8 +227,6 @@ class DeploymentPlanner
 
             // Delegate to shared StackProjectPlanBuilder for per-project construction
             $projectPlan = $this->stackProjectPlanBuilder->build(
-                sourceServer: $sourceServer,
-                backup: $backup,
                 targetPath: $targetPath,
                 projectName: $project,
                 workingDir: $workingDir,

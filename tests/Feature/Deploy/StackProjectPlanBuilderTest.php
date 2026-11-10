@@ -111,8 +111,6 @@ it('builds project with binds, volumes, and databases', function (): void {
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -201,8 +199,6 @@ it('handles multi-document compose parsing', function (): void {
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -268,8 +264,6 @@ it('preserves external from any document in multi-document compose', function ()
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -353,8 +347,6 @@ it('database bind at PGDATA yields move=false while init bind yields move=true',
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -424,8 +416,6 @@ it('emits UndeclaredVolume issue with correct context and message', function ():
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -496,8 +486,6 @@ it('emits ExternalVolume issue with correct context and message', function (): v
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -562,8 +550,6 @@ it('emits MissingDump issue with correct context and message', function (): void
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -637,8 +623,6 @@ it('emits CredentialDerivation issue with correct context and message', function
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',
@@ -719,8 +703,6 @@ it('emits multiple issues when both volume and database failures occur', functio
     $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
-        sourceServer: $this->server,
-        backup: $this->backup,
         targetPath: '/var/tmp/stratum/restores/1/1/1',
         projectName: 'web-app',
         workingDir: '/opt/web',

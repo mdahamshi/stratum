@@ -123,8 +123,6 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         // Verification includes database volumes (they're needed for DB boot)
         // requireDatabaseDumps=false so DB entries are built even without dumps (boot from restored volume)
         $plan = $this->planBuilder->build(
-            $source,
-            $backup,
             $restoredRoot,
             $projectName,
             $workingDir,
