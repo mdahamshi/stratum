@@ -856,3 +856,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-834 Drop the unused StackProjectPlanBuilder parameters
 - 2026-11-10 task-837 Capture the running image digest during discovery
 - 2026-11-10 task-838 Pin stack verification to the running image digest
+- 2026-11-10 task-839 Classify skipped binds by host path type for verification

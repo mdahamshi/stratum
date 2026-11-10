@@ -43,6 +43,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      *     composeYaml: array<string, string>,
      *     bindMap: array<string, string>,
      *     droppedBinds?: list<string>,
+     *     emptyBindMounts?: array<string, string>,
      *     images: array<string, string>,
      *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
@@ -161,9 +162,10 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         // 7. Transform plan output to verification runner shapes
-        $bindTransform = $this->transformBinds($plan['binds'], $restoredRoot, $snapshotPaths);
+        $bindTransform = $this->transformBinds($plan['binds'], $restoredRoot, $snapshotPaths, $source);
         $bindMap = $bindTransform['bindMap'];
         $droppedBinds = $bindTransform['droppedBinds'];
+        $emptyBindMounts = $bindTransform['emptyBindMounts'];
         if ($droppedBinds !== []) {
             Log::warning('verification bind inputs dropped', ['host_paths' => $droppedBinds]);
         }
@@ -208,6 +210,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             'composeYaml' => $composeYaml,
             'bindMap' => $bindMap,
             'droppedBinds' => $droppedBinds,
+            'emptyBindMounts' => $emptyBindMounts,
             'images' => $images,
             'volumes' => $volumes,
             'envPath' => $envPath,
@@ -373,16 +376,18 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      * Transform binds from plan format to verification runner format.
      *
      * Partitions binds into those whose host_path is restored (mapped into
-     * bindMap) and those that are not (collected, deduplicated, in droppedBinds).
+     * bindMap) and those that are not (classified into droppedBinds or
+     * emptyBindMounts based on a read-only directory probe).
      *
      * @param  list<array{host_path: string, source: string, destination: string, move: bool}>  $binds
      * @param  list<string>|null  $snapshotPaths
-     * @return array{bindMap: array<string, string>, droppedBinds: list<string>}
+     * @return array{bindMap: array<string, string>, droppedBinds: list<string>, emptyBindMounts: array<string, string>}
      */
-    private function transformBinds(array $binds, string $restoredRoot, ?array $snapshotPaths = null): array
+    private function transformBinds(array $binds, string $restoredRoot, ?array $snapshotPaths, Server $server): array
     {
         $bindMap = [];
         $droppedBinds = [];
+        $emptyBindMounts = [];
         $seen = [];
 
         foreach ($binds as $bind) {
@@ -408,12 +413,24 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             } else {
                 if (! isset($seen[$hostPath])) {
                     $seen[$hostPath] = true;
-                    $droppedBinds[] = $hostPath;
+
+                    // Probe the host path: test -d to check if it's a directory
+                    $quotedPath = ShellQuote::quote($hostPath);
+                    $result = $this->executor->execute($server, 'test -d '.$quotedPath);
+
+                    if (! $result->failed()) {
+                        // It's a directory - add to emptyBindMounts with a stable compose-safe key
+                        $key = 'bind_'.substr(sha1($hostPath), 0, 10);
+                        $emptyBindMounts[$hostPath] = $key;
+                    } else {
+                        // Not a directory (or doesn't exist) - add to droppedBinds
+                        $droppedBinds[] = $hostPath;
+                    }
                 }
             }
         }
 
-        return ['bindMap' => $bindMap, 'droppedBinds' => $droppedBinds];
+        return ['bindMap' => $bindMap, 'droppedBinds' => $droppedBinds, 'emptyBindMounts' => $emptyBindMounts];
     }
 
     /**

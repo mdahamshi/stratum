@@ -88,6 +88,13 @@ function makeInputsExecutor(Server $server, array &$executed, array $fileContent
                 return new CommandResult(1, '', 'No such file or directory');
             }
 
+            // test -d for directory probe (verification bind classification)
+            if (str_starts_with($command, 'test -d ')) {
+                // By default, return failure (not a directory) for unknown paths
+                // This matches the common case of skipped binds being files like /etc/localtime
+                return new CommandResult(1, '', 'Not a directory');
+            }
+
             // df -Pk for any disk space checks
             if (str_contains($command, 'df -Pk')) {
                 return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
@@ -1243,6 +1250,216 @@ it('passes the passed project name and working dir through unchanged', function 
 
     expect($result['projectName'])->toBe('passed-project')
         ->and($result['workingDir'])->toBe('/passed/dir');
+});
+
+/**
+ * Tests for emptyBindMounts classification of skipped binds.
+ */
+it('classifies a skipped directory bind into emptyBindMounts with stable key, not in bindMap', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a bind mount whose host_path is NOT under any snapshot root
+    // and is a directory (test -d succeeds)
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'config-dir-bind',
+        'mount_path' => '/etc/myapp',
+        'host_path' => '/etc/myapp',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Mock executor that returns success for 'test -d /etc/myapp'
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            // cat commands for reading restored compose files and .env
+            if (str_starts_with($command, 'cat ')) {
+                if (str_contains($command, 'docker-compose.yml')) {
+                    return new CommandResult(0, "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - web-cache:/var/cache/nginx\nvolumes:\n  postgres-data: null\n  web-cache: null\n");
+                }
+                if (str_contains($command, '.env')) {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n");
+                }
+
+                return new CommandResult(1, '', 'No such file or directory');
+            }
+
+            // test -d for directory probe
+            if (str_starts_with($command, 'test -d ')) {
+                // Probe for /etc/myapp - succeeds (it's a directory)
+                if (str_contains($command, '/etc/myapp')) {
+                    return new CommandResult(0, '');
+                }
+
+                return new CommandResult(1, '', 'Not a directory');
+            }
+
+            // df -Pk for any disk space checks
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
+        '/var/lib/docker/volumes/postgres-data/_data',
+    ]);
+
+    // The skipped directory bind should be in emptyBindMounts with a stable key
+    $expectedKey = 'bind_'.substr(sha1('/etc/myapp'), 0, 10);
+    expect($result['emptyBindMounts'])->toBeArray()
+        ->toHaveKey('/etc/myapp')
+        ->and($result['emptyBindMounts']['/etc/myapp'])->toBe($expectedKey)
+        ->and($result['bindMap'])->not->toHaveKey('/etc/myapp')
+        ->and($result['droppedBinds'])->not->toContain('/etc/myapp');
+});
+
+it('classifies a skipped non-directory bind (file) into droppedBinds, not in emptyBindMounts', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a bind mount whose host_path is a file (test -d fails)
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'localtime-bind',
+        'mount_path' => '/etc/localtime',
+        'host_path' => '/etc/localtime',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Mock executor that returns failure for 'test -d /etc/localtime'
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            // cat commands for reading restored compose files and .env
+            if (str_starts_with($command, 'cat ')) {
+                if (str_contains($command, 'docker-compose.yml')) {
+                    return new CommandResult(0, "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - web-cache:/var/cache/nginx\nvolumes:\n  postgres-data: null\n  web-cache: null\n");
+                }
+                if (str_contains($command, '.env')) {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n");
+                }
+
+                return new CommandResult(1, '', 'No such file or directory');
+            }
+
+            // test -d for directory probe
+            if (str_starts_with($command, 'test -d ')) {
+                // Probe for /etc/localtime - fails (it's a file)
+                if (str_contains($command, '/etc/localtime')) {
+                    return new CommandResult(1, '', 'Not a directory');
+                }
+
+                return new CommandResult(1, '', 'Not a directory');
+            }
+
+            // df -Pk for any disk space checks
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
+        '/var/lib/docker/volumes/postgres-data/_data',
+    ]);
+
+    // The skipped file bind should be in droppedBinds, NOT in emptyBindMounts
+    expect($result['droppedBinds'])->toBe(['/etc/localtime'])
+        ->and($result['emptyBindMounts'])->toBe([])
+        ->and($result['bindMap'])->not->toHaveKey('/etc/localtime');
+});
+
+it('keeps a restored bind in bindMap (not in emptyBindMounts or droppedBinds)', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a bind mount whose host_path IS under a snapshot root
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $dbApp->id,
+        'name' => 'nginx-conf-bind',
+        'mount_path' => '/etc/nginx/conf.d',
+        'host_path' => '/etc/nginx/conf.d',
+        'mount_type' => MountType::BIND,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $bindStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Mock executor - no test -d should be called since it's under snapshot root
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            // cat commands for reading restored compose files and .env
+            if (str_starts_with($command, 'cat ')) {
+                if (str_contains($command, 'docker-compose.yml')) {
+                    return new CommandResult(0, "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - web-cache:/var/cache/nginx\nvolumes:\n  postgres-data: null\n  web-cache: null\n");
+                }
+                if (str_contains($command, '.env')) {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n");
+                }
+
+                return new CommandResult(1, '', 'No such file or directory');
+            }
+
+            // df -Pk for any disk space checks
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
+            // Should NOT call test -d for restored binds
+            if (str_starts_with($command, 'test -d ')) {
+                throw new RuntimeException("Unexpected test -d command for restored bind: {$command}");
+            }
+
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
+        '/etc',
+    ]);
+
+    // The restored bind should be in bindMap, NOT in emptyBindMounts or droppedBinds
+    expect($result['bindMap'])->toHaveKey('/etc/nginx/conf.d')
+        ->and($result['bindMap']['/etc/nginx/conf.d'])->toBe('/restored/etc/nginx/conf.d')
+        ->and($result['emptyBindMounts'])->toBe([])
+        ->and($result['droppedBinds'])->toBe([]);
 });
 
 it('skips a missing compose file (ENOENT) without throwing', function (): void {

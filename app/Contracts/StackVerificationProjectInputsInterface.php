@@ -21,6 +21,7 @@ interface StackVerificationProjectInputsInterface
      *     composeYaml: array<string, string>,
      *     bindMap: array<string, string>,
      *     droppedBinds?: list<string>,
+     *     emptyBindMounts?: array<string, string>,
      *     images: array<string, string>,
      *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
