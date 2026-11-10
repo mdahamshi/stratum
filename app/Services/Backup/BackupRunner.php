@@ -203,7 +203,8 @@ class BackupRunner
 
             // Stage compose project files
             $backup->update(['phase' => BackupPhase::STAGING_COMPOSE]);
-            $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir);
+            $imageReferences = BackupImageReferences::fromEntries($captureResult['containers']);
+            $composeFileResults = $this->composeStagingEngine->runStaging($server, $backup->getKey(), $composeStagingDir, $imageReferences);
 
             // Initialize restic repository
             $repoConfig = $this->resticRepository->build($repository);
@@ -565,7 +566,7 @@ class BackupRunner
      * Best-effort, never-throw: any failure is logged and returned with
      * status 'failed' — a failed capture must never fail a backup.
      *
-     * @return array{status: 'ok'|'failed', reason: string|null, containers: list<array>}
+     * @return array{status: 'ok'|'failed', reason: string|null, containers: list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>}
      */
     private function refreshCapturedRuntimeEnvs(Server $server): array
     {

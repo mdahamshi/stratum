@@ -17,6 +17,9 @@ use Illuminate\Support\Facades\Config;
  * each listed file plus the working_dir's .env (when present) through
  * ServerExecutor::execute (cat; parse on Laravel side) and writes content
  * under backup.staging_dir/<server id>/<backup id>/compose/<project>/<file basename>.
+ *
+ * When BackupImageReferences is provided, pins captured image digests into
+ * compose files before staging (never pins .env files).
  */
 class ComposeStagingEngine
 {
@@ -27,6 +30,7 @@ class ComposeStagingEngine
     /**
      * Stage compose files for all applications on the server.
      *
+     * @param  ?BackupImageReferences  $imageReferences  Optional captured image references for pinning digests into compose files
      * @return list<array{
      *     project: string,
      *     working_dir: string,
@@ -35,7 +39,7 @@ class ComposeStagingEngine
      *     reason?: string
      * }>
      */
-    public function runStaging(Server $server, int $backupId, string $stagingBaseDir): array
+    public function runStaging(Server $server, int $backupId, string $stagingBaseDir, ?BackupImageReferences $imageReferences = null): array
     {
         $applications = Application::where('server_id', $server->getKey())
             ->whereNull('archived_at')
@@ -89,7 +93,7 @@ class ComposeStagingEngine
         }
 
         foreach ($groups as $group) {
-            $result = $this->stageGroup($server, $backupId, $stagingBaseDir, $group['project'], $group['working_dir'], $group['config_files']);
+            $result = $this->stageGroup($server, $backupId, $stagingBaseDir, $group['project'], $group['working_dir'], $group['config_files'], $imageReferences);
             $results[] = $result;
         }
 
@@ -109,6 +113,7 @@ class ComposeStagingEngine
         string $project,
         string $workingDir,
         array $configFiles,
+        ?BackupImageReferences $imageReferences = null,
     ): array {
 
         // Sanitize project name for filesystem safety
@@ -137,6 +142,9 @@ class ComposeStagingEngine
         /** @var list<string> $seenSourcePaths */
         $seenSourcePaths = [];
 
+        // Compute service digests for this project/working_dir group
+        $serviceDigests = $imageReferences?->serviceDigests($project, $workingDir) ?? [];
+
         // Stage each compose config file
         foreach ($configFiles as $configFile) {
             $sourcePath = $this->resolveSourcePath($workingDir, $configFile);
@@ -146,7 +154,7 @@ class ComposeStagingEngine
             $seenSourcePaths[] = $sourcePath;
             $destPath = "{$composeStagingDir}/".basename($configFile);
 
-            $stageResult = $this->stageFile($server, $sourcePath, $destPath);
+            $stageResult = $this->stageFile($server, $sourcePath, $destPath, $serviceDigests, true);
             if ($stageResult['success']) {
                 $stagedFiles[] = $destPath;
             } else {
@@ -165,7 +173,8 @@ class ComposeStagingEngine
         if ($envSourcePath !== null) {
             $envDestPath = "{$composeStagingDir}/.env";
 
-            $stageResult = $this->stageFile($server, $envSourcePath, $envDestPath);
+            // Never pin .env files - pass empty array for serviceDigests
+            $stageResult = $this->stageFile($server, $envSourcePath, $envDestPath, [], false);
             if ($stageResult['success']) {
                 $stagedFiles[] = $envDestPath;
             } else {
@@ -191,9 +200,11 @@ class ComposeStagingEngine
     /**
      * Stage a single file from source to destination.
      *
+     * @param  array<string, string>  $serviceDigests  Service name => digest reference (only for compose files, empty for .env)
+     * @param  bool  $isComposeFile  Whether this is a compose file (vs .env)
      * @return array{success: bool, reason?: string}
      */
-    private function stageFile(Server $server, string $sourcePath, string $destPath): array
+    private function stageFile(Server $server, string $sourcePath, string $destPath, array $serviceDigests, bool $isComposeFile): array
     {
         // First check if file exists
         $testResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($sourcePath).' && echo OK');
@@ -209,7 +220,7 @@ class ComposeStagingEngine
                 $sidecarResult = $this->readViaDockerSidecar($server, $sourcePath);
                 if ($sidecarResult['success'] && isset($sidecarResult['content'])) {
                     // Stage the content from sidecar read
-                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath);
+                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath, $serviceDigests, $isComposeFile);
                 }
 
                 // Sidecar also failed - fail with combined reason
@@ -237,7 +248,7 @@ class ComposeStagingEngine
             if ($isPermissionDenied) {
                 $sidecarResult = $this->readViaDockerSidecar($server, $sourcePath);
                 if ($sidecarResult['success'] && isset($sidecarResult['content'])) {
-                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath);
+                    return $this->writeAndVerify($server, $sidecarResult['content'], $destPath, $serviceDigests, $isComposeFile);
                 }
 
                 return [
@@ -254,26 +265,8 @@ class ComposeStagingEngine
 
         // Write to destination using base64 to avoid shell escaping issues
         $content = $catResult->stdout;
-        $encodedContent = base64_encode($content);
-        $writeResult = $this->executor->execute($server, 'echo '.ShellQuote::quote($encodedContent).' | base64 -d > '.ShellQuote::quote($destPath));
 
-        if ($writeResult->failed()) {
-            return [
-                'success' => false,
-                'reason' => $writeResult->stderr ?: 'Failed to write file',
-            ];
-        }
-
-        // Verify write
-        $verifyResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($destPath).' && echo OK');
-        if ($verifyResult->failed() || trim($verifyResult->stdout) !== 'OK') {
-            return [
-                'success' => false,
-                'reason' => 'File not created at destination',
-            ];
-        }
-
-        return ['success' => true];
+        return $this->writeAndVerify($server, $content, $destPath, $serviceDigests, $isComposeFile);
     }
 
     /**
@@ -308,10 +301,19 @@ class ComposeStagingEngine
     /**
      * Write content to destination and verify.
      *
+     * @param  array<string, string>  $serviceDigests  Service name => digest reference
+     * @param  bool  $isComposeFile  Whether this is a compose file (vs .env)
      * @return array{success: bool, reason?: string}
      */
-    private function writeAndVerify(Server $server, string $content, string $destPath): array
+    private function writeAndVerify(Server $server, string $content, string $destPath, array $serviceDigests = [], bool $isComposeFile = false): array
     {
+        // Apply image pinning for compose files with service digests
+        if ($isComposeFile && ! empty($serviceDigests)) {
+            $pinner = new ComposeImagePinner;
+            $content = $pinner->pin($content, $serviceDigests);
+        }
+
+        // Write to destination using base64 to avoid shell escaping issues
         $encodedContent = base64_encode($content);
         $writeResult = $this->executor->execute($server, 'echo '.ShellQuote::quote($encodedContent).' | base64 -d > '.ShellQuote::quote($destPath));
 

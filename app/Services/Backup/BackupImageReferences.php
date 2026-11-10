@@ -82,6 +82,16 @@ final class BackupImageReferences
     }
 
     /**
+     * Create instance from captured entries array.
+     *
+     * @param  list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>  $entries
+     */
+    public static function fromEntries(array $entries): self
+    {
+        return new self($entries);
+    }
+
+    /**
      * Resolve the best image reference for an application.
      *
      * Resolution order:

@@ -9,6 +9,7 @@ use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\ComposeStack;
 use App\Models\Server;
+use App\Services\Backup\BackupImageReferences;
 use App\Services\Backup\ComposeStagingEngine;
 use Illuminate\Support\Facades\Config;
 
@@ -1626,4 +1627,212 @@ it('excludes standalone application with backup_excluded_at from compose staging
     // Verify the excluded app's compose files were NOT staged
     $staged = stagedContents($executed);
     expect($staged)->toHaveCount(1); // only included project's files
+});
+
+it('pins captured digest into compose file for matching service', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'compose_service' => 'app',
+    ]);
+
+    $executed = [];
+
+    // Create BackupImageReferences with a digest for the 'app' service
+    $imageReferences = BackupImageReferences::fromEntries([
+        [
+            'application_id' => $app->id,
+            'container_name' => 'test-app',
+            'compose_project' => 'myproject',
+            'compose_working_dir' => '/home/user/myproject',
+            'compose_service' => 'app',
+            'image' => 'nginx:latest',
+            'image_digest' => 'nginx@sha256:abc123def456',
+        ],
+    ]);
+
+    // Custom executor that returns a compose file with services
+    $composeContent = "version: '3'\nservices:\n  app:\n    image: nginx\n  db:\n    image: postgres\n";
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($composeContent, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for file existence
+            if (str_starts_with($command, 'test -f ')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // cat for compose file
+            if (str_starts_with($command, 'cat ')) {
+                return new CommandResult(0, $composeContent);
+            }
+
+            // base64 write: echo '...' | base64 -d > ...
+            if (str_contains($command, 'base64 -d >')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose', $imageReferences);
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('verified')
+        ->and($results[0]['files'])->toHaveCount(2); // docker-compose.yml + .env
+
+    // Verify the staged content has the pinned digest
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(2);
+
+    $stagedContent = $staged['/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml'];
+    // The digest should be pinned - output uses inline style: app: { image: 'nginx@sha256:abc123def456' }
+    expect($stagedContent)->toContain('nginx@sha256:abc123def456')
+        ->and($stagedContent)->toContain('postgres');
+});
+
+it('leaves compose file unchanged when service has no captured digest and .env stays unchanged', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'test-app',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_config_files' => ['docker-compose.yml'],
+        'compose_service' => 'app',
+    ]);
+
+    $executed = [];
+
+    // Create BackupImageReferences WITHOUT a digest for the 'app' service
+    $imageReferences = BackupImageReferences::fromEntries([
+        [
+            'application_id' => $app->id,
+            'container_name' => 'test-app',
+            'compose_project' => 'myproject',
+            'compose_working_dir' => '/home/user/myproject',
+            'compose_service' => 'app',
+            'image' => 'nginx:latest',
+            'image_digest' => null, // No digest
+        ],
+    ]);
+
+    $composeContent = "version: '3'\nservices:\n  app:\n    image: nginx\n  db:\n    image: postgres\n";
+    $envContent = "POSTGRES_PASSWORD=secret\n";
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use ($composeContent, $envContent, &$executed): CommandResult {
+            $executed[] = $command;
+
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for file existence
+            if (str_starts_with($command, 'test -f ')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            // cat for compose file
+            if (str_starts_with($command, 'cat ') && str_contains($command, 'docker-compose.yml')) {
+                return new CommandResult(0, $composeContent);
+            }
+
+            // cat for .env file
+            if (str_starts_with($command, 'cat ') && str_contains($command, '.env')) {
+                return new CommandResult(0, $envContent);
+            }
+
+            // base64 write: echo '...' | base64 -d > ...
+            if (str_contains($command, 'base64 -d >')) {
+                return new CommandResult(0, '');
+            }
+
+            // test -f for verify on staging destination
+            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                return new CommandResult(0, "OK\n");
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with($server);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose', $imageReferences);
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['status'])->toBe('verified');
+
+    // Verify the staged content - compose file should be unchanged, .env should be unchanged
+    $staged = stagedContents($executed);
+    expect($staged)->toHaveCount(2);
+
+    $stagedCompose = $staged['/var/tmp/stratum/1/1/compose/myproject/docker-compose.yml'];
+    $stagedEnv = $staged['/var/tmp/stratum/1/1/compose/myproject/.env'];
+
+    // Compose file should NOT have any digest pinned (no @sha256: in output)
+    expect($stagedCompose)->not->toContain('@sha256:')
+        ->and($stagedCompose)->toContain('image: nginx')
+        ->and($stagedCompose)->toContain('image: postgres');
+
+    // .env should be unchanged
+    expect($stagedEnv)->toBe($envContent);
 });
