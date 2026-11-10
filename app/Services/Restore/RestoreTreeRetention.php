@@ -35,7 +35,12 @@ use Illuminate\Support\Facades\Log;
  */
 final class RestoreTreeRetention
 {
-    public function __construct(protected ServerExecutor $executor) {}
+    public function __construct(
+        protected ServerExecutor $executor,
+        protected ?RootTree $rootTree = null,
+    ) {
+        $this->rootTree ??= new RootTree($this->executor);
+    }
 
     /**
      * Tear a tree down unless the retention policy says it is still wanted.
@@ -50,7 +55,7 @@ final class RestoreTreeRetention
         }
 
         try {
-            $removed = (new RootTree($this->executor))->remove($server, $path);
+            $removed = $this->rootTree->remove($server, $path);
 
             if (! $removed) {
                 Log::warning('restore tree removal failed', ['path' => $path, 'kind' => $kind->value]);

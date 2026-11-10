@@ -26,6 +26,7 @@ use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
@@ -472,16 +473,19 @@ it('restic restore errors propagate as FAILED', function (): void {
         ->zeroOrMoreTimes()
         ->with(Mockery::type(Server::class));
 
+    $fakeRootTree = new RootTree($executor);
+
     $runner = new RestoreTestRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, $fakeRootTree),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
         new RecoveryScoreCalculator(app(VerificationCadence::class)),
         new RestoreTestSubjectSelector,
+        rootTree: $fakeRootTree,
     );
 
     runShippedRestoreTest($runner, $run);

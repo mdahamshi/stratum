@@ -3,6 +3,7 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\ScratchRetentionSweeper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -41,10 +42,19 @@ function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecut
     return $executor;
 }
 
+/**
+ * Fake RootTree that uses the canned executor.
+ */
+function fakeRootTreeForScratchSweeper(array &$executed, ServerExecutor $executor): RootTree
+{
+    return new RootTree($executor);
+}
+
 it('removes every expired tree find reports', function (): void {
     $listing = "{$this->root}/11\n{$this->root}/12\n";
 
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, $listing));
+    $executor = cannedSweepExecutor($this->executed, $listing);
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([
@@ -61,7 +71,8 @@ it('removes every expired tree find reports', function (): void {
 it('passes the configured retention window and the server-scoped root to find', function (): void {
     config(['restore.scratch_failed_retention_days' => 3]);
 
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, ''));
+    $executor = cannedSweepExecutor($this->executed, '');
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
     $sweeper->sweep($this->server, $this->root);
 
     $find = collect($this->executed)->first(fn ($c) => str_starts_with($c, 'find '));
@@ -73,7 +84,8 @@ it('passes the configured retention window and the server-scoped root to find', 
 it('sweeps nothing when the retention window is zero', function (): void {
     config(['restore.scratch_failed_retention_days' => 0]);
 
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "{$this->root}/11\n"));
+    $executor = cannedSweepExecutor($this->executed, "{$this->root}/11\n");
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([])
@@ -81,7 +93,8 @@ it('sweeps nothing when the retention window is zero', function (): void {
 });
 
 it('refuses to sweep a misconfigured root (empty or filesystem root)', function (): void {
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "/etc\n/var\n"));
+    $executor = cannedSweepExecutor($this->executed, "/etc\n/var\n");
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
 
     expect($sweeper->sweep($this->server, ''))->toBe([])
         ->and($sweeper->sweep($this->server, '/'))->toBe([])
@@ -90,7 +103,8 @@ it('refuses to sweep a misconfigured root (empty or filesystem root)', function 
 });
 
 it('ignores a reported path outside the server-scoped root', function (): void {
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "/etc/ssh\n{$this->root}/../99\n"));
+    $executor = cannedSweepExecutor($this->executed, "/etc/ssh\n{$this->root}/../99\n");
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([])
@@ -98,7 +112,8 @@ it('ignores a reported path outside the server-scoped root', function (): void {
 });
 
 it('ignores blank lines from find', function (): void {
-    $sweeper = new ScratchRetentionSweeper(cannedSweepExecutor($this->executed, "\n  \n{$this->root}/11\n\n"));
+    $executor = cannedSweepExecutor($this->executed, "\n  \n{$this->root}/11\n\n");
+    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe(["{$this->root}/11"]);

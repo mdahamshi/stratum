@@ -852,3 +852,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-830 Unify the compose-input shape behind one resolver
 - 2026-11-10 task-831 Stop mutating caller applications when enriching labels
 - 2026-11-10 task-832 Distinguish a missing restored file from an unreadable one
+- 2026-11-10 task-833 Bind RootTree once and inject it at every consumer

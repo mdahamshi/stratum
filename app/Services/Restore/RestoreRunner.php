@@ -80,7 +80,9 @@ class RestoreRunner
         protected AuditLogger $audit,
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
         protected ?RootTree $rootTree = null,
-    ) {}
+    ) {
+        $this->rootTree ??= new RootTree($this->executor);
+    }
 
     /**
      * Build a fresh, collision-proof target directory for a restore.
@@ -371,7 +373,7 @@ class RestoreRunner
 
             // Prepare the restore target boundary (mkdir -p + non-recursive chown)
             // through RootTree before restic writes into it as root.
-            $this->rootTree()->prepare($executionServer, $target);
+            $this->rootTree->prepare($executionServer, $target);
 
             $this->resticWrapper->restore($executionServer, $backup->snapshot_id, $target, $env, $includesList, $restore->getKey());
 
@@ -459,16 +461,6 @@ class RestoreRunner
                 $this->executor->disconnect($executionServer);
             }
         }
-    }
-
-    /**
-     * The RootTree service, resolved once. The constructor parameter is optional
-     * so hand-built runners keep their existing shape; production resolves it
-     * from the container (or falls back to one bound to this runner's executor).
-     */
-    private function rootTree(): RootTree
-    {
-        return $this->rootTree ??= new RootTree($this->executor);
     }
 
     /**

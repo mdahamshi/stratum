@@ -16,6 +16,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Support\ShellQuote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
@@ -192,11 +193,13 @@ function advRestoreExecutor(array &$executed, array $snapshotPaths, array $overr
 
 function advMakeRunner(ServerExecutor $executor): RestoreRunner
 {
+    $fakeRootTree = new RootTree($executor);
+
     return new RestoreRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
-        new RestoreTreeRetention($executor),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
     );
 }

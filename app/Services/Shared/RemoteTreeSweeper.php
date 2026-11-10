@@ -33,7 +33,10 @@ final class RemoteTreeSweeper
         protected $rootResolver,
         protected $retentionDaysResolver,
         protected $keepPredicate,
-    ) {}
+        protected ?RootTree $rootTree = null,
+    ) {
+        $this->rootTree ??= new RootTree($this->executor);
+    }
 
     /**
      * Remove expired direct children of the root that are not kept.
@@ -85,7 +88,7 @@ final class RemoteTreeSweeper
                 continue;
             }
 
-            $removedTree = (new RootTree($this->executor))->remove($server, $path);
+            $removedTree = $this->rootTree->remove($server, $path);
 
             if ($removedTree) {
                 $removed[] = $path;

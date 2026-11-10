@@ -79,6 +79,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Reports\ReportSnapshotBuilder;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
@@ -421,16 +422,20 @@ function jobMakeRunner(Server $server, array &$executed, array $overrides = [], 
 {
     $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides, $disconnected);
 
+    // Create a fake RootTree that uses the canned executor for tests
+    $fakeRootTree = new RootTree($executor);
+
     return new RestoreTestRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
         new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
         makeCalculator(),
         new RestoreTestSubjectSelector,
+        rootTree: $fakeRootTree,
     );
 }
 

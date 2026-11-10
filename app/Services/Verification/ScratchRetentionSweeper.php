@@ -5,6 +5,7 @@ namespace App\Services\Verification;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Shared\RemoteTreeSweeper;
+use App\Services\Shared\RootTree;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -23,7 +24,12 @@ use Illuminate\Support\Facades\Config;
  */
 class ScratchRetentionSweeper
 {
-    public function __construct(protected ServerExecutor $executor) {}
+    public function __construct(
+        protected ServerExecutor $executor,
+        protected ?RootTree $rootTree = null,
+    ) {
+        $this->rootTree ??= new RootTree($this->executor);
+    }
 
     /**
      * Remove the direct children of the scratch root that are older than the
@@ -42,6 +48,7 @@ class ScratchRetentionSweeper
             retentionDaysResolver: fn () => (int) Config::get('restore.scratch_failed_retention_days', 7),
             // Scratch trees have no in-flight keep-predicate
             keepPredicate: fn (Server $s) => [],
+            rootTree: $this->rootTree,
         );
 
         return $shared->sweep($server, $root, $retentionDays);

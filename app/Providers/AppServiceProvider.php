@@ -50,6 +50,7 @@ use App\Services\Restore\ResticProcessRunner;
 use App\Services\Restore\SnapshotBrowser;
 use App\Services\Restore\SymfonyResticProcessRunner;
 use App\Services\Restore\TargetHostResticBrowser;
+use App\Services\Shared\RootTree;
 use App\Services\SshConnection;
 use App\Services\SshKeyGenerator;
 use App\Services\SshServerExecutor;
@@ -88,6 +89,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SshServerExecutor::class);
 
         $this->app->alias(SshServerExecutor::class, ServerExecutor::class);
+
+        // RootTree is bound once and injected into all consumers. The factory
+        // resolves ServerExecutor from the container (which is a singleton) so
+        // every RootTree shares the same connection cache.
+        $this->app->bind(RootTree::class, fn ($container): RootTree => new RootTree($container->make(ServerExecutor::class)));
 
         // Singleton so key generation is cheap to inject anywhere (and its
         // Ed25519 curve/format machinery is loaded once per request/job).

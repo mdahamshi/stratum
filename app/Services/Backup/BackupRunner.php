@@ -61,7 +61,9 @@ class BackupRunner
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
         protected ?BackupRepositoryProvisioner $provisioner = null,
         protected ?RootTree $rootTree = null,
-    ) {}
+    ) {
+        $this->rootTree ??= new RootTree($this->executor);
+    }
 
     /**
      * Run a backup for the given server, destination, and plan.
@@ -140,7 +142,7 @@ class BackupRunner
             // non-recursive chown) via a root container — never chown recursively.
             // The guard above fires first: no host container launches before the plan
             // boundary check.
-            $this->rootTree()->prepare($server, dirname($stagingDir));
+            $this->rootTree->prepare($server, dirname($stagingDir));
 
             // Refresh captured runtime envs (best-effort, never throws)
             $this->refreshCapturedRuntimeEnvs($server);
@@ -390,16 +392,6 @@ class BackupRunner
     private function provisioner(): BackupRepositoryProvisioner
     {
         return $this->provisioner ??= app(BackupRepositoryProvisioner::class);
-    }
-
-    /**
-     * The RootTree service, resolved once. The constructor parameter is optional
-     * so hand-built runners keep their existing shape; production resolves it
-     * from the container (or falls back to one bound to this runner's executor).
-     */
-    private function rootTree(): RootTree
-    {
-        return $this->rootTree ??= new RootTree($this->executor);
     }
 
     /**
@@ -655,7 +647,7 @@ class BackupRunner
         if (str_starts_with($stagingDir, $baseDir.'/')) {
             // Route removal through RootTree so both staging trees are removed via the
             // module's root-container command; best-effort, ignore the boolean.
-            $this->rootTree()->remove($server, $stagingDir);
+            $this->rootTree->remove($server, $stagingDir);
         }
     }
 }

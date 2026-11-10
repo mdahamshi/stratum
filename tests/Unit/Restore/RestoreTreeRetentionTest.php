@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\RestoreTreeKind;
 use App\Models\Server;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
@@ -42,10 +43,19 @@ function cannedRetentionExecutor(array &$executed, ?Throwable $throw = null, int
     return $executor;
 }
 
+/**
+ * Fake RootTree that records calls to prepare/remove using the canned executor.
+ */
+function fakeRootTree(array &$executed, ServerExecutor $executor): RootTree
+{
+    return new RootTree($executor);
+}
+
 it('keeps a failed scratch tree while the retention window is open', function (): void {
     config(['restore.scratch_failed_retention_days' => 7]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, false))->toBeTrue()
         ->and($retention->retentionDays())->toBe(7);
@@ -54,7 +64,8 @@ it('keeps a failed scratch tree while the retention window is open', function ()
 it('removes a failed scratch tree once the window is zero', function (): void {
     config(['restore.scratch_failed_retention_days' => 0]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, false))->toBeFalse();
 });
@@ -62,7 +73,8 @@ it('removes a failed scratch tree once the window is zero', function (): void {
 it('never keeps a failed restore target, whatever the window says', function (int $days): void {
     config(['restore.scratch_failed_retention_days' => $days]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     expect($retention->shouldRetain(RestoreTreeKind::RESTORE_TARGET, false))->toBeFalse();
 })->with([0, 7, 30]);
@@ -70,7 +82,8 @@ it('never keeps a failed restore target, whatever the window says', function (in
 it('keeps a completed restore target: it is the delivered data', function (): void {
     config(['restore.scratch_failed_retention_days' => 7]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     expect($retention->shouldRetain(RestoreTreeKind::RESTORE_TARGET, true))->toBeTrue();
 });
@@ -78,7 +91,8 @@ it('keeps a completed restore target: it is the delivered data', function (): vo
 it('keeps nothing after a PASSED verified restore test: proof is not evidence', function (): void {
     config(['restore.scratch_failed_retention_days' => 7]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     expect($retention->shouldRetain(RestoreTreeKind::SCRATCH_TEST, true))->toBeFalse();
 });
@@ -88,7 +102,8 @@ it('tearDown removes a failed restore target with one quoted rm -rf, on the ship
     // down, because a partial tree is never the data the user asked for.
     expect((int) config('restore.scratch_failed_retention_days'))->toBeGreaterThan(0);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
 
@@ -96,7 +111,8 @@ it('tearDown removes a failed restore target with one quoted rm -rf, on the ship
 });
 
 it('tearDown quotes a path carrying a quote', function (): void {
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     $retention->tearDown($this->server, "/var/tmp/it's/3", RestoreTreeKind::RESTORE_TARGET, false);
 
@@ -106,7 +122,8 @@ it('tearDown quotes a path carrying a quote', function (): void {
 it('tearDown leaves a retained tree alone', function (RestoreTreeKind $kind, bool $succeeded): void {
     config(['restore.scratch_failed_retention_days' => 7]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed));
+    $executor = cannedRetentionExecutor($this->executed);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2', $kind, $succeeded);
 
@@ -117,8 +134,10 @@ it('tearDown leaves a retained tree alone', function (RestoreTreeKind $kind, boo
 ]);
 
 it('tearDown survives a dead session instead of masking the run outcome', function (): void {
+    $executor = cannedRetentionExecutor($this->executed, new RuntimeException('SSH connection closed'));
     $retention = new RestoreTreeRetention(
-        cannedRetentionExecutor($this->executed, new RuntimeException('SSH connection closed'))
+        $executor,
+        fakeRootTree($this->executed, $executor)
     );
 
     $retention->tearDown($this->server, '/var/tmp/stratum/restores/1/2/3', RestoreTreeKind::RESTORE_TARGET, false);
@@ -133,7 +152,8 @@ it('tearDown does not throw and logs a warning when root-container removal fails
     Log::spy();
     Log::shouldReceive('warning')->once()->with('restore tree removal failed', ['path' => $path, 'kind' => $kind->value]);
 
-    $retention = new RestoreTreeRetention(cannedRetentionExecutor($this->executed, null, 1));
+    $executor = cannedRetentionExecutor($this->executed, null, 1);
+    $retention = new RestoreTreeRetention($executor, fakeRootTree($this->executed, $executor));
 
     $retention->tearDown($this->server, $path, $kind, false);
 

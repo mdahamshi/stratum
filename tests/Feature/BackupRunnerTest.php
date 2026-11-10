@@ -32,6 +32,7 @@ use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
 use App\Services\ClassificationRunner;
 use App\Services\PlanFinalization;
+use App\Services\Shared\RootTree;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -690,6 +691,8 @@ JSON,
  */
 function makeBackupRunner(ServerExecutor $executor): BackupRunner
 {
+    $fakeRootTree = new RootTree($executor);
+
     return new BackupRunner(
         $executor,
         new ResticRepository,
@@ -697,6 +700,7 @@ function makeBackupRunner(ServerExecutor $executor): BackupRunner
         new ComposeStagingEngine($executor),
         new ResticWrapper($executor),
         app(AuditLogger::class),
+        rootTree: $fakeRootTree,
     );
 }
 

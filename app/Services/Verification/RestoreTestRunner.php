@@ -99,9 +99,11 @@ class RestoreTestRunner
         protected ?StackDatabaseBooterInterface $stackDatabaseBooter = null,
         protected ?StackRestoreTesterInterface $stackRestoreTester = null,
         protected ?StackVerificationProjectInputsInterface $stackProjectInputs = null,
+        protected ?RootTree $rootTree = null,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
         $this->logCapture = new VerificationLogCapture($executor);
+        $this->rootTree ??= new RootTree($this->executor);
 
         if ($this->stackProjectBuilder === null) {
             $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
@@ -795,7 +797,7 @@ class RestoreTestRunner
         $env = $this->resticRepository->build($backup->repository)['env'];
 
         try {
-            (new RootTree($this->executor))->prepare($server, $target);
+            $this->rootTree->prepare($server, $target);
         } catch (\Throwable) {
             // Best-effort.
         }

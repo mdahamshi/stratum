@@ -21,6 +21,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
@@ -248,7 +249,9 @@ it('keeps credentials out of Restore.error when the channel dies during a restor
     $executed = [];
     $executor = leakCanaryExecutor($executed);
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
+    $fakeRootTree = new RootTree($executor);
+
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor, $fakeRootTree), app(AuditLogger::class));
 
     try {
         $runner->run($restore);
@@ -285,16 +288,19 @@ it('keeps credentials out of VerificationRun.results when a verified restore tes
     $executed = [];
     $executor = leakCanaryExecutor($executed);
 
+    $fakeRootTree = new RootTree($executor);
+
     $runner = new RestoreTestRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, $fakeRootTree),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
         new RecoveryScoreCalculator(app(VerificationCadence::class)),
         new RestoreTestSubjectSelector,
+        rootTree: $fakeRootTree,
     );
 
     runShippedRestoreTest($runner, $run);

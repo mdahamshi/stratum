@@ -7,6 +7,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Restore\RestoreTreeSweeper;
+use App\Services\Shared\RootTree;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -24,7 +25,7 @@ it('sweeps expired restore target trees not owned by in-flight restores', functi
     $server = Server::factory()->create();
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $retention = new RestoreTreeRetention($executor);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
     config(['restore.scratch_failed_retention_days' => 7]);
 
     $sweeper = new RestoreTreeSweeper($executor, $retention);
@@ -64,7 +65,7 @@ it('skips trees owned by in-flight QUEUED restores', function (): void {
     ]);
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $retention = new RestoreTreeRetention($executor);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
     config(['restore.scratch_failed_retention_days' => 7]);
 
     $sweeper = new RestoreTreeSweeper($executor, $retention);
@@ -99,7 +100,7 @@ it('skips trees owned by in-flight RUNNING restores', function (): void {
     ]);
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $retention = new RestoreTreeRetention($executor);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
     config(['restore.scratch_failed_retention_days' => 7]);
 
     $sweeper = new RestoreTreeSweeper($executor, $retention);
@@ -125,7 +126,7 @@ it('does not sweep when retention window is non-positive', function (): void {
     $server = Server::factory()->create();
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $retention = new RestoreTreeRetention($executor);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
     config(['restore.scratch_failed_retention_days' => 0]);
 
     $sweeper = new RestoreTreeSweeper($executor, $retention);
@@ -142,7 +143,7 @@ it('does not sweep outside the server root', function (): void {
     $server = Server::factory()->create();
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $retention = new RestoreTreeRetention($executor);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
     config(['restore.scratch_failed_retention_days' => 7]);
 
     $sweeper = new RestoreTreeSweeper($executor, $retention);

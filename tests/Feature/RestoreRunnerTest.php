@@ -18,6 +18,7 @@ use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -199,7 +200,8 @@ function cannedRestoreExecutor(
 function makeRestoreRunner(Server $server, array &$executed, array $snapshotPaths, array $overrides = [], ?Closure $before = null): array
 {
     [$executor] = cannedRestoreExecutor($server, $snapshotPaths, $executed, $overrides, $before);
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
+    $fakeRootTree = new RootTree($executor);
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor, $fakeRootTree), app(AuditLogger::class));
 
     return [$runner, $executor];
 }
@@ -373,7 +375,8 @@ function makeCrossHostRestoreRunner(
         $targetExecuted,
         $overrides
     );
-    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher), new RestoreTreeRetention($dispatcher), app(AuditLogger::class));
+    $fakeRootTree = new RootTree($dispatcher);
+    $runner = new RestoreRunner($dispatcher, new ResticRepository, new ResticWrapper($dispatcher), new RestoreTreeRetention($dispatcher, $fakeRootTree), app(AuditLogger::class));
 
     return [$runner, $dispatcher];
 }
@@ -586,7 +589,8 @@ it('non-completed backup: refuses to restore and marks FAILED', function (): voi
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
+    $fakeRootTree = new RootTree($executor);
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor, $fakeRootTree), app(AuditLogger::class));
 
     try {
         $runner->run($restore);
@@ -608,7 +612,8 @@ it('backup without snapshot id: refuses and marks FAILED', function (): void {
     $executor->shouldReceive('execute')->never();
     $executor->shouldReceive('disconnect')->once()->with(Mockery::type(Server::class));
 
-    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor), app(AuditLogger::class));
+    $fakeRootTree = new RootTree($executor);
+    $runner = new RestoreRunner($executor, new ResticRepository, new ResticWrapper($executor), new RestoreTreeRetention($executor, $fakeRootTree), app(AuditLogger::class));
 
     try {
         $runner->run($restore);

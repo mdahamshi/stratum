@@ -24,6 +24,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\IntegrityRunner;
 use App\Services\Verification\RecoveryScoreCalculator;
 use App\Services\Verification\RestoreSafetyChecker;
@@ -116,11 +117,13 @@ function makeExecutionAlertRestoreRunner(array $snapshotPaths, array &$executed,
 {
     $executor = cannedExecutionAlertExecutor($snapshotPaths, $executed, $overrides);
 
+    $fakeRootTree = new RootTree($executor);
+
     $runner = new RestoreRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
-        new RestoreTreeRetention($executor),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
     );
 
@@ -224,11 +227,13 @@ it('a throwing Alert creation is logged and does not fail the runner', function 
 
     Log::spy();
 
+    $fakeRootTree = new RootTree($executor);
+
     $runner = new RestoreRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
-        new RestoreTreeRetention($executor),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
         $failingAlerts,
     );
@@ -571,18 +576,21 @@ it('a runner write and a lifecycle write for the same run still land exactly one
         ],
     ]);
 
+    $fakeRootTree = new RootTree($executor);
+
     $runner = new RestoreTestRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, $fakeRootTree),
+        new RestoreTreeRetention($executor, $fakeRootTree),
         app(AuditLogger::class),
         makeCalculator(),
         new RestoreTestSubjectSelector,
         null,
         $spy,
+        rootTree: $fakeRootTree,
     );
 
     $throwingCalculator = Mockery::mock(RecoveryScoreCalculator::class);

@@ -39,6 +39,7 @@ use App\Services\Backup\ResticWrapper;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Shared\ComposeInputResolver;
+use App\Services\Shared\RootTree;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubject;
@@ -53,6 +54,14 @@ beforeEach(function (): void {
         'verification.poll_interval_ms' => 10,
     ]);
 });
+
+/**
+ * Create a fake RootTree for tests that manually instantiate RestoreTestRunner.
+ */
+function fakeRootTreeForTest(ServerExecutor $executor): RootTree
+{
+    return new RootTree($executor);
+}
 
 it('prepare creates one PENDING row per subject in selector order', function (): void {
     [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
@@ -141,11 +150,12 @@ it('prepare fails the run when the selector returns no application', function ()
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $selector,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     $runner->prepare($run);
@@ -998,8 +1008,8 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -1009,6 +1019,7 @@ it('a two-service stack unit is prepared as one stack + two children, booted onc
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -1206,8 +1217,8 @@ it('a stack unit issues exactly one scratch-target prepare and one restic restor
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -1217,6 +1228,7 @@ it('a stack unit issues exactly one scratch-target prepare and one restic restor
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -1419,8 +1431,8 @@ it('a standalone app still uses the existing container path', function (): void 
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -1430,6 +1442,7 @@ it('a standalone app still uses the existing container path', function (): void 
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -1610,8 +1623,8 @@ it('attributes a stack child using structured failing_service when the error con
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $selector,
@@ -1621,6 +1634,7 @@ it('attributes a stack child using structured failing_service when the error con
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -1822,8 +1836,8 @@ it('detects a restored database volume by its live docker volume name even when 
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -1833,6 +1847,7 @@ it('detects a restored database volume by its live docker volume name even when 
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -2069,8 +2084,8 @@ it('a failing stack marks the run failed with the stack failure class and servic
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -2080,6 +2095,7 @@ it('a failing stack marks the run failed with the stack failure class and servic
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -2352,8 +2368,8 @@ it('a failed stack with a healthchecked service in starting state marks that chi
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -2363,6 +2379,7 @@ it('a failed stack with a healthchecked service in starting state marks that chi
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -2670,8 +2687,8 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -2681,6 +2698,7 @@ it('stack verifyStack restic includes uses snapshot paths for compose/env/dumps 
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -3110,8 +3128,8 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -3121,6 +3139,7 @@ it('verifyNext runs the restore-safety check for a Proxmox LXC stack unit when i
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     $lifecycle = app(VerificationRunLifecycle::class);
@@ -3418,8 +3437,8 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -3429,6 +3448,7 @@ it('a PASSED stack with no-healthcheck services in running/exit 0 and exited/exi
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -3698,8 +3718,8 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -3709,6 +3729,7 @@ it('a FAILED stack marks the unhealthy healthchecked child FAILED and a no-healt
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -4024,8 +4045,8 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $selector,
@@ -4149,8 +4170,8 @@ it('records compose_stage on the stack and every child when project inputs build
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -4160,6 +4181,7 @@ it('records compose_stage on the stack and every child when project inputs build
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -4553,8 +4575,8 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -4564,6 +4586,7 @@ it('a failed-health LXC unit whose advisory item host_path is restored records a
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -4712,8 +4735,8 @@ it('scopes stack restore includes to the subject project', function (): void {
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -4723,6 +4746,7 @@ it('scopes stack restore includes to the subject project', function (): void {
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -4966,8 +4990,8 @@ it('pins the absent DB volume fallback to the dump (task-811)', function (): voi
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -4977,6 +5001,7 @@ it('pins the absent DB volume fallback to the dump (task-811)', function (): voi
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);
@@ -5239,8 +5264,8 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor),
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
         app(AuditLogger::class),
         makeCalculator(),
         $mockSelector,
@@ -5250,6 +5275,7 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
         $fakeDatabaseBooter,
         $fakeRestoreTester,
         $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
     );
 
     runShippedRestoreTest($runner, $run);

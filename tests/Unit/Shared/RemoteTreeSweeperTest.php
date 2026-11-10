@@ -4,6 +4,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Shared\RemoteTreeSweeper;
+use App\Services\Shared\RootTree;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
@@ -42,15 +43,25 @@ function cannedSweepExecutorForShared(array &$executed, string $findStdout, int 
     return $executor;
 }
 
+/**
+ * Fake RootTree that uses the canned executor.
+ */
+function fakeRootTreeForSweeper(array &$executed, ServerExecutor $executor): RootTree
+{
+    return new RootTree($executor);
+}
+
 it('never passes a path outside the root to rm -rf (AGENTS.md rule 9 guard)', function (): void {
     // find returns paths inside the root AND a malicious path outside
     $listing = "{$this->root}/valid-tree\n/etc/passwd\n{$this->root}/../escape\n/var/tmp/stratum/restores/other-server/tree";
 
+    $executor = cannedSweepExecutorForShared($this->executed, $listing);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, $listing),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -66,11 +77,13 @@ it('never passes a path outside the root to rm -rf (AGENTS.md rule 9 guard)', fu
 it('ignores a reported path that is a sibling of the root (dirname guard)', function (): void {
     $listing = "{$this->root}/valid\n/var/tmp/stratum/restores/other-server/sibling";
 
+    $executor = cannedSweepExecutorForShared($this->executed, $listing);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, $listing),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -82,11 +95,13 @@ it('ignores a reported path that is a sibling of the root (dirname guard)', func
 it('ignores a reported path that is a parent directory traversal (..)', function (): void {
     $listing = "{$this->root}/valid\n{$this->root}/../escape";
 
+    $executor = cannedSweepExecutorForShared($this->executed, $listing);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, $listing),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -98,11 +113,13 @@ it('ignores a reported path that is a parent directory traversal (..)', function
 it('ignores blank lines from find', function (): void {
     $listing = "\n  \n{$this->root}/valid\n\n";
 
+    $executor = cannedSweepExecutorForShared($this->executed, $listing);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, $listing),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -113,11 +130,13 @@ it('ignores blank lines from find', function (): void {
 it('respects the keep-predicate (in-flight paths are not removed)', function (): void {
     $listing = "{$this->root}/kept\n{$this->root}/removed";
 
+    $executor = cannedSweepExecutorForShared($this->executed, $listing);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, $listing),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => ["{$this->root}/kept"],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -128,11 +147,13 @@ it('respects the keep-predicate (in-flight paths are not removed)', function ():
 });
 
 it('does not sweep when retention window is non-positive', function (): void {
+    $executor = cannedSweepExecutorForShared($this->executed, "{$this->root}/tree\n");
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, "{$this->root}/tree\n"),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 0,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
@@ -142,11 +163,13 @@ it('does not sweep when retention window is non-positive', function (): void {
 });
 
 it('refuses to sweep a misconfigured root (empty or filesystem root)', function (): void {
+    $executor = cannedSweepExecutorForShared($this->executed, "/etc\n/var\n");
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, "/etc\n/var\n"),
+        executor: $executor,
         rootResolver: fn (Server $s) => '',
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     expect($sweeper->sweep($this->server))->toBe([])
@@ -158,11 +181,13 @@ it('refuses to sweep a misconfigured root (empty or filesystem root)', function 
 it('allows root and retention days override per call', function (): void {
     $customRoot = "/custom/root/{$this->server->getKey()}";
 
+    $executor = cannedSweepExecutorForShared($this->executed, "{$customRoot}/tree\n");
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, "{$customRoot}/tree\n"),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root, // default root
         retentionDaysResolver: fn () => 7,           // default days
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     // Override both root and retention days
@@ -181,11 +206,13 @@ it('does not report a path whose root-container removal failed and logs a warnin
     Log::spy();
     Log::shouldReceive('warning')->once()->with('root tree removal failed', ['path' => $path]);
 
+    $executor = cannedSweepExecutorForShared($this->executed, "{$path}\n", 1);
     $sweeper = new RemoteTreeSweeper(
-        executor: cannedSweepExecutorForShared($this->executed, "{$path}\n", 1),
+        executor: $executor,
         rootResolver: fn (Server $s) => $this->root,
         retentionDaysResolver: fn () => 7,
         keepPredicate: fn (Server $s) => [],
+        rootTree: fakeRootTreeForSweeper($this->executed, $executor),
     );
 
     $removed = $sweeper->sweep($this->server);
