@@ -102,21 +102,21 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         // 5. Find .env path
         $envPath = $this->findEnvPath($scopedComposeFiles, $restoredRoot);
 
-        // Enrich applications with metadata labels that the shared service expects
+        // Enrich applications with metadata labels that the shared service expects.
+        // Clone each application to avoid mutating the caller's models.
+        // Only set com.docker.compose.service from compose_service; drop com.docker.compose.container-name.
         $enrichedApplications = $subjectApplications->map(function (Application $app) {
-            $metadata = $app->metadata ?? [];
+            $clone = clone $app;
+            $metadata = $clone->metadata ?? [];
             $metadata['labels'] = $metadata['labels'] ?? [];
             // The shared service uses metadata['labels']['com.docker.compose.service'] for service name
-            if ($app->compose_service !== null && $app->compose_service !== '') {
-                $metadata['labels']['com.docker.compose.service'] = $app->compose_service;
+            if ($clone->compose_service !== null && $clone->compose_service !== '') {
+                $metadata['labels']['com.docker.compose.service'] = $clone->compose_service;
             }
-            // Also set container_name label for db dump matching
-            if ($app->container_name !== null && $app->container_name !== '') {
-                $metadata['labels']['com.docker.compose.container-name'] = $app->container_name;
-            }
-            $app->metadata = $metadata;
+            // Do NOT set com.docker.compose.container-name - it is not used by the shared builder
+            $clone->metadata = $metadata;
 
-            return $app;
+            return $clone;
         })->values();
 
         // 6. Delegate to shared StackProjectPlanBuilder for binds, volumes, databases

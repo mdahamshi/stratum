@@ -740,6 +740,17 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
             expect($includeDatabaseVolumes)->toBeTrue(); // verification needs DB volumes
             expect($applications)->toHaveCount(2);
 
+            // Verify applications passed to builder are clones with labels enrichment
+            expect($applications[0]->metadata)->toHaveKey('labels');
+            expect($applications[0]->metadata['labels'])->toHaveKey('com.docker.compose.service');
+            expect($applications[0]->metadata['labels']['com.docker.compose.service'])->toBe('db');
+            expect($applications[1]->metadata)->toHaveKey('labels');
+            expect($applications[1]->metadata['labels'])->toHaveKey('com.docker.compose.service');
+            expect($applications[1]->metadata['labels']['com.docker.compose.service'])->toBe('web');
+            // com.docker.compose.container-name must not be written
+            expect($applications[0]->metadata['labels'])->not->toHaveKey('com.docker.compose.container-name');
+            expect($applications[1]->metadata['labels'])->not->toHaveKey('com.docker.compose.container-name');
+
             // Return minimal valid plan structure
             return [
                 'project' => $projectName,
@@ -777,7 +788,12 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
         });
 
     $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
-    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+    $subjectApps = collect([$dbApp, $webApp]);
+    // Capture original metadata to verify no mutation of injected labels
+    $originalDbAppMetadata = $subjectApps[0]->metadata ?? [];
+    $originalWebAppMetadata = $subjectApps[1]->metadata ?? [];
+
+    $result = $inputs->build($server, $backup, '/restored', 1, $subjectApps, 'my-stack', '/opt/stack');
 
     // Verify the returned shapes match what the runner expects
     expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
@@ -785,6 +801,16 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
     expect($result['volumes'])->toHaveCount(2);
     expect($result['databases'])->toHaveCount(1);
     expect($result['databases'][0]['service'])->toBe('db');
+
+    // Verify caller applications are NOT mutated - they keep original metadata without injected labels
+    // The factory sets labels.backup = 'daily' by default; we only ensure injected labels are not present
+    expect($subjectApps[0]->metadata['labels'])->not->toHaveKey('com.docker.compose.service');
+    expect($subjectApps[0]->metadata['labels'])->not->toHaveKey('com.docker.compose.container-name');
+    expect($subjectApps[1]->metadata['labels'])->not->toHaveKey('com.docker.compose.service');
+    expect($subjectApps[1]->metadata['labels'])->not->toHaveKey('com.docker.compose.container-name');
+    // Original labels (like backup=daily) should be preserved
+    expect($subjectApps[0]->metadata['labels']['backup'])->toBe('daily');
+    expect($subjectApps[1]->metadata['labels']['backup'])->toBe('daily');
 });
 
 it('uses ShellQuote for cat command when reading restored compose files', function (): void {
