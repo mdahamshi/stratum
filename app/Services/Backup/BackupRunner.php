@@ -144,8 +144,8 @@ class BackupRunner
             // boundary check.
             $this->rootTree->prepare($server, dirname($stagingDir));
 
-            // Refresh captured runtime envs (best-effort, never throws)
-            $this->refreshCapturedRuntimeEnvs($server);
+            // Capture image references and refresh runtime envs (best-effort, never throws)
+            $captureResult = $this->refreshCapturedRuntimeEnvs($server);
 
             // Detect database containers
             $databases = $this->detectDatabases($server);
@@ -246,6 +246,11 @@ class BackupRunner
                     'stored_bytes' => $storedBytes,
                 ],
                 'snapshot_paths' => $snapshotPaths,
+                'images' => $captureResult['containers'],
+                'images_capture' => [
+                    'status' => $captureResult['status'],
+                    'reason' => $captureResult['reason'],
+                ],
             ];
 
             // Update backup to COMPLETED
@@ -549,28 +554,31 @@ class BackupRunner
     }
 
     /**
-     * Refresh the captured runtime_env for applications on the server.
+     * Capture container image references and refresh runtime environments.
      *
      * Runs `docker ps -q` then `docker inspect --format '{{json .}}'` over the IDs,
-     * parses with ContainerMountParser, and updates each Application by
-     * (server_id, container_name) with the parsed env list and compose labels.
+     * parses with ContainerMountParser, and:
+     * - Updates each Application by (server_id, container_name) with runtime_env,
+     *   compose labels, image, and image_digest.
+     * - Returns structured result for the backup manifest.
      *
-     * Best-effort, never-throw: any failure is logged as a warning without env
-     * values and the method returns silently — a failed refresh must never fail
-     * a backup.
+     * Best-effort, never-throw: any failure is logged and returned with
+     * status 'failed' — a failed capture must never fail a backup.
+     *
+     * @return array{status: 'ok'|'failed', reason: string|null, containers: list<array>}
      */
-    private function refreshCapturedRuntimeEnvs(Server $server): void
+    private function refreshCapturedRuntimeEnvs(Server $server): array
     {
         try {
             $psResult = $this->executor->execute($server, 'docker ps -q');
 
             if ($psResult->failed() || trim($psResult->stdout) === '') {
-                return;
+                return ['status' => 'ok', 'reason' => null, 'containers' => []];
             }
 
             $containerIds = array_filter(preg_split('/\s+/', trim($psResult->stdout)) ?: []);
             if (empty($containerIds)) {
-                return;
+                return ['status' => 'ok', 'reason' => null, 'containers' => []];
             }
 
             $inspectResult = $this->executor->execute(
@@ -579,11 +587,52 @@ class BackupRunner
             );
 
             if ($inspectResult->failed()) {
-                return;
+                return [
+                    'status' => 'failed',
+                    'reason' => 'docker inspect command failed: '.$inspectResult->stderr,
+                    'containers' => [],
+                ];
             }
 
             $containers = ContainerMountParser::parse($inspectResult->stdout);
 
+            // Map compose fields from labels to match BackupImageReferences::capture() expected input
+            $mappedContainers = array_map(function (array $container): array {
+                $labels = $container['labels'];
+
+                return [
+                    'container_name' => $container['container_name'],
+                    'image' => $container['image'],
+                    'image_digest' => $container['image_digest'],
+                    'compose_project' => $labels['com.docker.compose.project'] ?? null,
+                    'compose_working_dir' => $labels['com.docker.compose.project.working_dir'] ?? null,
+                    'compose_service' => $labels['com.docker.compose.service'] ?? null,
+                ];
+            }, $containers);
+
+            // Load applications for matching
+            $applications = Application::where('server_id', $server->getKey())
+                ->whereNotNull('container_name')
+                ->get();
+
+            // Build capture entries
+            $entries = BackupImageReferences::capture($mappedContainers, $applications);
+
+            // Update Application rows with image and image_digest alongside runtime_env
+            foreach ($entries as $entry) {
+                if ($entry['application_id'] === null) {
+                    continue;
+                }
+
+                Application::where('server_id', $server->getKey())
+                    ->where('id', $entry['application_id'])
+                    ->update([
+                        'image' => $entry['image'] !== '' ? $entry['image'] : null,
+                        'image_digest' => $entry['image_digest'] ?? null,
+                    ]);
+            }
+
+            // Also update runtime_env and compose labels (preserves existing behavior)
             foreach ($containers as $container) {
                 $containerName = $container['container_name'];
                 if ($containerName === '') {
@@ -602,18 +651,23 @@ class BackupRunner
                         : null,
                 ];
 
-                // Only update existing Application rows (discovery owns creation).
-                // Skip silently if no matching row exists — unknown containers do not
-                // create stub applications.
                 Application::where('server_id', $server->getKey())
                     ->where('container_name', $containerName)
                     ->update($updateData);
             }
+
+            return ['status' => 'ok', 'reason' => null, 'containers' => $entries];
         } catch (\Throwable $e) {
-            Log::warning('Failed to refresh captured runtime environments', [
+            Log::warning('Failed to capture image references', [
                 'server_id' => $server->getKey(),
                 'error' => $e->getMessage(),
             ]);
+
+            return [
+                'status' => 'failed',
+                'reason' => $e->getMessage(),
+                'containers' => [],
+            ];
         }
     }
 

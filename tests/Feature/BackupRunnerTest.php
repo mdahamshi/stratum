@@ -5551,3 +5551,203 @@ JSON,
     $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
     expect($dumpCmds)->toHaveCount(0);
 });
+
+it('RepoDigests inspect writes manifest images with digest and updates Application row', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    // Create an Application that will match the container
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'myproject-app-1',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_service' => 'app',
+        'image' => 'nginx:old',
+        'image_digest' => null,
+    ]);
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/myproject-app-1","Config":{"Hostname":"myproject-app-1","Image":"nginx:alpine","Labels":{"com.docker.compose.service":"app","com.docker.compose.project":"myproject","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"HostConfig":{"NetworkMode":"bridge"},"RepoDigests":["nginx@sha256:abcdef123456"]}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['images'])->toHaveCount(1)
+        ->and($backup->manifest['images'][0]['container_name'])->toBe('myproject-app-1')
+        ->and($backup->manifest['images'][0]['image'])->toBe('nginx:alpine')
+        ->and($backup->manifest['images'][0]['image_digest'])->toBe('nginx@sha256:abcdef123456')
+        ->and($backup->manifest['images'][0]['application_id'])->toBe($app->id)
+        ->and($backup->manifest['images_capture'])->toBe(['status' => 'ok', 'reason' => null]);
+
+    // Verify Application row was updated
+    $app->refresh();
+    expect($app->image)->toBe('nginx:alpine')
+        ->and($app->image_digest)->toBe('nginx@sha256:abcdef123456');
+});
+
+it('inspect failure writes empty images array, failed capture status, and backup completes', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+
+            // RootTree prepare (uid/gid probes + root-container boundary)
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
+            // docker ps -q - succeeds
+            if (str_starts_with($command, 'docker ps -q')) {
+                return new CommandResult(0, "a1b2c3d4e5f6\n");
+            }
+
+            // docker inspect --format '{{json .}}' - FAILS
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                return new CommandResult(1, 'Error: permission denied');
+            }
+
+            // restic cat config (probe)
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                return new CommandResult(0, 'probe-container-id');
+            }
+
+            // restic init
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                return new CommandResult(0, '');
+            }
+
+            // restic backup launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                return new CommandResult(0, 'container-id-123');
+            }
+
+            // restic stats launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'stats') && str_contains($command, '--mode raw-data') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'stats-container-id');
+            }
+
+            // restic snapshots launch
+            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                return new CommandResult(0, 'snapshots-container-id');
+            }
+
+            // docker inspect state for probe/init containers
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                static $initPoll = 0;
+                $initPoll++;
+                if ($initPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+                if ($initPoll === 2) {
+                    return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+                }
+                if ($initPoll === 3) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker inspect state for snapshots container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                static $snapPoll = 0;
+                $snapPoll++;
+                if ($snapPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker inspect state for stats container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-stats-')) {
+                static $statsPoll = 0;
+                $statsPoll++;
+                if ($statsPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker inspect state for backup container
+            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                static $resticPoll = 0;
+                $resticPoll++;
+                if ($resticPoll === 1) {
+                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                }
+
+                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+            }
+
+            // docker logs
+            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                if (str_contains($command, 'stratum-restic-snap-')) {
+                    return new CommandResult(0, WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']));
+                }
+                if (str_contains($command, 'stratum-restic-stats-')) {
+                    return new CommandResult(0, '{"total_size":525}');
+                }
+
+                return new CommandResult(0, <<<'JSON'
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON
+                );
+            }
+
+            // docker rm -f
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            // mkdir -p
+            if (str_starts_with($command, 'mkdir -p ')) {
+                return new CommandResult(0, '');
+            }
+
+            // rm -rf / --entrypoint rm
+            if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['images'])->toBe([])
+        ->and($backup->manifest['images_capture']['status'])->toBe('failed')
+        ->and($backup->manifest['images_capture']['reason'])->not->toBeNull()
+        ->and($backup->manifest['images_capture']['reason'])->not->toBe('');
+});
