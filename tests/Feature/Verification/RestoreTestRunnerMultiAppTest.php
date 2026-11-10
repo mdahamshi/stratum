@@ -38,6 +38,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\ComposeInputResolver;
 use App\Services\Verification\RestoreSafetyChecker;
 use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubject;
@@ -4033,7 +4034,7 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         $fakeProjectBuilder,
         $fakeDatabaseBooter,
         $fakeRestoreTester,
-        new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder),
+        new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver),
     );
 
     runShippedRestoreTest($runner, $run);

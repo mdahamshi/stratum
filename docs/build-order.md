@@ -849,3 +849,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-827 Extract the shared restic restore slice
 - 2026-11-10 task-828 Emit structured stack plan issues from the builder
 - 2026-11-10 task-829 Classify stack inputs by structured issue kind
+- 2026-11-10 task-830 Unify the compose-input shape behind one resolver

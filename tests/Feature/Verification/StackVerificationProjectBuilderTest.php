@@ -6,6 +6,7 @@ use App\Enums\RestoreTestSubjectKind;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Shared\ComposeInputResolver;
 use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\StackVerificationProjectBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -90,7 +91,7 @@ it('stages the rewritten compose file and the verification override under the sc
     $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - ./data:/app/data\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $project = $builder->build(
         Server::factory()->make(['id' => 7]),
@@ -146,7 +147,7 @@ it('copies the restored .env and carries volumes and databases into the project 
         $composePath => $yaml,
         $envPath => "APP_KEY=base64:abc\n",
     ]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $volumes = [[
         'key' => 'db_data',
@@ -217,7 +218,7 @@ it('includes the server id and run id in the slug so each run is unique', functi
     $yaml = "services:\n  web:\n    image: nginx\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
     $server = Server::factory()->make(['id' => 7]);
     $subject = makeVerificationStackSubject();
 
@@ -231,7 +232,7 @@ it('includes the server id and run id in the slug so each run is unique', functi
 
 it('throws when the subject is not a Stack unit', function (): void {
     $executor = new StackVerificationFakeExecutor;
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $subject = new RestoreTestSubject(
         kind: RestoreTestSubjectKind::Application,
@@ -322,7 +323,7 @@ it('stages no /stratum-dumps mount when a database entry has an empty dump_sourc
     $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     // Entry with an empty dump_source must not stage a dump mount.
     $databasesEmpty = [[
@@ -360,7 +361,7 @@ it('stages no /stratum-dumps mount when a database entry has an empty dump_sourc
 
     // An entry with a dump path still stages its directory at /stratum-dumps.
     $executor2 = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder2 = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor2));
+    $builder2 = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor2), new ComposeInputResolver);
 
     $databasesWithPath = [[
         'service' => 'db',
@@ -397,7 +398,7 @@ it('stages run-scoped volume names in the verification override for a name-pinne
     $yaml = "services:\n  web:\n    image: nginx\nvolumes:\n  db_data:\n    name: prod-uuid_db_data\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $volumes = [[
         'key' => 'db_data',
@@ -440,7 +441,7 @@ it('pins mem_limit and cpus from config on every staged verification service', f
     $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $builder->build(
         Server::factory()->make(['id' => 7]),
@@ -477,7 +478,7 @@ it('falls back to 1g and 1.0 when config caps are invalid', function (): void {
     $yaml = "services:\n  web:\n    image: nginx\n  db:\n    image: postgres:16\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $builder->build(
         Server::factory()->make(['id' => 7]),
@@ -509,7 +510,7 @@ it('stages a non-restored volume as name-only and a restored volume with bind dr
     $yaml = "services:\n  web:\n    image: nginx\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $volumes = [
         [
@@ -555,7 +556,7 @@ it('drops unrestored bind mounts in the staged verification compose while restor
     $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /etc/localtime:/etc/localtime:ro\n      - ./data:/app/data\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     $project = $builder->build(
         Server::factory()->make(['id' => 7]),
@@ -587,7 +588,7 @@ it('uses only the passed project name and working dir, never the subject display
     $yaml = "services:\n  web:\n    image: nginx\n";
 
     $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
-    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
 
     // Applications carry no compose_project; the subject's displayName/key must
     // not leak into the staged project.

@@ -12,6 +12,7 @@ use App\Models\Backup;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Deploy\StackProjectPlanBuilder;
+use App\Services\Shared\ComposeInputResolver;
 use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -30,6 +31,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
     public function __construct(
         private readonly ServerExecutor $executor,
         private readonly StackProjectPlanBuilder $planBuilder,
+        private readonly ComposeInputResolver $composeInputResolver,
     ) {}
 
     /**
@@ -237,8 +239,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
 
             foreach ($manifestPaths as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
-                $base = basename($manifestPath);
-                $restoredPath = $restoredRoot.'/'.ltrim($manifestPath, '/');
+                $restoredPath = $this->composeInputResolver->restoredPath($restoredRoot, $manifestPath);
 
                 // Skip if already read
                 if (isset($composeYaml[$restoredPath])) {
@@ -283,7 +284,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 if ($base === '.env') {
                     continue;
                 }
-                $restoredPath = $restoredRoot.'/'.ltrim($manifestPath, '/');
+                $restoredPath = $this->composeInputResolver->restoredPath($restoredRoot, $manifestPath);
                 if (isset($composeYaml[$restoredPath])) {
                     $projectComposePaths[] = $restoredPath;
                 }
@@ -310,7 +311,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 $manifestPath = (string) $manifestPath;
                 $base = basename($manifestPath);
                 if ($base === '.env') {
-                    return $restoredRoot.'/'.ltrim($manifestPath, '/');
+                    return $this->composeInputResolver->restoredPath($restoredRoot, $manifestPath);
                 }
             }
         }

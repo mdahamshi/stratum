@@ -6,6 +6,7 @@ use App\Contracts\StackVerificationProjectBuilderInterface;
 use App\Enums\RestoreTestSubjectKind;
 use App\Models\Server;
 use App\Services\Deploy\DeployBundleBuilder;
+use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -23,6 +24,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
 {
     public function __construct(
         private readonly DeployBundleBuilder $bundle,
+        private readonly ComposeInputResolver $composeInputResolver,
     ) {}
 
     /**
@@ -74,20 +76,9 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         $deployPath = rtrim($restoredRoot, '/').'/verification';
         $composeDir = $deployPath.'/compose';
 
-        $files = [];
-        foreach (array_keys($composeYaml) as $source) {
-            if (basename($source) === '.env') {
-                continue;
-            }
-
-            $files[] = [
-                'source' => $source,
-                'destination' => $composeDir.'/'.basename($source),
-            ];
-        }
-
+        $files = $this->composeInputResolver->files($composeDir, array_keys($composeYaml));
         $env = ($envPath !== null && $envPath !== '')
-            ? ['source' => $envPath, 'destination' => $composeDir.'/.env']
+            ? $this->composeInputResolver->env($composeDir, $envPath)
             : null;
 
         $services = [];

@@ -26,6 +26,7 @@ use App\Services\Deploy\DeploymentPlanner;
 use App\Services\Deploy\MigrationDeployer;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\RemoteContainerProbe;
+use App\Services\Shared\ComposeInputResolver;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -160,8 +161,8 @@ function setupComposeResponses(DeployRecordingExecutor $executor): void
  */
 function createSuccessfulDeployer(DeployRecordingExecutor $executor): array
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -206,8 +207,8 @@ function createSuccessfulDeployer(DeployRecordingExecutor $executor): array
  */
 function createDeployerWithFailingPull(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -256,8 +257,8 @@ function createDeployerWithFailingPull(DeployRecordingExecutor $executor): Migra
  */
 function createDeployerWithFailingImporter(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -296,8 +297,8 @@ function createDeployerWithFailingImporter(DeployRecordingExecutor $executor): M
  */
 function createDeployerWithFailingUp(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -344,8 +345,8 @@ function createDeployerWithFailingUp(DeployRecordingExecutor $executor): Migrati
  */
 function createDeployerWithFailingStage(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andThrow(new RuntimeException('stage failed: volume not found'));
@@ -385,8 +386,8 @@ function createDeployerWithFailingStage(DeployRecordingExecutor $executor): Migr
  */
 function createDeployerWithFailingImporterReal(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -433,8 +434,8 @@ function createDeployerWithFailingImporterReal(DeployRecordingExecutor $executor
  */
 function createDeployerWithAssertNotRunningFailure(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -477,8 +478,8 @@ function createDeployerWithAssertNotRunningFailure(DeployRecordingExecutor $exec
  */
 function createDeployerWithFailingDown(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -550,8 +551,8 @@ function createDeployerWithFailingReadiness(DeployRecordingExecutor $executor): 
     Config::set('deploy.db_ready_timeout_seconds', 1);
     Config::set('deploy.db_poll_interval_ms', 1);
 
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -606,8 +607,8 @@ function createDeployerWithFailingReadiness(DeployRecordingExecutor $executor): 
  */
 function createDeployerWithFailingEmptyTarget(DeployRecordingExecutor $executor): MigrationDeployer
 {
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -977,8 +978,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
             new CommandResult(0, "services:\n  api:\n    image: my-api\n", ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -1073,8 +1074,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
         setupComposeResponses($executor);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $callOrder = [];
@@ -1154,8 +1155,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
         setupComposeResponses($executor);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -1211,8 +1212,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
         setupComposeResponses($executor);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -2072,10 +2073,11 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
 
         $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
         $deployer = new MigrationDeployer(
             $mainExecutor,
-            new DeploymentPlanner($stackProjectPlanBuilder),
+            new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver),
             $bundle,
             $importer,
             $launcher
@@ -2236,8 +2238,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         // Create a deployer where importer fails on first call but succeeds on retry
         $pgRestoreCallCount = 0;
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -2395,8 +2397,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             new CommandResult(0, '', ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -2556,8 +2558,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         // Create a deployer where importer fails on first call but succeeds on retry
         $pgRestoreCallCount = 0;
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -2711,8 +2713,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
         $countTablesCallCount = 0;
         $pgRestoreCallCount = 0;
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -2857,8 +2859,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             new CommandResult(0, "FOO=bar\n", ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
@@ -3087,8 +3089,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             new CommandResult(0, '', ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -3254,8 +3256,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
         ]);
 
         // Create a deployer that will fail at assertNotRunning
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -3388,8 +3390,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             new CommandResult(0, "FOO=bar\n", ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturnUsing(function () use (&$callOrder) {
@@ -3515,8 +3517,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             new CommandResult(0, '', ''),
         ]);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $callOrder = [];
@@ -3619,8 +3621,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             new CommandResult(0, '', ''),
         ]);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $callOrder = [];
@@ -3797,8 +3799,8 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $deployer = new MigrationDeployer(
             $mainExecutor,
@@ -3931,8 +3933,8 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $deployer = new MigrationDeployer(
             $mainExecutor,
@@ -4287,8 +4289,8 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             new CommandResult(0, '', ''),
         ];
 
-        $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-        $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
         $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));

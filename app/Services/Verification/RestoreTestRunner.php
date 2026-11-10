@@ -43,6 +43,7 @@ use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\PollOptions;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\ComposeInputResolver;
 use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
 use App\Support\OutputLines;
@@ -103,7 +104,7 @@ class RestoreTestRunner
         $this->logCapture = new VerificationLogCapture($executor);
 
         if ($this->stackProjectBuilder === null) {
-            $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor));
+            $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
         }
 
         $compose = new ComposeCommandBuilder;
@@ -118,7 +119,7 @@ class RestoreTestRunner
         }
 
         if ($this->stackProjectInputs === null) {
-            $this->stackProjectInputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder);
+            $this->stackProjectInputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
         }
     }
 

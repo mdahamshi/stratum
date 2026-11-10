@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\Restore;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -24,6 +25,7 @@ class DeploymentPlanner
 {
     public function __construct(
         private readonly StackProjectPlanBuilder $stackProjectPlanBuilder,
+        private readonly ComposeInputResolver $composeInputResolver,
     ) {}
 
     /**
@@ -147,31 +149,37 @@ class DeploymentPlanner
             $composeDir = $deployPath.'/compose';
 
             // Collect restored paths for this project's compose files (non-.env files)
-            $files = [];
-            $env = null;
+            $restoredPaths = [];
             foreach ($manifestPaths as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
-                $base = basename($manifestPath);
-                $restoredPath = $targetPath.'/'.ltrim($manifestPath, '/');
-
-                if (! isset($composeYaml[$restoredPath])) {
-                    continue;
-                }
-
-                if ($base === '.env') {
-                    if ($env === null) {
-                        $env = [
-                            'source' => $restoredPath,
-                            'destination' => $composeDir.'/.env',
-                        ];
-                    }
-                } else {
-                    $files[] = [
-                        'source' => $restoredPath,
-                        'destination' => $composeDir.'/'.$base,
-                    ];
+                $restoredPath = $this->composeInputResolver->restoredPath($targetPath, $manifestPath);
+                if (isset($composeYaml[$restoredPath])) {
+                    $restoredPaths[] = $restoredPath;
                 }
             }
+
+            if ($restoredPaths === []) {
+                continue;
+            }
+
+            $files = $this->composeInputResolver->files($composeDir, $restoredPaths);
+
+            // Find .env path: only emit an env entry when the manifest .env restored
+            // path is actually present in $composeYaml. The first .env whose restored
+            // path exists in $composeYaml wins; absent .env paths never set $envSourcePath.
+            $envSourcePath = null;
+            foreach ($manifestPaths as $manifestPath) {
+                $manifestPath = (string) $manifestPath;
+                if (basename($manifestPath) === '.env') {
+                    $candidate = $this->composeInputResolver->restoredPath($targetPath, $manifestPath);
+                    if (isset($composeYaml[$candidate])) {
+                        $envSourcePath = $candidate;
+
+                        break;
+                    }
+                }
+            }
+            $env = $envSourcePath !== null ? $this->composeInputResolver->env($composeDir, $envSourcePath) : null;
 
             if ($files === [] && $env === null) {
                 continue;

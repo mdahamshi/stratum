@@ -10,6 +10,7 @@ use App\Models\Backup;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Backup\DatabaseContainerDetector;
+use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -23,6 +24,10 @@ use Symfony\Component\Yaml\Yaml;
  */
 class StackProjectPlanBuilder
 {
+    public function __construct(
+        private readonly ComposeInputResolver $composeInputResolver,
+    ) {}
+
     /**
      * @param  string  $targetPath  The restore target path (from Restore::target_path)
      * @param  array<string, string>  $composeYaml  Map of absolute restored compose-file path => YAML contents
@@ -127,23 +132,11 @@ class StackProjectPlanBuilder
             $error = $error ? $error.'; '.$databaseError : $databaseError;
         }
 
-        // Build files from projectComposePaths (non-.env files)
-        $files = [];
-        foreach ($projectComposePaths as $path) {
-            $files[] = [
-                'source' => $path,
-                'destination' => $composeDir.'/'.basename($path),
-            ];
-        }
+        // Build files from projectComposePaths (non-.env files) using ComposeInputResolver
+        $files = $this->composeInputResolver->files($composeDir, $projectComposePaths);
 
-        // Build env from envSourcePath
-        $env = null;
-        if ($envSourcePath !== null) {
-            $env = [
-                'source' => $envSourcePath,
-                'destination' => $composeDir.'/.env',
-            ];
-        }
+        // Build env from envSourcePath using ComposeInputResolver
+        $env = $envSourcePath !== null ? $this->composeInputResolver->env($composeDir, $envSourcePath) : null;
 
         return [
             'project' => $projectName,

@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Deploy\StackProjectPlanBuilder;
+use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -29,6 +30,8 @@ beforeEach(function (): void {
         'status' => BackupStatus::COMPLETED,
         'snapshot_id' => 'snap123',
     ]);
+
+    $this->composeInputResolver = new ComposeInputResolver;
 });
 
 it('builds project with binds, volumes, and databases', function (): void {
@@ -105,7 +108,7 @@ it('builds project with binds, volumes, and databases', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\n      - /data/init-scripts:/docker-entrypoint-initdb.d\nvolumes:\n  db_data:\n    name: web-app_db_data\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -195,7 +198,7 @@ it('handles multi-document compose parsing', function (): void {
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no name\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    name: my_named_volume\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -262,7 +265,7 @@ it('preserves external from any document in multi-document compose', function ()
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    # first document - no external\n---\nservices:\n  api:\n    image: my-api\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -347,7 +350,7 @@ it('database bind at PGDATA yields move=false while init bind yields move=true',
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/pgdata:/custom/data/path\n      - /data/init-scripts:/docker-entrypoint-initdb.d\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -418,7 +421,7 @@ it('emits UndeclaredVolume issue with correct context and message', function ():
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - declared_vol:/var/lib/data\nvolumes:\n  declared_vol:\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -490,7 +493,7 @@ it('emits ExternalVolume issue with correct context and message', function (): v
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - ext_vol:/var/lib/data\nvolumes:\n  ext_vol:\n    external: true\n    name: my_external_volume\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -556,7 +559,7 @@ it('emits MissingDump issue with correct context and message', function (): void
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_USER: myuser\n      POSTGRES_DB: mydb\n      POSTGRES_PASSWORD: secretpass\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -631,7 +634,7 @@ it('emits CredentialDerivation issue with correct context and message', function
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  db:\n    image: postgres:16-alpine\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,
@@ -713,7 +716,7 @@ it('emits multiple issues when both volume and database failures occur', functio
         '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n",
     ];
 
-    $builder = new StackProjectPlanBuilder;
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
 
     $project = $builder->build(
         sourceServer: $this->server,

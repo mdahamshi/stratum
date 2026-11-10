@@ -23,6 +23,7 @@ use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
+use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -50,8 +51,8 @@ function createTestDeployer(): MigrationDeployer
     $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
     $executor->shouldReceive('disconnect')->andReturnNull();
 
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -97,8 +98,8 @@ function createMockThrowingDeployer(): MigrationDeployer
     $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
     $executor->shouldReceive('disconnect')->andReturnNull();
 
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -153,8 +154,8 @@ function createMockThrowingDeployerWithSecretArg(): MigrationDeployer
     $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
     $executor->shouldReceive('disconnect')->andReturnNull();
 
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
@@ -230,8 +231,8 @@ function createDeployerSpy(Restore $expectedRestore): MigrationDeployer
     $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
     $executor->shouldReceive('disconnect')->andReturnNull();
 
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder;
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder);
+    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
     $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));

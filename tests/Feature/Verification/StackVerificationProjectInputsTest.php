@@ -15,6 +15,7 @@ use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Deploy\StackProjectPlanBuilder;
+use App\Services\Shared\ComposeInputResolver;
 use App\Services\Verification\StackVerificationProjectInputs;
 use Illuminate\Support\Facades\Log;
 
@@ -107,7 +108,7 @@ function makeInputsExecutor(Server $server, array &$executed, array $fileContent
  */
 function makeInputs(ServerExecutor $executor): StackVerificationProjectInputs
 {
-    return new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder);
+    return new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
 }
 
 /**
@@ -775,7 +776,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
             ];
         });
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
     // Verify the returned shapes match what the runner expects
