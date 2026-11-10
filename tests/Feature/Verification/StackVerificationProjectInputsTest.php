@@ -85,7 +85,7 @@ function makeInputsExecutor(Server $server, array &$executed, array $fileContent
                     return new CommandResult(0, $allFiles[$path]);
                 }
 
-                return new CommandResult(1, '', 'No such file');
+                return new CommandResult(1, '', 'No such file or directory');
             }
 
             // df -Pk for any disk space checks
@@ -1243,4 +1243,101 @@ it('passes the passed project name and working dir through unchanged', function 
 
     expect($result['projectName'])->toBe('passed-project')
         ->and($result['workingDir'])->toBe('/passed/dir');
+});
+
+it('skips a missing compose file (ENOENT) without throwing', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Add a second compose file to manifest that doesn't exist in restored tree
+    $backup->update([
+        'manifest' => array_merge($backup->manifest, [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/opt/stack/docker-compose.yml', '/opt/stack/.env', '/opt/stack/missing.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+        ]),
+    ]);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // The missing file should be skipped, not throw
+    expect($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
+        ->and($result['composeYaml'])->toHaveKey('/restored/opt/stack/.env')
+        ->and($result['composeYaml'])->not->toHaveKey('/restored/opt/stack/missing.yml');
+});
+
+it('throws RuntimeException on permission denied when reading a compose file', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Create a custom executor that returns permission denied for the compose file
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
+            $executed[] = $command;
+            if (str_starts_with($command, 'cat ')) {
+                // Extract path
+                $path = null;
+                if (preg_match('/^cat\s+[\'"]([^\'"]+)[\'"]/', $command, $matches)) {
+                    $path = $matches[1];
+                }
+                if ($path !== null && str_contains($path, 'docker-compose.yml')) {
+                    return new CommandResult(1, '', 'Permission denied');
+                }
+                if ($path !== null && str_contains($path, '.env')) {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n");
+                }
+
+                // Return default compose for other files
+                return new CommandResult(0, "version: '3.8'\nservices:\n  db:\n    image: postgres:15\n    volumes:\n      - postgres-data:/var/lib/postgresql/data\n  web:\n    image: nginx:latest\n    volumes:\n      - web-cache:/var/cache/nginx\nvolumes:\n  postgres-data: null\n  web-cache: null\n");
+            }
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    $inputs = makeInputs($executor);
+
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
+        ->toThrow(RuntimeException::class, 'cannot read restored compose file /restored/opt/stack/docker-compose.yml: Permission denied');
+});
+
+it('successful read of compose file populates the compose map', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $customCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:16\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:alpine\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $customCompose,
+    ]);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['composeYaml'])->toHaveKey('/restored/opt/stack/docker-compose.yml')
+        ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('postgres:16')
+        ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('nginx:alpine');
 });

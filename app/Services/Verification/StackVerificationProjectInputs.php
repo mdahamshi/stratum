@@ -246,15 +246,27 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                     continue;
                 }
 
-                // Read the file from the remote host
+                // Read the file from the remote host without suppressing errors
                 $quotedPath = ShellQuote::quote($restoredPath);
-                $result = $this->executor->execute($server, 'cat '.$quotedPath.' 2>/dev/null || true');
-                if ($result->failed() || trim($result->stdout) === '') {
-                    // File might not exist (e.g., .env is optional)
-                    continue;
-                }
+                $result = $this->executor->execute($server, 'cat '.$quotedPath);
 
-                $composeYaml[$restoredPath] = $result->stdout;
+                if (! $result->failed()) {
+                    // Command succeeded
+                    if (trim($result->stdout) === '') {
+                        // Optional empty file - skip
+                        continue;
+                    }
+                    $composeYaml[$restoredPath] = $result->stdout;
+                } else {
+                    // Command failed - check if it's a missing file (ENOENT)
+                    $stderr = trim($result->stderr);
+                    if (str_contains($stderr, 'No such file or directory')) {
+                        // Optional missing file - skip
+                        continue;
+                    }
+                    // Any other error - throw with path and stderr
+                    throw new RuntimeException("cannot read restored compose file {$restoredPath}: {$stderr}");
+                }
             }
         }
 
