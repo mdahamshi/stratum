@@ -855,3 +855,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-10 task-833 Bind RootTree once and inject it at every consumer
 - 2026-11-10 task-834 Drop the unused StackProjectPlanBuilder parameters
 - 2026-11-10 task-837 Capture the running image digest during discovery
+- 2026-11-10 task-838 Pin stack verification to the running image digest

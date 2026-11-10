@@ -167,7 +167,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         if ($droppedBinds !== []) {
             Log::warning('verification bind inputs dropped', ['host_paths' => $droppedBinds]);
         }
-        $images = $this->transformImages($plan['services']);
+        $images = $this->transformImages($plan['services'], $subjectApplications);
         $volumes = $plan['volumes']; // Already in correct shape
 
         // Mark each declared volume as restored or not, based on the snapshot's
@@ -419,16 +419,45 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
     /**
      * Transform services from plan format to verification runner images map.
      *
+     * Prefers the owning application's non-empty image_digest over the plan image reference.
+     * Keeps the plan image when the app has no digest or no matching compose_service.
+     *
      * @param  list<array{name: string, image: string, engine: string|null}>  $services
+     * @param  Collection<int, Application>  $subjectApplications
      * @return array<string, string> compose service name => image
      */
-    private function transformImages(array $services): array
+    private function transformImages(array $services, Collection $subjectApplications): array
     {
+        // Build a lookup: compose_service => application (with image_digest)
+        $appByService = [];
+        foreach ($subjectApplications as $app) {
+            if ($app->compose_service !== null && $app->compose_service !== '') {
+                $appByService[$app->compose_service] = $app;
+            }
+        }
+
         $images = [];
         foreach ($services as $service) {
-            if ($service['name'] !== '' && $service['image'] !== '') {
-                $images[$service['name']] = $service['image'];
+            $serviceName = $service['name'];
+            $planImage = $service['image'];
+
+            if ($serviceName === '' || $planImage === '') {
+                continue;
             }
+
+            // Prefer the application's image_digest if it exists and is non-empty
+            if (isset($appByService[$serviceName])) {
+                $app = $appByService[$serviceName];
+                $digest = $app->image_digest;
+                if ($digest !== null && $digest !== '') {
+                    $images[$serviceName] = $digest;
+
+                    continue;
+                }
+            }
+
+            // Fall back to the plan image reference
+            $images[$serviceName] = $planImage;
         }
 
         return $images;

@@ -626,3 +626,34 @@ it('uses only the passed project name and working dir, never the subject display
         ->and($project['slug'])->not->toContain('some-stack')
         ->and($project['slug'])->not->toContain('some-key');
 });
+
+it('stages the compose file with digest image when images map has digest reference', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx:latest\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
+
+    $images = ['web' => 'nginx@sha256:abcdef1234567890abcdef1234567890abcdef12'];
+
+    $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        [],
+        $images,
+        [],
+        null,
+        [],
+        'myapp',
+        '/srv/myapp',
+    );
+
+    $stagedPath = '/mnt/restore/run-1/verification/compose/docker-compose.yml';
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+
+    expect($staged['services']['web']['image'])->toBe('nginx@sha256:abcdef1234567890abcdef1234567890abcdef12');
+});

@@ -1341,3 +1341,45 @@ it('successful read of compose file populates the compose map', function (): voi
         ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('postgres:16')
         ->and($result['composeYaml']['/restored/opt/stack/docker-compose.yml'])->toContain('nginx:alpine');
 });
+
+it('prefers application image_digest over plan image reference', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Set image_digest on the db app
+    $dbApp->update(['image_digest' => 'postgres@sha256:abcdef1234567890abcdef1234567890abcdef12']);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // db should use the digest, web should use the plan image
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->toHaveKey('web')
+        ->and($result['images']['db'])->toBe('postgres@sha256:abcdef1234567890abcdef1234567890abcdef12')
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});
+
+it('falls back to plan image when application has no image_digest', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // dbApp has no image_digest (null by default)
+    // webApp has no image_digest either
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Both should use the plan images
+    expect($result['images'])
+        ->toBeArray()
+        ->toHaveKey('db')
+        ->toHaveKey('web')
+        ->and($result['images']['db'])->toBe('postgres:15')
+        ->and($result['images']['web'])->toBe('nginx:latest');
+});

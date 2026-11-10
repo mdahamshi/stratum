@@ -92,6 +92,11 @@ class DeployComposeRewriter
                     throw new RuntimeException("no image available for service {$name}: build-only service {$name} has no image");
                 }
                 $data['services'][$name]['image'] = $image;
+            } elseif ($existingImage !== null) {
+                $overrideImage = $images[$name] ?? null;
+                if (is_string($overrideImage) && $overrideImage !== '' && str_contains($overrideImage, '@sha256:')) {
+                    $data['services'][$name]['image'] = $overrideImage;
+                }
             }
 
             // Force the internal network.

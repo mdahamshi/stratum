@@ -260,3 +260,32 @@ it('leaves the original volumes array unchanged when there are no dropped binds'
 
     expect($parsed['services']['web']['volumes'])->toBe(['/srv/app/data:/app/data', 'postgres-data:/var/lib/postgresql/data']);
 });
+
+it('stages explicit-tag service as digest image when images map has digest reference', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx:latest\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => ['web' => 'nginx@sha256:abcdef1234567890abcdef1234567890abcdef12'],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['image'])->toBe('nginx@sha256:abcdef1234567890abcdef1234567890abcdef12');
+});
+
+it('leaves compose image unchanged when images map entry is not a digest reference', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx:latest\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => ['web' => 'nginx:1.25'],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    // Non-digest override should not replace the explicit image
+    expect($parsed['services']['web']['image'])->toBe('nginx:latest');
+});
