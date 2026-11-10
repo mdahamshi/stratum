@@ -657,3 +657,88 @@ it('stages the compose file with digest image when images map has digest referen
 
     expect($staged['services']['web']['image'])->toBe('nginx@sha256:abcdef1234567890abcdef1234567890abcdef12');
 });
+
+it('stages empty bind mounts as run-scoped named volumes in the override and references the key in the compose', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /var/lib/empty-dir:/app/data\n      - ./data:/app/config\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
+
+    $emptyBindMounts = ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'];
+    // bindMap is restored binds only; empty bind mounts are not mapped.
+    $bindMap = [
+        '/srv/myapp/data' => '/mnt/restore/run-1/srv/myapp/data',
+    ];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        $bindMap,
+        ['web' => 'nginx:latest'],
+        [],
+        null,
+        [],
+        'myapp',
+        '/srv/myapp',
+        [],
+        $emptyBindMounts,
+    );
+
+    $composeDir = '/mnt/restore/run-1/verification/compose';
+    $stagedPath = $composeDir.'/docker-compose.yml';
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+
+    // 1. Staged compose references the generated key
+    expect($executor->files)->toHaveKey($stagedPath);
+    $staged = Yaml::parse($executor->files[$stagedPath]);
+    expect($staged['services']['web']['volumes'])->toContain('bind_a1b2c3d4e5:/app/data');
+    expect($staged['services']['web']['volumes'])->toContain('/mnt/restore/run-1/srv/myapp/data:/app/config');
+
+    // 2. Override declares the run-scoped volume name (name-only, no driver_opts)
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+    expect($override['volumes']['bind_a1b2c3d4e5'])->toBe(['name' => $project['slug'].'_bind_a1b2c3d4e5']);
+    expect($override['volumes']['bind_a1b2c3d4e5'])->not->toHaveKey('driver_opts');
+});
+
+it('includes empty bind mounts in volume_names passed to stage', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $builder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
+
+    $emptyBindMounts = ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5', '/var/lib/other-dir' => 'bind_f6g7h8i9j0'];
+
+    $project = $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        42,
+        '/mnt/restore/run-1',
+        [$composePath => $yaml],
+        [],
+        ['web' => 'nginx:latest'],
+        [],
+        null,
+        [],
+        'myapp',
+        '/srv/myapp',
+        [],
+        $emptyBindMounts,
+    );
+
+    // The slug is used to create run-scoped names
+    $expectedSlug = $project['slug']; // stratum-verify-7-42-myapp
+
+    // Check the override has the run-scoped names for empty bind mounts
+    $overridePath = '/mnt/restore/run-1/verification/docker-compose.override.yml';
+    expect($executor->files)->toHaveKey($overridePath);
+    $override = Yaml::parse($executor->files[$overridePath]);
+
+    expect($override['volumes']['bind_a1b2c3d4e5'])->toBe(['name' => $expectedSlug.'_bind_a1b2c3d4e5']);
+    expect($override['volumes']['bind_f6g7h8i9j0'])->toBe(['name' => $expectedSlug.'_bind_f6g7h8i9j0']);
+});

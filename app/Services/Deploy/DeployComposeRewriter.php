@@ -64,6 +64,11 @@ class DeployComposeRewriter
             : [];
         $droppedBinds = array_values(array_filter($rawDroppedBinds, 'is_string'));
 
+        // Read empty_bind_mounts: host_path => compose-safe key
+        $emptyBindMounts = array_key_exists('empty_bind_mounts', $options) && is_array($options['empty_bind_mounts'])
+            ? $options['empty_bind_mounts']
+            : [];
+
         $data = $this->parseCompose($yaml, $sourcePath);
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
             return $yaml;
@@ -101,6 +106,9 @@ class DeployComposeRewriter
 
             // Force the internal network.
             $data['services'][$name]['networks'] = [$network];
+
+            // Replace empty-mount binds with their generated keys (must run before bind-map rewrite).
+            $data['services'][$name] = $this->rewriteEmptyBindMounts($data['services'][$name], $workingDir, $emptyBindMounts);
 
             // Rewrite bind sources through the bind map.
             $data['services'][$name] = $this->rewriteServiceBinds($data['services'][$name], $workingDir, $bindMap, $sortedKeys, $droppedBinds);
@@ -341,6 +349,74 @@ class DeployComposeRewriter
                     $resolvedSource = $this->resolveSourceFor($source, $workingDir, $bindMap, $sortedKeys);
                     if ($resolvedSource !== false) {
                         $service['volumes'][$i]['source'] = $resolvedSource;
+                    }
+                }
+            }
+        }
+
+        return $service;
+    }
+
+    /**
+     * Replace empty-mount bind volumes with their generated keys.
+     *
+     * Matches by normalized path (exact compare), skipping named volumes. No
+     * bindMap lookup is involved — empty mounts are replaced directly with
+     * their compose-safe key.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  array<string, string>  $emptyBindMounts  Map of host_path => compose-safe key
+     * @return array<string, mixed>
+     */
+    private function rewriteEmptyBindMounts(array $service, string $workingDir, array $emptyBindMounts): array
+    {
+        if ($emptyBindMounts === [] || ! isset($service['volumes']) || ! is_array($service['volumes'])) {
+            return $service;
+        }
+
+        // Normalize empty mount host paths to keys for exact matching.
+        $emptyPaths = [];
+        foreach ($emptyBindMounts as $hostPath => $key) {
+            $normalized = str_starts_with((string) $hostPath, '/') ? rtrim((string) $hostPath, '/') : $this->normalizePath($workingDir, (string) $hostPath);
+            if ($normalized !== '') {
+                $emptyPaths[$normalized] = $key;
+            }
+        }
+
+        if ($emptyPaths === []) {
+            return $service;
+        }
+
+        foreach ($service['volumes'] as $i => $volume) {
+            if (is_string($volume)) {
+                $parts = explode(':', $volume, 3);
+                if (count($parts) >= 2) {
+                    $source = $parts[0];
+                    $isNamedVolume = ! str_starts_with($source, '/') && ! str_contains($source, '/') && ! str_starts_with($source, '.') && ! str_starts_with($source, '..');
+                    if ($isNamedVolume) {
+                        continue;
+                    }
+                    $normalized = str_starts_with($source, '/') ? rtrim($source, '/') : $this->normalizePath($workingDir, $source);
+                    if (isset($emptyPaths[$normalized])) {
+                        $parts[0] = $emptyPaths[$normalized];
+                        $service['volumes'][$i] = implode(':', $parts);
+                    }
+                }
+
+                continue;
+            }
+            if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                $source = $volume['source'] ?? null;
+                if (is_string($source)) {
+                    $isNamedVolume = ! str_starts_with($source, '/') && ! str_contains($source, '/') && ! str_starts_with($source, '.') && ! str_starts_with($source, '..');
+                    if ($isNamedVolume) {
+                        continue;
+                    }
+                    $normalized = str_starts_with($source, '/') ? rtrim($source, '/') : $this->normalizePath($workingDir, $source);
+                    if (isset($emptyPaths[$normalized])) {
+                        $service['volumes'][$i]['type'] = 'volume';
+                        $service['volumes'][$i]['source'] = $emptyPaths[$normalized];
+                        unset($service['volumes'][$i]['bind']);
                     }
                 }
             }

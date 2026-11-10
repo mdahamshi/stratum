@@ -4004,6 +4004,7 @@ it('expands a stack subject to a non-persistent service, verifies both children,
         Mockery::type('string'),
         Mockery::type('string'),
         [],
+        [],
     )->andReturn([
         'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-my-stack',
         'deploy_path' => '/deploy',
@@ -5168,6 +5169,7 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
             Mockery::type('string'),
             Mockery::type('string'),
             ['/etc/localtime'],
+            [],
         )
         ->andReturn([
             'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-bind-drop-stack',
@@ -5283,4 +5285,277 @@ it('verifyStack threads the inputs droppedBinds into the project builder', funct
     $run->refresh();
 
     expect($run->status)->toBe(VerificationRunStatus::PASSED);
+});
+
+it('verifyStack threads the inputs emptyBindMounts into the project builder', function (): void {
+    config([
+        'verification.health_check_timeout_seconds' => 300,
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    // Remove the storage item created by the fixture for this application
+    StorageItem::where('application_id', $application->id)->delete();
+
+    // Create a second application in the same compose project (stack)
+    $secondApplication = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'web',
+        'container_name' => 'web',
+        'compose_project' => 'empty-bind-stack',
+        'compose_working_dir' => '/opt/empty-bind-stack',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $firstApplication = $application;
+    $firstApplication->update([
+        'name' => 'db',
+        'container_name' => 'db',
+        'compose_project' => 'empty-bind-stack',
+        'compose_working_dir' => '/opt/empty-bind-stack',
+        'compose_service' => 'db',
+        'runtime_env' => ['POSTGRES_PASSWORD=secret', 'PGDATA=/var/lib/postgresql/data'],
+    ]);
+
+    // Create ComposeStack record
+    ComposeStack::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'empty-bind-stack',
+        'compose_working_dir' => '/opt/empty-bind-stack',
+        'name_override' => 'Empty Bind Stack',
+    ]);
+
+    // Storage items for both apps
+    $dbStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $firstApplication->id,
+        'name' => 'postgres-data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'host_path' => '/var/lib/docker/volumes/postgres-data/_data',
+        'docker_volume_name' => 'postgres-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 1024,
+    ]);
+
+    $webStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $secondApplication->id,
+        'name' => 'nginx-cache',
+        'mount_path' => '/var/cache/nginx',
+        'host_path' => '/var/lib/docker/volumes/nginx-cache/_data',
+        'docker_volume_name' => 'nginx-cache',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 512 * 1024 * 1024,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $dbStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 95,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $webStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::CONFIDENT,
+        'confidence' => 90,
+    ]);
+
+    // Update backup manifest with compose files and db_dumps
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'empty-bind-stack',
+                    'working_dir' => '/opt/empty-bind-stack',
+                    'files' => ['/var/tmp/stratum/1/1/compose/empty-bind-stack/docker-compose.yml', '/var/tmp/stratum/1/1/compose/empty-bind-stack/.env'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'empty-bind-stack',
+                    'service' => 'db',
+                    'container_name' => 'db',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/empty-bind-stack/db.sql.gz',
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => [
+                '/var/tmp/stratum/1/1/compose',
+                '/var/tmp/stratum/1/1/dumps',
+                '/var/lib/docker/volumes/postgres-data/_data',
+                '/var/lib/docker/volumes/nginx-cache/_data',
+            ]],
+        ],
+    ]);
+
+    // Mock selector to return a Stack subject with both applications
+    $stackKey = "empty-bind-stack\0/opt/empty-bind-stack";
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->with(Mockery::type(Server::class))
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $stackKey,
+                displayName: 'Empty Bind Stack',
+                applications: collect([$firstApplication, $secondApplication]),
+                size: 1024 * 1024 * 1024,
+            ),
+        ]));
+
+    // Capture the emptyBindMounts passed to the builder
+    $capturedEmptyBindMounts = null;
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeProjectBuilder->shouldReceive('build')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type(RestoreTestSubject::class),
+            Mockery::type('int'),
+            Mockery::type('string'),
+            Mockery::type('array'),
+            Mockery::type('array'),
+            Mockery::type('array'),
+            Mockery::type('array'),
+            Mockery::type('string'),
+            Mockery::type('array'),
+            Mockery::type('string'),
+            Mockery::type('string'),
+            Mockery::type('array'),
+            Mockery::on(function (array $emptyBindMounts) use (&$capturedEmptyBindMounts): bool {
+                $capturedEmptyBindMounts = $emptyBindMounts;
+
+                return true;
+            }),
+        )
+        ->andReturn([
+            'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-empty-bind-stack',
+            'deploy_path' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification',
+            'compose_dir' => '/var/tmp/stratum/restores/scratch-test/'.$server->getKey().'/'.$run->getKey().'/stack-1/verification/compose',
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/empty-bind-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+            'env' => ['source' => '/restored/.env', 'destination' => '/deploy/compose/.env'],
+        ]);
+
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type('array'),
+            ['db' => true]
+        )
+        ->andReturn(null);
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+
+    $fakeRestoreTester->shouldReceive('run')
+        ->once()
+        ->andReturn([
+            'status' => VerificationRunStatus::PASSED,
+            'health_check' => 'healthy',
+            'rto_seconds' => 45,
+            'services' => [
+                'db' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+                'web' => ['state' => 'running', 'health' => 'healthy', 'exit' => 0, 'exit_code' => 0],
+            ],
+            'error' => null,
+            'failure_class' => null,
+            'failing_service' => null,
+        ]);
+
+    // Mock StackVerificationProjectInputs to return emptyBindMounts
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'composeYaml' => [
+                '/restored/opt/empty-bind-stack/docker-compose.yml' => 'version: "3"',
+                '/restored/opt/empty-bind-stack/.env' => 'VAR=value',
+            ],
+            'bindMap' => [],
+            'droppedBinds' => [],
+            'emptyBindMounts' => ['/etc/empty-dir' => 'bind_a1b2c3d4e5'],
+            'images' => [
+                'db' => 'postgres:15',
+                'web' => 'nginx:latest',
+            ],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/postgres-data', 'destination' => '/var/lib/postgresql/data'],
+                ['key' => 'nginx-cache', 'source' => '/restored/nginx-cache', 'destination' => '/var/cache/nginx'],
+            ],
+            'envPath' => '/restored/opt/empty-bind-stack/.env',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'postgres',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/dumps/empty-bind-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'projectName' => 'empty-bind-stack',
+            'workingDir' => '/opt/empty-bind-stack',
+        ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => [
+            '/var/tmp/stratum/1/1/compose',
+            '/var/tmp/stratum/1/1/dumps',
+            '/var/lib/docker/volumes/postgres-data/_data',
+            '/var/lib/docker/volumes/nginx-cache/_data',
+        ],
+    ]);
+
+    $runner = new RestoreTestRunner(
+        $executor,
+        new ResticRepository,
+        new ResticWrapper($executor),
+        new RestoreSafetyChecker,
+        new ScratchRetentionSweeper($executor, fakeRootTreeForTest($executor)),
+        new RestoreTreeRetention($executor, fakeRootTreeForTest($executor)),
+        app(AuditLogger::class),
+        makeCalculator(),
+        $mockSelector,
+        null,
+        new ExecutionAlerts,
+        $fakeProjectBuilder,
+        $fakeDatabaseBooter,
+        $fakeRestoreTester,
+        $fakeProjectInputs,
+        rootTree: fakeRootTreeForTest($executor),
+    );
+
+    runShippedRestoreTest($runner, $run);
+
+    // Assert that emptyBindMounts was threaded through to the builder
+    expect($capturedEmptyBindMounts)->toBe(['/etc/empty-dir' => 'bind_a1b2c3d4e5']);
 });

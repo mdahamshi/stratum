@@ -36,6 +36,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
      * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
      * @param  list<string>  $droppedBinds
+     * @param  array<string, string>  $emptyBindMounts  Map of host path => compose-safe key for skipped directory binds
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -67,6 +68,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         string $projectName,
         string $workingDir,
         array $droppedBinds = [],
+        array $emptyBindMounts = [],
     ): array {
         if ($subject->kind !== RestoreTestSubjectKind::Stack) {
             throw new RuntimeException('stack verification project requires a Stack subject');
@@ -119,10 +121,11 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'working_dir' => $workingDir,
             'bind_map' => $bindMap,
             'dropped_binds' => $droppedBinds,
+            'empty_bind_mounts' => $emptyBindMounts,
             'images' => $images,
             'network' => $slug.'-net',
             'volumes' => $this->verificationVolumeNames($volumes),
-            'volume_names' => $this->verificationVolumeScopedNames($volumes, $slug),
+            'volume_names' => $this->verificationVolumeScopedNames($volumes, $slug, $emptyBindMounts),
             'database_mounts' => $this->verificationDatabaseMounts($databases),
             'mem_limit' => $this->resolvedMemoryCap(),
             'cpus' => $this->resolvedCpuCap(),
@@ -153,13 +156,19 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
 
     /**
      * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
+     * @param  array<string, string>  $emptyBindMounts  Map of host path => compose-safe key
      * @return array<string, string>
      */
-    private function verificationVolumeScopedNames(array $volumes, string $slug): array
+    private function verificationVolumeScopedNames(array $volumes, string $slug, array $emptyBindMounts = []): array
     {
         $names = [];
         foreach ($volumes as $volume) {
             $names[$volume['key']] = $slug.'_'.$volume['key'];
+        }
+
+        // Add empty bind mounts as name-only volumes with run-scoped names
+        foreach ($emptyBindMounts as $hostPath => $key) {
+            $names[$key] = $slug.'_'.$key;
         }
 
         return $names;

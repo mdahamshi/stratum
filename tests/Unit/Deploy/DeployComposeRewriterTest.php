@@ -289,3 +289,79 @@ it('leaves compose image unchanged when images map entry is not a digest referen
     // Non-digest override should not replace the explicit image
     expect($parsed['services']['web']['image'])->toBe('nginx:latest');
 });
+
+it('keeps an empty-mount bind as a named-volume entry in the staged compose', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /var/lib/empty-dir:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'empty_bind_mounts' => ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    // The bind source should be replaced with the generated key
+    expect($parsed['services']['web']['volumes'][0])->toBe('bind_a1b2c3d4e5:/app/data');
+});
+
+it('still drops a non-directory bind while keeping empty-mount and restored binds', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /etc/localtime:/etc/localtime:ro\n      - /var/lib/empty-dir:/app/data\n      - ./data:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => ['/srv/app/data' => '/scratch/data'],
+        'dropped_binds' => ['/etc/localtime'],
+        'empty_bind_mounts' => ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    // Non-directory bind is dropped, empty-mount bind becomes named volume, restored bind is rewritten
+    expect($parsed['services']['web']['volumes'])->toBe([
+        'bind_a1b2c3d4e5:/app/data',
+        '/scratch/data:/app/data',
+    ]);
+});
+
+it('rewrites a restored bind while keeping empty-mount bind', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /var/lib/empty-dir:/app/data\n      - ./data:/app/data\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => ['/srv/app/data' => '/scratch/data'],
+        'empty_bind_mounts' => ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    // Empty-mount bind becomes named volume, restored bind is rewritten
+    expect($parsed['services']['web']['volumes'])->toBe([
+        'bind_a1b2c3d4e5:/app/data',
+        '/scratch/data:/app/data',
+    ]);
+});
+
+it('handles long-syntax bind for empty-mount and restored binds', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: /var/lib/empty-dir\n        target: /app/data\n      - type: bind\n        source: ./data\n        target: /app/config\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => ['/srv/app/data' => '/scratch/data'],
+        'empty_bind_mounts' => ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    // Empty-mount bind source replaced with key as a named volume, restored bind source rewritten
+    expect($parsed['services']['web']['volumes'][0]['source'])->toBe('bind_a1b2c3d4e5')
+        ->and($parsed['services']['web']['volumes'][0]['type'])->toBe('volume')
+        ->and($parsed['services']['web']['volumes'][0])->not->toHaveKey('bind')
+        ->and($parsed['services']['web']['volumes'][0]['target'])->toBe('/app/data');
+    expect($parsed['services']['web']['volumes'][1]['source'])->toBe('/scratch/data')
+        ->and($parsed['services']['web']['volumes'][1]['target'])->toBe('/app/config');
+});

@@ -536,6 +536,7 @@ class RestoreTestRunner
                     $subjectProject,
                     $subjectWorkingDir,
                     $inputs['droppedBinds'] ?? [],
+                    $inputs['emptyBindMounts'] ?? [],
                 );
             } catch (\Throwable $e) {
                 if (! $e instanceof RestoreTestStageException) {

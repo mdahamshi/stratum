@@ -1320,6 +1320,7 @@ it('classifies a skipped directory bind into emptyBindMounts with stable key, no
     ]);
 
     // The skipped directory bind should be in emptyBindMounts with a stable key
+    // and NOT in bindMap (bindMap is restored binds only).
     $expectedKey = 'bind_'.substr(sha1('/etc/myapp'), 0, 10);
     expect($result['emptyBindMounts'])->toBeArray()
         ->toHaveKey('/etc/myapp')

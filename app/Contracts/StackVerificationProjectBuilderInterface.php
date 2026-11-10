@@ -19,6 +19,7 @@ interface StackVerificationProjectBuilderInterface
      * @param  list<array{key: string, source: string, destination: string, ...}>  $volumes
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
      * @param  list<string>  $droppedBinds
+     * @param  array<string, string>  $emptyBindMounts  Map of host path => compose-safe key for skipped directory binds
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -48,5 +49,6 @@ interface StackVerificationProjectBuilderInterface
         string $projectName,
         string $workingDir,
         array $droppedBinds = [],
+        array $emptyBindMounts = [],
     ): array;
 }
