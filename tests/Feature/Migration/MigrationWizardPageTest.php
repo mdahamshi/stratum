@@ -1126,3 +1126,220 @@ test('backup compose summary renders stack label and not raw project', function 
     $component->assertSee('web-sunshine')
         ->assertDontSee('z9q8w7e6');
 });
+
+/**
+ * Test: Deploy source inputs render for SKIP/EXCLUDE items in fresh mode
+ * - SKIP/EXCLUDE volume items get deploy-source input
+ * - ASK/!included items show "Not copied" display only (no input)
+ * - Input defaults to deploy_source_path or storage item host_path
+ */
+test('fresh mode renders deploy source inputs for SKIP/EXCLUDE plan items with defaults', function (): void {
+    // Add SKIP and EXCLUDE items (should get inputs)
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => '/mnt/skip-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => '/mnt/exclude-volume',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    $askStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Ask Volume',
+        'mount_path' => '/var/lib/ask',
+        'host_path' => '/mnt/ask-volume',
+        'size_bytes' => 1024 * 1024 * 50,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $excludeItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => '/custom/exclude/path', // pre-set deploy_source_path
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $askStorage->id,
+        'policy' => Policy::ASK,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 50,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // SKIP item should have deploy source input with default from storage item host_path
+    $component->assertSee('/mnt/skip-volume')
+        ->assertSee('data-test="deploy-source-'.$skipStorage->id.'"', escape: false);
+
+    // EXCLUDE item should have deploy source input with pre-set deploy_source_path
+    $component->assertSee('/custom/exclude/path')
+        ->assertSee('data-test="deploy-source-'.$excludeStorage->id.'"', escape: false);
+
+    // ASK item should NOT have deploy source input (informational only)
+    $component->assertDontSee('data-test="deploy-source-'.$askStorage->id.'"', escape: false)
+        ->assertSee('Never copied — excluded data is not moved');
+});
+
+/**
+ * Test: Backup mode renders deploy source inputs from selected backup's plan
+ */
+test('backup mode renders deploy source inputs for SKIP/EXCLUDE items from backup plan', function (): void {
+    // Create a backup with its own plan
+    $backupPlan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+    ]);
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Backup Skip Volume',
+        'mount_path' => '/var/lib/backup-skip',
+        'host_path' => '/mnt/backup-skip',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Backup Exclude Volume',
+        'mount_path' => '/var/lib/backup-exclude',
+        'host_path' => '/mnt/backup-exclude',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $backupPlan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $excludeItem = BackupPlanItem::factory()->create([
+        'plan_id' => $backupPlan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => '/custom/backup/exclude/path',
+    ]);
+
+    $snapshotId = str_repeat('a', 64);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => $snapshotId,
+        'completed_at' => now(),
+        'plan_id' => $backupPlan->id,
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => $snapshotId,
+                'stored_bytes' => 1234,
+            ],
+            'db_dumps' => [],
+            'compose_files' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id);
+
+    // Should render deploy source inputs for SKIP/EXCLUDE from backup's plan
+    $component->assertSee('/mnt/backup-skip')
+        ->assertSee('data-test="deploy-source-'.$skipStorage->id.'"', escape: false);
+
+    $component->assertSee('/custom/backup/exclude/path')
+        ->assertSee('data-test="deploy-source-'.$excludeStorage->id.'"', escape: false);
+});
+
+/**
+ * Test: Deploy source input value defaults to storage item host_path when deploy_source_path is null
+ */
+test('deploy source input defaults to storage item host_path when deploy_source_path is null', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Default Path Volume',
+        'mount_path' => '/var/lib/default',
+        'host_path' => '/mnt/default-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Input should show the storage item's host_path as default
+    $component->assertSee('/mnt/default-volume')
+        ->assertSee('data-test="deploy-source-'.$storage->id.'"', escape: false);
+});
+
+/**
+ * Test: Editing and saving deploy_source_path persists on the plan item
+ */
+test('editing deploy source input persists deploy_source_path on plan item', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Editable Volume',
+        'mount_path' => '/var/lib/editable',
+        'host_path' => '/mnt/editable-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Initially shows host_path
+    $component->assertSee('/mnt/editable-volume')
+        ->assertSee('data-test="deploy-source-'.$storage->id.'"', escape: false);
+
+    // Update the deploy_source_path via the component
+    $component->set('deploySourcePaths.'.$planItem->id, '/new/custom/path');
+
+    // Refresh the model
+    $planItem->refresh();
+
+    // Should persist the new value
+    expect($planItem->deploy_source_path)->toBe('/new/custom/path');
+});

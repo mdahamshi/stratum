@@ -248,3 +248,366 @@ test('audit logs success context carries deploy_after_restore in backup mode', f
     $log = AuditLog::where('action', AuditAction::MIGRATION_RUN->value)->where('resource_id', $this->source->id)->latest()->first();
     expect($log->context['deploy_after_restore'] ?? null)->toBeTrue();
 });
+
+/**
+ * Test: Migration blocked when deployAfterRestore=true and SKIP/EXCLUDE items have empty deploy_source_path
+ * Should name the unresolved mounts in the block message
+ */
+test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_source_path, names unresolved mounts', function (): void {
+    Queue::fake();
+
+    // Create SKIP and EXCLUDE items with empty deploy_source_path
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => '/mnt/skip-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => '/mnt/exclude-volume',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    $skipItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $excludeItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    // confirmBlocked should be true because deploy_source_path is empty for SKIP/EXCLUDE items
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    // Should show callout naming the unresolved mounts
+    $component->assertSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+    $component->assertSee('Skip Volume')
+        ->assertSee('/var/lib/skip')
+        ->assertSee('Exclude Volume')
+        ->assertSee('/var/lib/exclude');
+
+    // Try to confirm - should be blocked with toast
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && str_contains($params['slots']['text'] ?? '', 'Skip Volume')
+            && str_contains($params['slots']['text'] ?? '', '/var/lib/skip')
+            && str_contains($params['slots']['text'] ?? '', 'Exclude Volume')
+            && str_contains($params['slots']['text'] ?? '', '/var/lib/exclude');
+    });
+
+    Queue::assertNotPushed(RunMigrationJob::class);
+});
+
+/**
+ * Test: Migration enabled when all SKIP/EXCLUDE items have deploy_source_path filled
+ */
+test('deploy after restore enabled when all SKIP/EXCLUDE items have deploy_source_path filled', function (): void {
+    Queue::fake();
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => '/mnt/skip-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => '/mnt/exclude-volume',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    // Both have deploy_source_path set
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => '/filled/skip/path',
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => '/filled/exclude/path',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    // confirmBlocked should be false
+    expect($component->get('confirmBlocked'))->toBeFalse();
+    expect($component->get('unresolvedDeploySources'))->toBeEmpty();
+
+    // Should not show the unresolved callout
+    $component->assertDontSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+
+    // Modal button should be enabled
+    $component->set('showConfirmModal', true);
+    $html = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-migration"[^>]*>/', $html, $matches);
+    expect($matches)->not->toBeEmpty();
+    expect($matches[0])->not->toMatch('/\sdisabled(\s|=|>)/');
+
+    // Confirm should work
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) {
+        return $job->deployAfterRestore === true;
+    });
+});
+
+/**
+ * Test: Migration allowed with empty deploy_source_path when deployAfterRestore is false
+ */
+test('deploy after restore allowed with empty deploy_source_path when deployAfterRestore is false', function (): void {
+    Queue::fake();
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => '/mnt/skip-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => '/mnt/exclude-volume',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    // Both have empty deploy_source_path
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false);
+
+    // confirmBlocked should be false (no deploy source requirement when deployAfterRestore is false)
+    expect($component->get('confirmBlocked'))->toBeFalse();
+
+    // Should not show the unresolved callout
+    $component->assertDontSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+
+    // Confirm should work
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class, function ($job) {
+        return $job->deployAfterRestore === false;
+    });
+});
+
+/**
+ * Test: Backup mode blocked when deployAfterRestore=true and SKIP/EXCLUDE items have empty deploy_source_path
+ * Should name the unresolved mounts in the block message and disable the confirm button
+ */
+test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_source_path, names unresolved mounts and disables button', function (): void {
+    Queue::fake();
+
+    // Create a backup plan with SKIP/EXCLUDE items with empty deploy_source_path
+    $backupPlan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+    ]);
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Backup Skip Volume',
+        'mount_path' => '/var/lib/backup-skip',
+        'host_path' => '/mnt/backup-skip',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Backup Exclude Volume',
+        'mount_path' => '/var/lib/backup-exclude',
+        'host_path' => '/mnt/backup-exclude',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $backupPlan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $excludeItem = BackupPlanItem::factory()->create([
+        'plan_id' => $backupPlan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $snapshotId = str_repeat('a', 64);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => $snapshotId,
+        'completed_at' => now(),
+        'plan_id' => $backupPlan->id,
+        'manifest' => [
+            'snapshot' => [
+                'snapshot_id' => $snapshotId,
+                'stored_bytes' => 1234,
+            ],
+            'db_dumps' => [],
+            'compose_files' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', true);
+
+    // confirmBlocked should be true because deploy_source_path is empty for SKIP/EXCLUDE items
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    // Should show callout naming the unresolved mounts
+    $component->assertSee('data-test="callout-unresolved-deploy-sources"', escape: false);
+    $component->assertSee('Backup Skip Volume')
+        ->assertSee('/var/lib/backup-skip')
+        ->assertSee('Backup Exclude Volume')
+        ->assertSee('/var/lib/backup-exclude');
+
+    // Modal button should be disabled
+    $component->set('showConfirmModal', true);
+    $component->assertSee('data-test="confirm-migration"', escape: false);
+    $html = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-migration"[^>]*>/', $html, $matches);
+    expect($matches)->not->toBeEmpty();
+    expect($matches[0])->toMatch('/\sdisabled(\s|=|>)/');
+
+    // Try to confirm - should be blocked with toast
+    $component->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && str_contains($params['slots']['text'] ?? '', 'Backup Skip Volume')
+            && str_contains($params['slots']['text'] ?? '', '/var/lib/backup-skip')
+            && str_contains($params['slots']['text'] ?? '', 'Backup Exclude Volume')
+            && str_contains($params['slots']['text'] ?? '', '/var/lib/backup-exclude');
+    });
+
+    Queue::assertNotPushed(RunMigrationJob::class);
+});
+
+/**
+ * Test: Fresh mode blocked test - verify modal button is disabled when unresolved
+ */
+test('fresh mode deploy after restore blocked shows disabled confirm button', function (): void {
+    Queue::fake();
+
+    $skipStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Skip Volume',
+        'mount_path' => '/var/lib/skip',
+        'host_path' => '/mnt/skip-volume',
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    $excludeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Exclude Volume',
+        'mount_path' => '/var/lib/exclude',
+        'host_path' => '/mnt/exclude-volume',
+        'size_bytes' => 1024 * 1024 * 200,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $skipStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $excludeStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 200,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    // confirmBlocked should be true
+    expect($component->get('confirmBlocked'))->toBeTrue();
+
+    // Open modal and check button is disabled
+    $component->set('showConfirmModal', true);
+    $component->assertSee('data-test="confirm-migration"', escape: false);
+    $html = $component->html();
+    preg_match('/<button\b[^>]*data-test="confirm-migration"[^>]*>/', $html, $matches);
+    expect($matches)->not->toBeEmpty();
+    expect($matches[0])->toMatch('/\sdisabled(\s|=|>)/');
+});

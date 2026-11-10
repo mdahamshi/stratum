@@ -48,6 +48,9 @@ new #[Title('Migrate')] class extends Component {
 
     public bool $deployAfterRestore = true;
 
+    /** @var array<int, string> */
+    public array $deploySourcePaths = [];
+
     public function mount(Server $server): void
     {
         $this->authorize('view', $server);
@@ -239,19 +242,6 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
-     * Whether any requirement blocks the confirm action.
-     */
-    #[Computed]
-    public function confirmBlocked(): bool
-    {
-        if ($this->sourceMode === 'backup') {
-            return $this->noEligibleTarget || $this->selectedTarget === null || $this->selectedBackup === null;
-        }
-
-        return $this->hasNoPlan || $this->planNotFinalized || $this->noPreferredDestination || $this->noEligibleTarget || $this->selectedTarget === null;
-    }
-
-    /**
      * Check if a RUNNING backup exists for the source and its preferred destination.
      */
     #[Computed]
@@ -287,6 +277,72 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
+     * Get the plan being used for deployment (latestPlan in fresh mode, backup's plan in backup mode).
+     */
+    #[Computed]
+    public function deployPlan(): ?BackupPlan
+    {
+        if ($this->sourceMode === 'backup') {
+            return $this->selectedBackup?->plan;
+        }
+
+        return $this->latestPlan;
+    }
+
+    /**
+     * Plan items with SKIP or EXCLUDE policy that require deploy source paths when deployAfterRestore is true.
+     *
+     * @return Collection<int, BackupPlanItem>
+     */
+    #[Computed]
+    public function deploySourceItems(): Collection
+    {
+        $plan = $this->deployPlan;
+
+        if ($plan === null) {
+            return collect();
+        }
+
+        return $plan->items
+            ->whereIn('policy', [Policy::SKIP, Policy::EXCLUDE])
+            ->where('included', false)
+            ->values();
+    }
+
+    /**
+     * Deploy source items that have empty deploy_source_path.
+     *
+     * @return Collection<int, BackupPlanItem>
+     */
+    #[Computed]
+    public function unresolvedDeploySources(): Collection
+    {
+        return $this->deploySourceItems
+            ->filter(fn(BackupPlanItem $item): bool => empty($item->deploy_source_path))
+            ->values();
+    }
+
+    /**
+     * Whether any requirement blocks the confirm action.
+     */
+    #[Computed]
+    public function confirmBlocked(): bool
+    {
+        // When deployAfterRestore is true, also block if there are unresolved deploy sources (both modes)
+        if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty()) {
+            return true;
+        }
+
+        if ($this->sourceMode === 'backup') {
+            return $this->noEligibleTarget || $this->selectedTarget === null || $this->selectedBackup === null;
+        }
+
+        $baseBlocked = $this->hasNoPlan || $this->planNotFinalized || $this->noPreferredDestination || $this->noEligibleTarget || $this->selectedTarget === null;
+
+        return $baseBlocked;
+    }
+
+    /**
      * Recent migrations (restores with target_server_id) for the source server.
      *
      * @return Collection<int, Restore>
@@ -319,6 +375,18 @@ new #[Title('Migrate')] class extends Component {
         }
 
         return $restores;
+    }
+
+    /**
+     * Update deploy_source_path for a plan item.
+     */
+    public function updatedDeploySourcePaths($value, $key): void
+    {
+        $item = BackupPlanItem::query()->whereKey($key)->first();
+
+        if ($item instanceof BackupPlanItem) {
+            $item->update(['deploy_source_path' => $value]);
+        }
     }
 
     /**
@@ -453,6 +521,15 @@ new #[Title('Migrate')] class extends Component {
         if ($this->hasActiveRestoreOnTarget) {
             $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
             Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+
+            return;
+        }
+
+        // Check for unresolved deploy sources when deployAfterRestore is true
+        if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty()) {
+            $unresolvedNames = $this->unresolvedDeploySources->map(fn($item) => ($item->storageItem?->name ?? $item->mount_path ?? 'Unknown').' ('.$item->mount_path.')')->join(', ');
+            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Unresolved deploy sources: '.$unresolvedNames, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
+            Flux::toast(variant: 'danger', text: 'Deploy source paths required for: '.$unresolvedNames);
 
             return;
         }
@@ -709,6 +786,7 @@ new #[Title('Migrate')] class extends Component {
                                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                                     <flux:table.column>{{ __('Policy') }}</flux:table.column>
                                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Deploy source') }}</flux:table.column>
                                 </flux:table.columns>
                                 <flux:table.rows>
                                     @foreach ($this->excludedItems as $item)
@@ -725,6 +803,20 @@ new #[Title('Migrate')] class extends Component {
                                                     {{ ByteSize::from($item->size_bytes)->toNullableHuman() }}
                                                 @else
                                                     <span class="text-zinc-400">—</span>
+                                                @endif
+                                            </flux:table.cell>
+                                            <flux:table.cell>
+                                                @if (in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE]) && !$item->included)
+                                                    {{-- Deploy source input for SKIP/EXCLUDE items --}}
+                                                    @php
+                                                        $defaultPath = $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '');
+                                                    @endphp
+                                                    <flux:field>
+                                                        <flux:input wire:model.defer="deploySourcePaths.{{ $item->id }}" :value="$defaultPath" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
+                                                    </flux:field>
+                                                @else
+                                                    {{-- Informational only for ASK and other excluded items --}}
+                                                    <span class="text-zinc-500 dark:text-zinc-400 text-sm italic">{{ __('Not copied') }}</span>
                                                 @endif
                                             </flux:table.cell>
                                         </flux:table.row>
@@ -806,6 +898,48 @@ new #[Title('Migrate')] class extends Component {
                         @endif
                     </div>
                 </div>
+
+                {{-- Deploy source inputs for SKIP/EXCLUDE items from backup's plan --}}
+                @if ($this->deploySourceItems->isNotEmpty())
+                    <div class="mt-6">
+                        <flux:heading level="4" class="mb-2">{{ __('Deploy source paths') }}</flux:heading>
+                        <flux:callout variant="info" icon="information-circle" class="mb-3">
+                            <flux:callout.text class="text-sm">
+                                {{ __('These excluded volumes need a source path on the target host for deployment.') }}
+                            </flux:callout.text>
+                        </flux:callout>
+                        <x-table-scroll :label="__('Deploy source paths')">
+                            <flux:table class="min-w-[40rem] lg:min-w-full">
+                                <flux:table.columns>
+                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Policy') }}</flux:table.column>
+                                    <flux:table.column>{{ __('Deploy source') }}</flux:table.column>
+                                </flux:table.columns>
+                                <flux:table.rows>
+                                    @foreach ($this->deploySourceItems as $item)
+                                        <flux:table.row :key="$item->id">
+                                            <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}
+                                            </flux:table.cell>
+                                            <flux:table.cell>
+                                                <flux:badge :color="$item->policy->badgeColor()" size="sm">
+                                                    {{ $item->policy->label() }}
+                                                </flux:badge>
+                                            </flux:table.cell>
+                                            <flux:table.cell>
+                                                @php
+                                                    $defaultPath = $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '');
+                                                @endphp
+                                                <flux:field>
+                                                    <flux:input wire:model.defer="deploySourcePaths.{{ $item->id }}" :value="$defaultPath" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
+                                                </flux:field>
+                                            </flux:table.cell>
+                                        </flux:table.row>
+                                    @endforeach
+                                </flux:table.rows>
+                            </flux:table>
+                        </x-table-scroll>
+                    </div>
+                @endif
             </flux:card>
         @endif
 
@@ -1069,6 +1203,24 @@ new #[Title('Migrate')] class extends Component {
                             </flux:callout>
                         @endif
 
+                        {{-- Unresolved deploy sources callout --}}
+                        @if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty())
+                            <flux:callout variant="danger" icon="exclamation-triangle" data-test="callout-unresolved-deploy-sources">
+                                <flux:callout.heading>{{ __('Deploy source paths required') }}</flux:callout.heading>
+                                <flux:callout.text class="text-sm">
+                                    {{ __('The following excluded volumes need a deploy source path on the target host before migration can proceed:') }}
+                                    <ul class="mt-2 list-disc list-inside space-y-1">
+                                        @foreach ($this->unresolvedDeploySources as $item)
+                                            <li>
+                                                <strong>{{ $item->storageItem?->name ?? $item->mount_path ?? 'Unknown' }}</strong>
+                                                ({{ $item->mount_path ?? '—' }})
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </flux:callout.text>
+                            </flux:callout>
+                        @endif
+
                         <flux:field>
                             <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore">
                                 {{ __('Start the stack on the target after the restore') }}
@@ -1078,7 +1230,7 @@ new #[Title('Migrate')] class extends Component {
 
                     <div class="flex justify-end space-x-2 rtl:space-x-reverse">
                         <flux:button variant="filled" wire:click="closeConfirm">{{ __('Cancel') }}</flux:button>
-                        <flux:button variant="primary" wire:click="confirmMigration" data-test="confirm-migration">
+                        <flux:button variant="primary" wire:click="confirmMigration" data-test="confirm-migration" :disabled="$this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty()">
                             {{ __('Start migration') }}
                         </flux:button>
                     </div>
