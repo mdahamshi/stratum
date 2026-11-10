@@ -382,11 +382,29 @@ new #[Title('Migrate')] class extends Component {
      */
     public function updatedDeploySourcePaths($value, $key): void
     {
-        $item = BackupPlanItem::query()->whereKey($key)->first();
+        $this->authorize('update', $this->server);
 
-        if ($item instanceof BackupPlanItem) {
-            $item->update(['deploy_source_path' => $value]);
+        $item = BackupPlanItem::query()->whereKey($key)->whereHas('plan', fn ($q) => $q->where('server_id', $this->server->id))->first();
+
+        if (!$item instanceof BackupPlanItem) {
+            Flux::toast(variant: 'danger', text: __('Invalid deploy source path'));
+
+            return;
         }
+
+        if (!is_string($value)) {
+            Flux::toast(variant: 'danger', text: __('Invalid deploy source path'));
+
+            return;
+        }
+
+        if (strlen($value) > 255 || str_starts_with($value, '/') === false || str_contains($value, ':') || str_contains($value, "\n") || str_contains($value, "\r")) {
+            Flux::toast(variant: 'danger', text: __('Invalid deploy source path'));
+
+            return;
+        }
+
+        $item->update(['deploy_source_path' => $value]);
     }
 
     /**

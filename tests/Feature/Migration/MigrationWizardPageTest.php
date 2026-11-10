@@ -1343,3 +1343,149 @@ test('editing deploy source input persists deploy_source_path on plan item', fun
     // Should persist the new value
     expect($planItem->deploy_source_path)->toBe('/new/custom/path');
 });
+
+/**
+ * Tests for the updatedDeploySourcePaths hook: authorization, ownership,
+ * and deploy_source_path validation.
+ */
+test('deploy source path update rejects a plan item id belonging to another server and leaves the row unchanged', function (): void {
+    $otherUser = User::factory()->create();
+    $otherServer = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $otherPlan = BackupPlan::factory()->create([
+        'server_id' => $otherServer->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $otherStorage = StorageItem::factory()->create([
+        'server_id' => $otherServer->id,
+        'host_path' => '/mnt/other',
+    ]);
+
+    $foreignItem = BackupPlanItem::factory()->create([
+        'plan_id' => $otherPlan->id,
+        'storage_item_id' => $otherStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->set('deploySourcePaths.'.$foreignItem->id, '/some/path');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger';
+    });
+
+    $foreignItem->refresh();
+    expect($foreignItem->deploy_source_path)->toBeNull();
+});
+
+test('deploy source path update rejects a relative path data/x', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'host_path' => '/mnt/relative',
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->set('deploySourcePaths.'.$planItem->id, 'data/x');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger';
+    });
+
+    $planItem->refresh();
+    expect($planItem->deploy_source_path)->toBeNull();
+});
+
+test('deploy source path update rejects a path containing a colon', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'host_path' => '/mnt/colon',
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->set('deploySourcePaths.'.$planItem->id, '/path/with:colon');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger';
+    });
+
+    $planItem->refresh();
+    expect($planItem->deploy_source_path)->toBeNull();
+});
+
+test('deploy source path update rejects a path of 256 or more characters', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'host_path' => '/mnt/long',
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $longPath = '/'.str_repeat('a', 255);
+
+    $component->set('deploySourcePaths.'.$planItem->id, $longPath);
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger';
+    });
+
+    $planItem->refresh();
+    expect($planItem->deploy_source_path)->toBeNull();
+});
+
+test('deploy source path update persists a valid absolute path on the plan item', function (): void {
+    $storage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'host_path' => '/mnt/valid',
+    ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->set('deploySourcePaths.'.$planItem->id, '/var/www/app');
+
+    $component->assertNotDispatched('toast-show');
+
+    $planItem->refresh();
+    expect($planItem->deploy_source_path)->toBe('/var/www/app');
+});
