@@ -36,6 +36,7 @@ class StackProjectPlanBuilder
      * @param  list<array>  $manifestDbDumps
      * @param  bool  $includeDatabaseVolumes  Whether to include database service volumes (true for unlabelled projects)
      * @param  bool  $requireDatabaseDumps  Whether to require db_dumps for database entries (true for deploy, false for verification)
+     * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path for excluded mounts
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -78,6 +79,7 @@ class StackProjectPlanBuilder
         ?string $dumpProjectKey = null,
         bool $includeDatabaseVolumes = false,
         bool $requireDatabaseDumps = true,
+        array $excludedSourcePaths = [],
     ): array {
         $services = [];
         foreach ($applications as $app) {
@@ -92,14 +94,14 @@ class StackProjectPlanBuilder
         }
 
         // Build binds from StorageItems of project's applications
-        $binds = $this->buildBinds($applications, $storageItems, $targetPath, $deployPath);
+        $binds = $this->buildBinds($applications, $storageItems, $targetPath, $deployPath, $excludedSourcePaths);
 
         // Build volumes from StorageItems of project's applications
         $volumes = [];
         $volumeError = null;
         $issues = [];
         try {
-            $volumes = $this->buildVolumes($projectName, $applications, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $includeDatabaseVolumes);
+            $volumes = $this->buildVolumes($projectName, $applications, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $includeDatabaseVolumes, $excludedSourcePaths);
         } catch (StackPlanBuildException $e) {
             $volumeError = $e->getMessage();
             $volumes = [];
@@ -154,9 +156,10 @@ class StackProjectPlanBuilder
     /**
      * @param  list<Application>  $projectApps
      * @param  Collection<int, Collection<int, StorageItem>>  $storageItems
+     * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path
      * @return list<array{host_path: string, source: string, destination: string, move: bool}>
      */
-    private function buildBinds(array $projectApps, Collection $storageItems, string $targetPath, string $deployPath): array
+    private function buildBinds(array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $excludedSourcePaths = []): array
     {
         $bindMap = [];
 
@@ -195,14 +198,28 @@ class StackProjectPlanBuilder
                     $isDataDirBind = $this->isPathRelatedToDataDir($mountPath, $dataDir);
                 }
 
+                // Check if this item has an excluded source path provided
+                $excludedSourcePath = $excludedSourcePaths[$item->id] ?? null;
+
                 if (! isset($bindMap[$hostPath])) {
-                    $bindMap[$hostPath] = [
-                        'host_path' => $hostPath,
-                        'source' => $targetPath.$hostPath,
-                        'destination' => $deployPath.'/data/'.ltrim($hostPath, '/'),
-                        'move' => ! $isDataDirBind,
-                        'has_data_dir_bind' => $isDataDirBind,
-                    ];
+                    if ($excludedSourcePath !== null) {
+                        // Excluded bind with provided source path: source = destination = provided path, move = true
+                        $bindMap[$hostPath] = [
+                            'host_path' => $hostPath,
+                            'source' => $excludedSourcePath,
+                            'destination' => $excludedSourcePath,
+                            'move' => true,
+                            'has_data_dir_bind' => false,
+                        ];
+                    } else {
+                        $bindMap[$hostPath] = [
+                            'host_path' => $hostPath,
+                            'source' => $targetPath.$hostPath,
+                            'destination' => $deployPath.'/data/'.ltrim($hostPath, '/'),
+                            'move' => ! $isDataDirBind,
+                            'has_data_dir_bind' => $isDataDirBind,
+                        ];
+                    }
                 } else {
                     // If any contributing bind is a data dir bind, the merged entry should have move=false
                     if ($isDataDirBind) {
@@ -232,9 +249,10 @@ class StackProjectPlanBuilder
      * @param  Collection<int, Collection<int, StorageItem>>  $storageItems
      * @param  array<string, string>  $composeYaml
      * @param  list<string>  $projectComposePaths
+     * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path
      * @return list<array{key: string, source: string, destination: string}>
      */
-    private function buildVolumes(string $project, array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false): array
+    private function buildVolumes(string $project, array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false, array $excludedSourcePaths = []): array
     {
         // First, parse only this project's compose YAML to get declared volumes
         /** @var array<string, array{external: bool, name?: string}> $declaredVolumes */
@@ -293,13 +311,25 @@ class StackProjectPlanBuilder
                     );
                 }
 
+                // Check if this item has an excluded source path provided
+                $excludedSourcePath = $excludedSourcePaths[$item->id] ?? null;
+
                 if (! isset($volumeMap[$dockerVolumeName])) {
-                    $sourcePath = $targetPath.'/var/lib/docker/volumes/'.$dockerVolumeName.'/_data';
-                    $volumeMap[$dockerVolumeName] = [
-                        'key' => $key,
-                        'source' => $sourcePath,
-                        'destination' => $deployPath.'/volumes/'.Str::slug($key),
-                    ];
+                    if ($excludedSourcePath !== null) {
+                        // Excluded volume with provided source path: source = destination = provided path
+                        $volumeMap[$dockerVolumeName] = [
+                            'key' => $key,
+                            'source' => $excludedSourcePath,
+                            'destination' => $excludedSourcePath,
+                        ];
+                    } else {
+                        $sourcePath = $targetPath.'/var/lib/docker/volumes/'.$dockerVolumeName.'/_data';
+                        $volumeMap[$dockerVolumeName] = [
+                            'key' => $key,
+                            'source' => $sourcePath,
+                            'destination' => $deployPath.'/volumes/'.Str::slug($key),
+                        ];
+                    }
                 }
             }
         }

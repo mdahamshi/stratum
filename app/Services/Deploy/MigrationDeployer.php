@@ -3,13 +3,19 @@
 namespace App\Services\Deploy;
 
 use App\Contracts\ServerExecutor;
+use App\Data\Deploy\UnresolvedExcludedMount;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
+use App\Enums\Policy;
 use App\Enums\RestoreStatus;
+use App\Exceptions\DeploymentExcludedMountsUnresolvedException;
+use App\Models\BackupPlanItem;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
+use App\Support\ShellQuote;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -62,6 +68,16 @@ class MigrationDeployer
             return;
         }
 
+        // Check excluded mounts for required deploy_source_path
+        $excludedSourcePaths = [];
+        try {
+            $excludedSourcePaths = $this->resolveExcludedSourcePaths($restore, $target);
+        } catch (DeploymentExcludedMountsUnresolvedException $e) {
+            $this->recordWholeRunFailure($restore, $e->getMessage());
+
+            return;
+        }
+
         // Resolve deploy root
         $deployRoot = null;
         try {
@@ -84,7 +100,7 @@ class MigrationDeployer
 
         // Build the deployment plan
         try {
-            $plan = $this->planner->build($restore, $deployRoot, $composeYaml);
+            $plan = $this->planner->build($restore, $deployRoot, $composeYaml, $excludedSourcePaths);
         } catch (Throwable $e) {
             $this->recordWholeRunFailure($restore, $e->getMessage());
 
@@ -203,6 +219,89 @@ class MigrationDeployer
             'error' => $error,
             'log_tail' => null,
         ]);
+    }
+
+    /**
+     * Resolve deploy_source_path for excluded mounts (SKIP or EXCLUDE policy).
+     *
+     * Loads the restore's backup plan items with their storage item and application.
+     * For each item with policy SKIP or EXCLUDE, validates that deploy_source_path
+     * is set and exists on the target server. Returns an array mapping storage_item_id
+     * to the resolved source path.
+     *
+     * @return array<int, string> storage_item_id => source path
+     *
+     * @throws DeploymentExcludedMountsUnresolvedException
+     */
+    private function resolveExcludedSourcePaths(Restore $restore, Server $target): array
+    {
+        $plan = $restore->backup->plan;
+        if ($plan === null) {
+            return [];
+        }
+
+        /** @var Collection<int, BackupPlanItem> $items */
+        $items = $plan->items()
+            ->with(['storageItem.application'])
+            ->get();
+
+        /** @var list<UnresolvedExcludedMount> $unresolved */
+        $unresolved = [];
+        $resolved = [];
+
+        foreach ($items as $item) {
+            if (! in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE], true)) {
+                continue;
+            }
+
+            $storageItem = $item->storageItem;
+            if ($storageItem === null) {
+                continue;
+            }
+
+            $application = $storageItem->application;
+            $applicationName = $application?->displayName() ?? 'unknown application';
+            $mountPath = $storageItem->mount_path;
+            $hostPath = $storageItem->host_path;
+
+            $deploySourcePath = $item->deploy_source_path;
+
+            if ($deploySourcePath === null || $deploySourcePath === '') {
+                $unresolved[] = new UnresolvedExcludedMount(
+                    application: $applicationName,
+                    mountPath: $mountPath,
+                    hostPath: $hostPath,
+                    reason: 'missing source path (deploy_source_path not set)',
+                );
+
+                continue;
+            }
+
+            // Check if the provided path exists on the target server
+            $quotedPath = ShellQuote::quote($deploySourcePath);
+            $result = $this->executor->execute($target, "test -e {$quotedPath}");
+
+            if ($result->failed()) {
+                $unresolved[] = new UnresolvedExcludedMount(
+                    application: $applicationName,
+                    mountPath: $mountPath,
+                    hostPath: $hostPath,
+                    reason: "provided path does not exist on target: {$deploySourcePath}",
+                );
+
+                continue;
+            }
+
+            $resolved[$item->storage_item_id] = $deploySourcePath;
+        }
+
+        if ($unresolved !== []) {
+            /** @var Collection<int, UnresolvedExcludedMount> $unresolvedCollection */
+            $unresolvedCollection = collect($unresolved);
+            throw new DeploymentExcludedMountsUnresolvedException($unresolvedCollection);
+        }
+
+        return $resolved;
     }
 
     /**

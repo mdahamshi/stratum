@@ -1899,4 +1899,219 @@ describe('DeploymentPlanner::build - unlabelled compose entries resolve data', f
         expect($project['volumes'])->toBe([]);
         expect($project['databases'])->toBe([]);
     });
+
+    describe('DeploymentPlanner::build - excluded mount source paths', function (): void {
+        beforeEach(function (): void {
+            $this->user = User::factory()->create();
+            $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
+            $this->targetServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Target Server']);
+
+            $this->destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+            $this->backup = Backup::factory()->create([
+                'server_id' => $this->server->id,
+                'repository_id' => backup_repository_for($this->server, $this->destination)->id,
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap123',
+            ]);
+
+            $this->composeInputResolver = new ComposeInputResolver;
+            $this->stackProjectPlanBuilder = new StackProjectPlanBuilder($this->composeInputResolver);
+        });
+
+        it('filled BIND with excluded source path has source=destination=provided path and move=true', function (): void {
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [],
+                ],
+            ]);
+
+            $webApp = Application::factory()->create([
+                'server_id' => $this->server->id,
+                'compose_project' => 'web-app',
+                'image' => 'nginx:latest',
+            ]);
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->server->id,
+                'application_id' => $webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n",
+            ];
+
+            // Provide excluded source path for this storage item
+            $excludedSourcePaths = [
+                $bindStorage->id => '/mnt/external/data/web-content',
+            ];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml, $excludedSourcePaths);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Bind should have source=destination=provided path and move=true
+            expect($project['binds'])->toHaveCount(1);
+            $bind = $project['binds'][0];
+            expect($bind['host_path'])->toBe('/data/web-content');
+            expect($bind['source'])->toBe('/mnt/external/data/web-content');
+            expect($bind['destination'])->toBe('/mnt/external/data/web-content');
+            expect($bind['move'])->toBeTrue();
+        });
+
+        it('filled VOLUME with excluded source path has source=destination=provided path with resolved key', function (): void {
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => null,
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [
+                        [
+                            'compose_project' => 'unknown',
+                            'service' => 'db',
+                            'container_name' => 'web-app-db-1',
+                            'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                            'status' => 'ok',
+                        ],
+                    ],
+                ],
+            ]);
+
+            $dbApp = new Application([
+                'server_id' => $this->server->id,
+                'compose_project' => null,
+                'compose_working_dir' => '/opt/web',
+                'container_name' => 'web-app-db-1',
+                'image' => 'postgres:16-alpine',
+                'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+                'slug' => 'db',
+                'name' => 'DB',
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'db', 'com.docker.compose.project.working_dir' => '/opt/web']],
+            ]);
+            $dbApp->save();
+
+            $volumeStorage = StorageItem::factory()->create([
+                'server_id' => $this->server->id,
+                'application_id' => $dbApp->id,
+                'docker_volume_name' => 'web-1_db_data',
+                'mount_path' => '/var/lib/postgresql/data',
+                'mount_type' => MountType::VOLUME,
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: web-1_db_data\n",
+            ];
+
+            // Provide excluded source path for this storage item
+            $excludedSourcePaths = [
+                $volumeStorage->id => '/mnt/external/volumes/db_data',
+            ];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml, $excludedSourcePaths);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Volume should have source=destination=provided path with resolved key
+            expect($project['volumes'])->toHaveCount(1);
+            $volume = $project['volumes'][0];
+            expect($volume['key'])->toBe('db_data');
+            expect($volume['source'])->toBe('/mnt/external/volumes/db_data');
+            expect($volume['destination'])->toBe('/mnt/external/volumes/db_data');
+        });
+
+        it('included-only project with empty excludedSourcePaths map is unchanged', function (): void {
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [],
+                ],
+            ]);
+
+            $webApp = Application::factory()->create([
+                'server_id' => $this->server->id,
+                'compose_project' => 'web-app',
+                'image' => 'nginx:latest',
+            ]);
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->server->id,
+                'application_id' => $webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $restore = Restore::factory()->create([
+                'server_id' => $this->server->id,
+                'backup_id' => $this->backup->id,
+                'target_server_id' => $this->targetServer->id,
+                'target_path' => '/var/tmp/stratum/restores/1/1/1',
+                'status' => RestoreStatus::COMPLETED,
+            ]);
+
+            $composeYaml = [
+                '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n",
+            ];
+
+            // Empty excludedSourcePaths map
+            $excludedSourcePaths = [];
+
+            $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
+            $plan = $planner->build($restore, '/mnt/deploy', $composeYaml, $excludedSourcePaths);
+
+            expect($plan['projects'])->toHaveCount(1);
+            $project = $plan['projects'][0];
+
+            // Bind should have the normal source/destination (not overridden)
+            expect($project['binds'])->toHaveCount(1);
+            $bind = $project['binds'][0];
+            expect($bind['host_path'])->toBe('/data/web-content');
+            expect($bind['source'])->toBe('/var/tmp/stratum/restores/1/1/1/data/web-content');
+            expect($bind['destination'])->toBe('/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/data/data/web-content');
+            expect($bind['move'])->toBeTrue();
+        });
+    });
 });

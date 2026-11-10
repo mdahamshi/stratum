@@ -30,6 +30,7 @@ class DeploymentPlanner
 
     /**
      * @param  array<string, string>  $composeYaml  Map of absolute restored compose-file path => YAML contents
+     * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path for excluded mounts
      * @return array{
      *     deploy_root: string,
      *     projects: list<array{
@@ -58,7 +59,7 @@ class DeploymentPlanner
      *     }>
      * }
      */
-    public function build(Restore $restore, string $deployRoot, array $composeYaml): array
+    public function build(Restore $restore, string $deployRoot, array $composeYaml, array $excludedSourcePaths = []): array
     {
         $targetPath = $restore->target_path;
         if ($targetPath === null || $targetPath === '') {
@@ -241,6 +242,7 @@ class DeploymentPlanner
                 manifestDbDumps: $manifestDbDumps,
                 dumpProjectKey: $dumpProjectKey,
                 includeDatabaseVolumes: $isUnlabelled,
+                excludedSourcePaths: $excludedSourcePaths,
             );
 
             // Merge resolution error with builder errors

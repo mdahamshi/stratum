@@ -6,11 +6,14 @@ use App\Enums\BackupStatus;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\MountType;
+use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Exceptions\ConnectionException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupPlanItem;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -4381,5 +4384,316 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
         // 3. NO __deployment__ sentinel row should be written (because api-service succeeded)
         $sentinel = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
         expect($sentinel)->toBeNull();
+    });
+
+    describe('MigrationDeployer::deploy - excluded mount source path resolution', function (): void {
+        beforeEach(function (): void {
+            $this->user = User::factory()->create();
+            $this->sourceServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
+            $this->targetServer = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Target Server']);
+
+            $this->destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+
+            $this->backup = Backup::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'repository_id' => backup_repository_for($this->sourceServer, $this->destination)->id,
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap123',
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [],
+                ],
+            ]);
+
+            $this->webApp = Application::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'compose_project' => 'web-app',
+                'image' => 'nginx:latest',
+                'name' => 'My Web App',
+            ]);
+        });
+
+        it('excluded bind with no deploy_source_path blocks deploy with mount named', function (): void {
+            // Create a bind storage item
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            // Create backup plan item with EXCLUDE policy and NO deploy_source_path
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => null,
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n", ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // Should create a FAILED deployment row with project __deployment__
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+            expect($deployment->phase)->toBeNull();
+            expect($deployment->error)->toContain('My Web App');
+            expect($deployment->error)->toContain('/var/www/html');
+            expect($deployment->error)->toContain('/data/web-content');
+            expect($deployment->error)->toContain('missing source path');
+        });
+
+        it('excluded volume with no deploy_source_path blocks deploy', function (): void {
+            // Create a db application for this test
+            $dbApp = Application::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-db-1',
+                'image' => 'postgres:16-alpine',
+                'name' => 'My DB',
+            ]);
+
+            // Create a volume storage item
+            $volumeStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $dbApp->id,
+                'docker_volume_name' => 'web-app_db_data',
+                'mount_path' => '/var/lib/postgresql/data',
+                'mount_type' => MountType::VOLUME,
+            ]);
+
+            // Create backup plan item with SKIP policy and NO deploy_source_path
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $volumeStorage->id,
+                'policy' => Policy::SKIP,
+                'included' => false,
+                'deploy_source_path' => null,
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(0, "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // Should create a FAILED deployment row with project __deployment__
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+            expect($deployment->phase)->toBeNull();
+            expect($deployment->error)->toContain('My DB');
+            expect($deployment->error)->toContain('/var/lib/postgresql/data');
+            expect($deployment->error)->toContain('missing source path');
+        });
+
+        it('excluded bind with provided path that fails test -e on target blocks deploy', function (): void {
+            // Create a bind storage item
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            // Create backup plan item with EXCLUDE policy and deploy_source_path that does NOT exist on target
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/nonexistent/path/on/target',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            // First call: test -e /nonexistent/path/on/target -> fails
+            $executor->responses = [
+                new CommandResult(1, '', 'No such file or directory'),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // Should create a FAILED deployment row with project __deployment__
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+            expect($deployment->phase)->toBeNull();
+            expect($deployment->error)->toContain('My Web App');
+            expect($deployment->error)->toContain('/var/www/html');
+            expect($deployment->error)->toContain('/nonexistent/path/on/target');
+            expect($deployment->error)->toContain('does not exist on target');
+        });
+
+        it('fully resolved excluded bind proceeds to planner', function (): void {
+            // Create a bind storage item
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            // Create backup plan item with EXCLUDE policy and valid deploy_source_path
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/mnt/external/data/web-content',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            // First call: test -e /mnt/external/data/web-content -> succeeds
+            // Second call: read compose file
+            $executor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n", ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // Should NOT create a __deployment__ failure
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->toBeNull();
+
+            // Should proceed to deploy the project
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', 'web-app')
+                ->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        });
+
+        it('fully resolved excluded volume proceeds to planner', function (): void {
+            // Create a db application for this test
+            $dbApp = Application::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-db-1',
+                'image' => 'postgres:16-alpine',
+                'name' => 'My DB',
+                'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+            ]);
+
+            // Create a volume storage item
+            $volumeStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $dbApp->id,
+                'docker_volume_name' => 'web-app_db_data',
+                'mount_path' => '/var/lib/postgresql/data',
+                'mount_type' => MountType::VOLUME,
+            ]);
+
+            // Add db_dump to manifest
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [
+                        [
+                            'compose_project' => 'web-app',
+                            'service' => 'db',
+                            'container_name' => 'web-app-db-1',
+                            'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                            'status' => 'ok',
+                        ],
+                    ],
+                ],
+            ]);
+
+            // Create backup plan item with SKIP policy and valid deploy_source_path
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $volumeStorage->id,
+                'policy' => Policy::SKIP,
+                'included' => false,
+                'deploy_source_path' => '/mnt/external/volumes/db_data',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            // First call: test -e /mnt/external/volumes/db_data -> succeeds
+            // Second call: read compose file
+            $executor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, "services:\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // Should NOT create a __deployment__ failure
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->toBeNull();
+
+            // Should proceed to deploy the project
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', 'web-app')
+                ->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        });
     });
 });
