@@ -15,13 +15,15 @@ Migration helpers stopped at data delivery because the orchestrator redeployed; 
 
 3. **Staging layout.** Data moves to `$HOME/stratum/apps/stratum-<targetServerId>-<restoreId>-<slug(project)>` (`DEPLOY_BASE_DIR` override via `config/deploy.php`'s `base_dir`). The deploy path uses a restore-scoped identity so retries preserve ownership.
 
-4. **Volume remapping.** Named volumes become bind-backed volumes through a generated override; database-service volumes are excluded from the override.
+4. **Excluded-mount deploy source contract.** Mounts with policy `SKIP` or `EXCLUDE` that require a deploy source (BIND or VOLUME mount type, belonging to a compose project with a staged manifest entry of status `ok`, excluding archived and backup-excluded applications, and excluding database volumes of labelled projects) must have a `deploy_source_path` persisted on the `BackupPlanItem`. The wizard captures this path; the deploy planner validates it at deploy time. If a required source is missing (`deploy_source_path` not set) or the provided path does not exist on the target server (checked via `test -e`), the deployment is blocked with `DeploymentExcludedMountsUnresolvedException`, naming every unresolved mount (application, mount path, host path, reason). The provided path is mounted **live** into the deployed stack (for binds: `source = destination = provided path, move = true`; for volumes: `source = destination = provided path`) — it is **never staged, moved, or deleted** by the system. The path is a live bind mount into the target containers; the user retains full ownership and lifecycle control.
 
-5. **Database import.** Databases are imported from captured dumps with credentials from `Application.runtime_env`; a non-empty target refuses the import.
+5. **Volume remapping.** Named volumes become bind-backed volumes through a generated override; database-service volumes are excluded from the override.
 
-6. **Compose execution.** Compose runs through a pinned `docker:cli` helper container so the host needs no compose plugin.
+6. **Database import.** Databases are imported from captured dumps with credentials from `Application.runtime_env`; a non-empty target refuses the import.
 
-7. **Failure behavior.** A failed deployment records a `Deployment` row with `FAILED` status. Manual retry (via the UI) runs `docker compose down` without `-v` to preserve ownership of staged volumes, removes only database volumes the deployment owns (those with the restore-scoped `<slug>_<key>` naming for non-explicit, non-external volumes), then re-runs the deploy phases. A whole-run failure that cannot be attributed to a specific project (e.g., missing compose files, planner exception) writes a `__deployment__` sentinel row with `FAILED` status; a subsequent successful retry removes this sentinel.
+7. **Compose execution.** Compose runs through a pinned `docker:cli` helper container so the host needs no compose plugin.
+
+8. **Failure behavior.** A failed deployment records a `Deployment` row with `FAILED` status. Manual retry (via the UI) runs `docker compose down` without `-v` to preserve ownership of staged volumes, removes only database volumes the deployment owns (those with the restore-scoped `<slug>_<key>` naming for non-explicit, non-external volumes), then re-runs the deploy phases. A whole-run failure that cannot be attributed to a specific project (e.g., missing compose files, planner exception) writes a `__deployment__` sentinel row with `FAILED` status; a subsequent successful retry removes this sentinel.
 
 ## Consequences
 

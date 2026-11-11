@@ -318,6 +318,37 @@ The following decisions (M1–M5 from str-065) govern the migration helper:
 
 - **M5 safety** — the restore lands in a fresh directory on the target (`restore.base_dir`, keyed by target server id); the source is never modified (architecture rule 9 — never in-place). Shared guards: target owned by the same user; target not the source; target `connection_status` CONNECTED; no QUEUED/RUNNING Restore executing on the target. Fresh-backup mode additionally requires: source latest plan finalized (`finalized_at` set, `blocked_reason` null); preferred destination set; no RUNNING Backup for (source, destination). Existing-backup mode instead requires: the chosen backup belongs to the source and the same user, is COMPLETED, carries a snapshot id, and is not pruned (`pruned_at` null).
 
+### 6.1 Excluded-mount deploy source contract
+
+When a migration restore opts into deployment (`deploy_after_restore = true`), mounts that were excluded from the backup plan (policy `SKIP` or `EXCLUDE`) may still need to be present in the deployed stack. The following contract governs how these mounts are sourced on the target server.
+
+**Persisted source path.** Each `BackupPlanItem` carries a nullable `deploy_source_path` column. For plan items that require a deploy source, the migration wizard captures this path (defaulting to the storage item's original `host_path`) and persists it on the plan item. The path is stored at plan-build time and is available at deploy time without re-discovery.
+
+**When a deploy source is required.** A plan item requires a deploy source path when **all** of the following are true (implemented in `DeploySourceRequirement::get()`):
+
+- Policy is `SKIP` or `EXCLUDE`
+- Mount type is `BIND` or `VOLUME` (TMPFS is excluded)
+- The owning application's compose project has a staged compose entry in the backup manifest with status `ok`
+- The application is not archived (`archived_at` is null)
+- The application is not backup-excluded (`backup_excluded_at` is null)
+- The item is one the planner applies: database volumes (VOLUME mount type on a database application) of **labelled** projects are excluded from the planner (only unlabelled projects include database volumes), so they do **not** require a deploy source.
+
+**Block on missing or absent source.** At deploy time (`MigrationDeployer::resolveExcludedSourcePaths()`), for every plan item that requires a deploy source:
+
+- If `deploy_source_path` is not set (null or empty), the deployment is blocked.
+- If the provided path does not exist on the target server (checked via `test -e` over `ServerExecutor`), the deployment is blocked.
+
+A block throws `DeploymentExcludedMountsUnresolvedException`, which names every unresolved mount with its application, mount path, host path, and reason (missing source path or path does not exist on target). The deployment does not proceed until all required sources are resolved.
+
+**Live provided path — never staged, moved, or deleted.** When a valid `deploy_source_path` is provided, the deployment planner (`StackProjectPlanBuilder`) mounts it **live** into the deployed stack:
+
+- For bind mounts (BIND): the compose override sets `source = destination = provided path` with `move = true` (a bind mount, not a copy).
+- For named volumes (VOLUME): the compose override sets `source = destination = provided path` (the provided host path is bind-mounted as the volume's source).
+
+The provided path is **never staged, copied, moved, or deleted** by the system. It is a live bind mount directly into the target containers. The user retains full ownership and lifecycle control of the path; the platform only references it in the generated compose override.
+
+**Consistency with ADR.** This contract is mirrored in `docs/adr/0005-one-click-migration-deploy.md` decision 4.
+
 Implementation: `app/Jobs/RunMigrationJob.php` owns both source modes (third `?int $backupId` argument); `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
 Deploy implementation: app/Services/Deploy/DeploymentPlanner.php (pure plan), app/Services/Deploy/DeployBundleBuilder.php, app/Services/Deploy/DatabaseImporter.php, app/Services/Deploy/ComposeStackLauncher.php, app/Services/Deploy/MigrationDeployer.php; trigger app/Jobs/RunDeploymentJob.php; decision docs/adr/0005-one-click-migration-deploy.md.
 

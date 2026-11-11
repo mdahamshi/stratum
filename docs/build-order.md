@@ -869,3 +869,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-849 Make the migration-page source form reach the guard
 - 2026-11-11 task-850 Never move or delete a provided excluded source
 - 2026-11-11 task-851 Align the required-source set with the applied-source set
+- 2026-11-11 task-852 Document the excluded-mount source contract
