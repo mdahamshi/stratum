@@ -194,7 +194,8 @@ function createSuccessfulDeployer(DeployRecordingExecutor $executor): array
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 
     return [
@@ -252,7 +253,8 @@ function createDeployerWithFailingPull(DeployRecordingExecutor $executor): Migra
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -292,7 +294,8 @@ function createDeployerWithFailingImporter(DeployRecordingExecutor $executor): M
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -340,7 +343,8 @@ function createDeployerWithFailingUp(DeployRecordingExecutor $executor): Migrati
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -380,7 +384,8 @@ function createDeployerWithFailingStage(DeployRecordingExecutor $executor): Migr
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -428,7 +433,8 @@ function createDeployerWithFailingImporterReal(DeployRecordingExecutor $executor
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -472,7 +478,8 @@ function createDeployerWithAssertNotRunningFailure(DeployRecordingExecutor $exec
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -542,7 +549,8 @@ function createDeployerWithFailingDown(DeployRecordingExecutor $executor): Migra
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -601,7 +609,8 @@ function createDeployerWithFailingReadiness(DeployRecordingExecutor $executor): 
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -661,7 +670,8 @@ function createDeployerWithFailingEmptyTarget(DeployRecordingExecutor $executor)
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -922,6 +932,65 @@ describe('MigrationDeployer::deploy - compose file reading', function (): void {
         expect($deployment->phase)->toBeNull();
         expect($deployment->error)->toContain('restored compose file missing');
     });
+
+    it('reads compose files with trailing slash targetPath using ComposeInputResolver (no double slash)', function (): void {
+        // Create a restore with trailing slash in target_path
+        $restore = Restore::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1/', // trailing slash
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+        ]);
+
+        // Update backup manifest to include the project
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        // We need to capture the exact paths used in cat commands
+        // Setup responses for the two compose files
+        $executor->responses = [
+            new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $deployer->deploy($restore);
+
+        // Check the cat commands - they should NOT have double slashes
+        $catCalls = collect($executor->executed)
+            ->filter(fn ($call) => str_starts_with($call['command'], 'cat '))
+            ->values();
+
+        expect($catCalls)->toHaveCount(2);
+
+        // Verify no double slash in the cat command paths
+        // The target_path is '/var/tmp/stratum/restores/1/1/1/' and manifest files are '/opt/web/...'
+        // Expected: '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' (single slash)
+        // Bug would produce: '/var/tmp/stratum/restores/1/1/1//opt/web/docker-compose.yml' (double slash)
+        foreach ($catCalls as $call) {
+            expect($call['command'])->not->toContain('//opt/web');
+        }
+
+        // Also verify the exact paths are correct
+        expect($catCalls[0]['command'])->toContain('/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml');
+        expect($catCalls[1]['command'])->toContain('/var/tmp/stratum/restores/1/1/1/opt/web/.env');
+    });
 });
 
 describe('MigrationDeployer::deploy - project phases and deployment rows', function (): void {
@@ -1023,7 +1092,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -1133,7 +1203,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -1195,7 +1266,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -1252,7 +1324,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -1573,7 +1646,8 @@ describe('MigrationDeployer::deploy - error handling', function (): void {
             $mockPlanner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -2084,7 +2158,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver),
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         // Create deployment row WITHOUT started_at to simulate fresh first deploy
@@ -2296,7 +2371,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -2455,7 +2531,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -2616,7 +2693,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -2762,7 +2840,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -2913,7 +2992,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         Deployment::factory()->create([
@@ -2960,7 +3040,8 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             $planner,
             $bundle,
             $importer,
-            $launcher2
+            $launcher2,
+            new ComposeInputResolver
         );
 
         Deployment::factory()->create([
@@ -3380,7 +3461,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         // Create deployment row in PAGE-RETRY STATE:
@@ -3519,7 +3601,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -3684,7 +3767,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -3785,7 +3869,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -3889,7 +3974,8 @@ describe('MigrationDeployer::deploy - retry ownership and assertNotRunning guard
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $deployer->deploy($restore);
@@ -4044,7 +4130,8 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = Restore::factory()->create([
@@ -4178,7 +4265,8 @@ describe('Credential redaction at SSH seam — full deploy flow', function (): v
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = Restore::factory()->create([
@@ -4566,7 +4654,8 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $planner,
             $bundle,
             $importer,
-            $launcher
+            $launcher,
+            new ComposeInputResolver
         );
 
         $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
@@ -5051,7 +5140,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             })->andReturn(new CommandResult(0, '', ''));
             $launcher = new ComposeStackLauncher($launcherExecutor, $composeCommandBuilder, $probe);
 
-            $deployer = new MigrationDeployer($executor, $planner, $bundle, $importer, $launcher);
+            $deployer = new MigrationDeployer($executor, $planner, $bundle, $importer, $launcher, new ComposeInputResolver);
 
             $deployer->deploy($restore);
 
@@ -5197,7 +5286,8 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
                 $planner,
                 $bundle,
                 $importer,
-                $launcher
+                $launcher,
+                new ComposeInputResolver
             );
 
             $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);

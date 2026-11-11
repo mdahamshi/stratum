@@ -12,6 +12,7 @@ use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
+use App\Services\Shared\ComposeInputResolver;
 use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
@@ -35,6 +36,7 @@ class MigrationDeployer
         private readonly DeployBundleBuilder $bundle,
         private readonly DatabaseImporter $importer,
         private readonly ComposeStackLauncher $launcher,
+        private readonly ComposeInputResolver $composeInputResolver,
     ) {}
 
     /**
@@ -331,7 +333,7 @@ class MigrationDeployer
      */
     private function readComposeFiles(Restore $restore, Server $target): array
     {
-        $targetPath = rtrim($restore->target_path ?? '', '/');
+        $targetPath = $restore->target_path ?? '';
         $manifestComposeFiles = $restore->backup->manifest['compose_files'] ?? [];
         $composeYaml = [];
 
@@ -344,7 +346,7 @@ class MigrationDeployer
             $manifestPaths = $entry['files'] ?? [];
             foreach ($manifestPaths as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
-                $restoredPath = $targetPath.'/'.ltrim($manifestPath, '/');
+                $restoredPath = $this->composeInputResolver->restoredPath($targetPath, $manifestPath);
 
                 $result = $this->executor->execute($target, 'cat '.escapeshellarg($restoredPath));
                 if ($result->failed()) {

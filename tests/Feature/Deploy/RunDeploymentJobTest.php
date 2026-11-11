@@ -80,7 +80,8 @@ function createTestDeployer(): MigrationDeployer
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 }
 
@@ -127,7 +128,8 @@ function createMockThrowingDeployer(): MigrationDeployer
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 
     // Create a partial mock that only overrides deploy()
@@ -183,7 +185,8 @@ function createMockThrowingDeployerWithSecretArg(): MigrationDeployer
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 
     // Create a partial mock that throws from a function with a secret argument
@@ -260,7 +263,8 @@ function createDeployerSpy(Restore $expectedRestore): MigrationDeployer
         $planner,
         $bundle,
         $importer,
-        $launcher
+        $launcher,
+        new ComposeInputResolver
     );
 
     // Create a partial mock that records deploy() calls and verifies the Restore argument

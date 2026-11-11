@@ -616,7 +616,7 @@ class StackProjectPlanBuilder
                 // For verification without dumps, still build entry but with empty dump_source
                 $dumpSource = '';
             } else {
-                $dumpSource = $targetPath.'/'.ltrim($dump['dump_path'], '/');
+                $dumpSource = $this->composeInputResolver->restoredPath($targetPath, $dump['dump_path']);
             }
 
             // Build detected-db array for deriveCredentials
