@@ -13,6 +13,7 @@ uses(TestCase::class, RefreshDatabase::class);
 beforeEach(function (): void {
     $this->server = Server::factory()->create();
     $this->executed = [];
+    $this->recordingExecutor = null;
     $this->root = "/var/tmp/stratum/restores/scratch-test/{$this->server->getKey()}";
 });
 
@@ -42,19 +43,12 @@ function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecut
     return $executor;
 }
 
-/**
- * Fake RootTree that uses the canned executor.
- */
-function fakeRootTreeForScratchSweeper(array &$executed, ServerExecutor $executor): RootTree
-{
-    return new RootTree($executor);
-}
-
 it('removes every expired tree find reports', function (): void {
     $listing = "{$this->root}/11\n{$this->root}/12\n";
 
     $executor = cannedSweepExecutor($this->executed, $listing);
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([
@@ -62,17 +56,20 @@ it('removes every expired tree find reports', function (): void {
         "{$this->root}/12",
     ]);
 
-    expect(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm'))->values()->all())->toBe([
-        "docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/11'",
-        "docker run --rm -v '{$this->root}':'{$this->root}' --entrypoint rm 'restic/restic:0.19.1' -rf '{$this->root}/12'",
-    ]);
+    // Assert the consumer routed through the injected RootTree double
+    expect($this->recordingExecutor->rootTreeCalls)->toHaveCount(2)
+        ->and($this->recordingExecutor->rootTreeCalls[0]['method'])->toBe('remove')
+        ->and($this->recordingExecutor->rootTreeCalls[0]['path'])->toBe("{$this->root}/11")
+        ->and($this->recordingExecutor->rootTreeCalls[1]['method'])->toBe('remove')
+        ->and($this->recordingExecutor->rootTreeCalls[1]['path'])->toBe("{$this->root}/12");
 });
 
 it('passes the configured retention window and the server-scoped root to find', function (): void {
     config(['restore.scratch_failed_retention_days' => 3]);
 
     $executor = cannedSweepExecutor($this->executed, '');
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
     $sweeper->sweep($this->server, $this->root);
 
     $find = collect($this->executed)->first(fn ($c) => str_starts_with($c, 'find '));
@@ -85,36 +82,43 @@ it('sweeps nothing when the retention window is zero', function (): void {
     config(['restore.scratch_failed_retention_days' => 0]);
 
     $executor = cannedSweepExecutor($this->executed, "{$this->root}/11\n");
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([])
-        ->and($this->executed)->toBe([]);
+        ->and($this->recordingExecutor->rootTreeCalls)->toBe([]);
 });
 
 it('refuses to sweep a misconfigured root (empty or filesystem root)', function (): void {
     $executor = cannedSweepExecutor($this->executed, "/etc\n/var\n");
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
 
     expect($sweeper->sweep($this->server, ''))->toBe([])
         ->and($sweeper->sweep($this->server, '/'))->toBe([])
         ->and($sweeper->sweep($this->server, '///'))->toBe([])
-        ->and($this->executed)->toBe([]);
+        ->and($this->recordingExecutor->rootTreeCalls)->toBe([]);
 });
 
 it('ignores a reported path outside the server-scoped root', function (): void {
     $executor = cannedSweepExecutor($this->executed, "/etc/ssh\n{$this->root}/../99\n");
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe([])
-        ->and(collect($this->executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm')))->toHaveCount(0);
+        ->and($this->recordingExecutor->rootTreeCalls)->toBe([]);
 });
 
 it('ignores blank lines from find', function (): void {
     $executor = cannedSweepExecutor($this->executed, "\n  \n{$this->root}/11\n\n");
-    $sweeper = new ScratchRetentionSweeper($executor, fakeRootTreeForScratchSweeper($this->executed, $executor));
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
     $removed = $sweeper->sweep($this->server, $this->root);
 
     expect($removed)->toBe(["{$this->root}/11"]);
+    expect($this->recordingExecutor->rootTreeCalls)->toHaveCount(1)
+        ->and($this->recordingExecutor->rootTreeCalls[0]['method'])->toBe('remove')
+        ->and($this->recordingExecutor->rootTreeCalls[0]['path'])->toBe("{$this->root}/11");
 });

@@ -871,3 +871,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-851 Align the required-source set with the applied-source set
 - 2026-11-11 task-852 Document the excluded-mount source contract
 - 2026-11-11 task-853 Pin structured stack-plan issue classification in verification tests
+- 2026-11-11 task-854 Pin RootTree injection with a recording double

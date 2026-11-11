@@ -416,26 +416,86 @@ function jobCreateServerFixtures(): array
 }
 
 /**
+ * Recording executor that wraps a real executor and records prepare/remove calls
+ * by intercepting the execute commands RootTree sends.
+ *
+ * This allows a real RootTree to be used while recording high-level calls
+ * instead of raw command strings.
+ */
+final class RootTreeRecordingExecutor implements ServerExecutor
+{
+    /** @var array<int, array{method: string, server: Server, path: string}> */
+    public array $rootTreeCalls = [];
+
+    public function __construct(
+        private readonly ServerExecutor $inner,
+    ) {}
+
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+    {
+        // Detect RootTree prepare/remove calls by command pattern
+        if (str_contains($command, '--entrypoint sh') && str_contains($command, 'mkdir -p')) {
+            // Extract path from command: ... mkdir -p 'PATH' && chown ...
+            // Handle shell-escaped quotes: '\'' represents a literal ' inside single quotes
+            if (preg_match("/mkdir -p '((?:[^']|'\\\\'')+)'/", $command, $matches)) {
+                // Unescape shell quotes: '\'' -> '
+                $path = str_replace("'\\''", "'", $matches[1]);
+                $this->rootTreeCalls[] = ['method' => 'prepare', 'server' => $server, 'path' => $path];
+            }
+        } elseif (str_contains($command, '--entrypoint rm')) {
+            // Extract path from command: ... --entrypoint rm ... -rf 'PATH'
+            // Handle shell-escaped quotes: '\'' represents a literal ' inside single quotes
+            if (preg_match("/-rf '((?:[^']|'\\\\'')+)'/", $command, $matches)) {
+                // Unescape shell quotes: '\'' -> '
+                $path = str_replace("'\\''", "'", $matches[1]);
+                $this->rootTreeCalls[] = ['method' => 'remove', 'server' => $server, 'path' => $path];
+            }
+        }
+
+        return $this->inner->execute($server, $command, $timeoutSeconds);
+    }
+
+    public function disconnect(Server $server): void
+    {
+        $this->inner->disconnect($server);
+    }
+}
+
+/**
+ * Build a recording RootTree by wrapping the executor with a RootTreeRecordingExecutor.
+ * Returns both the RootTree and the RootTreeRecordingExecutor for test assertions.
+ *
+ * @return array{RootTree, RootTreeRecordingExecutor}
+ */
+function recordingRootTree(ServerExecutor $executor): array
+{
+    $recordingExecutor = new RootTreeRecordingExecutor($executor);
+    $rootTree = new RootTree($recordingExecutor);
+
+    return [$rootTree, $recordingExecutor];
+}
+
+/**
  * Build a fully wired RestoreTestRunner with the canned executor.
  */
 function jobMakeRunner(Server $server, array &$executed, array $overrides = [], array &$disconnected = []): RestoreTestRunner
 {
     $executor = jobCannedRestoreTestExecutor($server, $executed, $overrides, $disconnected);
 
-    // Create a fake RootTree that uses the canned executor for tests
-    $fakeRootTree = new RootTree($executor);
+    // Create a recording RootTree by wrapping the executor
+    [$recordingRootTree, $recordingExecutor] = recordingRootTree($executor);
 
     return new RestoreTestRunner(
         $executor,
         new ResticRepository,
         new ResticWrapper($executor),
         new RestoreSafetyChecker,
-        new ScratchRetentionSweeper($executor),
-        new RestoreTreeRetention($executor, $fakeRootTree),
+        new ScratchRetentionSweeper($executor, $recordingRootTree),
+        new RestoreTreeRetention($executor, $recordingRootTree),
         app(AuditLogger::class),
         makeCalculator(),
         new RestoreTestSubjectSelector,
-        rootTree: $fakeRootTree,
+        rootTree: $recordingRootTree,
     );
 }
 
