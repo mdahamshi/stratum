@@ -5,6 +5,7 @@ namespace App\Services\Reaping;
 use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
@@ -69,9 +70,9 @@ class InFlightReaper
      * @param  bool  $errorFieldHoldsJson  Whether $errorField is a JSON array merged under an `error` key
      * @param  string  $runningNote  The domain's note for a reaped RUNNING row
      * @param  string  $queuedNote  The domain's note for a reaped QUEUED row
-     * @return int The number of rows flipped to FAILED
+     * @return EloquentCollection<int, Model> The rows flipped to FAILED, RUNNING arm first then QUEUED arm
      */
-    public function reap(
+    public function reapRows(
         Closure $scope,
         BackedEnum $runningStatus,
         BackedEnum $queuedStatus,
@@ -84,7 +85,7 @@ class InFlightReaper
         int $fallbackDefault = 7200,
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
-    ): int {
+    ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
             config($thresholdKey) ?? config($fallbackKey, $fallbackDefault)
         );
@@ -107,7 +108,43 @@ class InFlightReaper
             $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $queuedNote);
         }
 
-        return $orphanedRunning->count() + $staleQueued->count();
+        return $orphanedRunning->concat($staleQueued)->values();
+    }
+
+    /**
+     * @template TModel of Model
+     *
+     * @param  Closure(): Builder<TModel>  $scope
+     * @return int The number of rows flipped to FAILED
+     */
+    public function reap(
+        Closure $scope,
+        BackedEnum $runningStatus,
+        BackedEnum $queuedStatus,
+        BackedEnum $failedStatus,
+        string $heartbeatColumn,
+        string $errorField,
+        bool $errorFieldHoldsJson,
+        string $thresholdKey,
+        string $fallbackKey,
+        int $fallbackDefault = 7200,
+        string $runningNote = self::DEFAULT_RUNNING_NOTE,
+        string $queuedNote = self::DEFAULT_QUEUED_NOTE,
+    ): int {
+        return $this->reapRows(
+            scope: $scope,
+            runningStatus: $runningStatus,
+            queuedStatus: $queuedStatus,
+            failedStatus: $failedStatus,
+            heartbeatColumn: $heartbeatColumn,
+            errorField: $errorField,
+            errorFieldHoldsJson: $errorFieldHoldsJson,
+            thresholdKey: $thresholdKey,
+            fallbackKey: $fallbackKey,
+            fallbackDefault: $fallbackDefault,
+            runningNote: $runningNote,
+            queuedNote: $queuedNote,
+        )->count();
     }
 
     /**

@@ -62,15 +62,7 @@ class StaleInFlightVerificationReaper
      */
     public function reap(Server $server, VerificationRunKind $kind): int
     {
-        // Capture BEFORE the reap: the shared reap force-fails these rows,
-        // after which they no longer match either staleness arm, so the
-        // stacks to tear down must be read first. The capture mirrors the
-        // strings handed to the shared reap below (same scope, same arms,
-        // same threshold resolution) so the torn-down stacks are exactly
-        // the reaped runs'.
-        $staleRunIds = $this->captureStaleRunIds($server, $kind);
-
-        $reaped = $this->reaper->reap(
+        $reapedRows = $this->reaper->reapRows(
             scope: fn () => VerificationRun::query()
                 ->where('server_id', $server->getKey())
                 ->where('kind', $kind),
@@ -84,6 +76,10 @@ class StaleInFlightVerificationReaper
             fallbackKey: 'verification.max_run_seconds',
         );
 
+        $staleRunIds = $reapedRows
+            ->map(fn ($row): int => (int) $row->getKey())
+            ->all();
+
         foreach ($staleRunIds as $runId) {
             // Best-effort, never a reason to fail the reap — the rows are
             // already flipped, and the next reap pass or the retention
@@ -95,7 +91,7 @@ class StaleInFlightVerificationReaper
             }
         }
 
-        return $reaped;
+        return $reapedRows->count();
     }
 
     /**
@@ -171,41 +167,5 @@ class StaleInFlightVerificationReaper
 
             return true;
         }
-    }
-
-    /**
-     * The stale rows about to be reaped, read BEFORE the reap flips them.
-     *
-     * Both arms and the threshold resolution mirror the strings handed to
-     * {@see InFlightReaper::reap()} verbatim — RUNNING keys on the `updated_at`
-     * heartbeat, QUEUED on `created_at` — so the stacks torn down after the
-     * flip are exactly the stacks of the runs just reaped.
-     *
-     * @return list<int>
-     */
-    private function captureStaleRunIds(Server $server, VerificationRunKind $kind): array
-    {
-        $threshold = now()->subSeconds(
-            config('verification.reap_threshold_seconds') ?? config('verification.max_run_seconds', 7200),
-        );
-
-        $staleRunning = VerificationRun::query()
-            ->where('server_id', $server->getKey())
-            ->where('kind', $kind)
-            ->where('status', VerificationRunStatus::RUNNING)
-            ->where('updated_at', '<', $threshold)
-            ->pluck('id');
-
-        $staleQueued = VerificationRun::query()
-            ->where('server_id', $server->getKey())
-            ->where('kind', $kind)
-            ->where('status', VerificationRunStatus::QUEUED)
-            ->where('created_at', '<', $threshold)
-            ->pluck('id');
-
-        return array_values(array_map(
-            fn (mixed $id): int => (int) $id,
-            $staleRunning->merge($staleQueued)->all(),
-        ));
     }
 }
