@@ -742,3 +742,41 @@ it('includes empty bind mounts in volume_names passed to stage', function (): vo
     expect($override['volumes']['bind_a1b2c3d4e5'])->toBe(['name' => $expectedSlug.'_bind_a1b2c3d4e5']);
     expect($override['volumes']['bind_f6g7h8i9j0'])->toBe(['name' => $expectedSlug.'_bind_f6g7h8i9j0']);
 });
+
+it('hands stratum_run to the bundle stage call for the compose rewriter', function (): void {
+    $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+    $yaml = "services:\n  web:\n    image: nginx\n";
+
+    $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+    $bundle = new class($executor) extends DeployBundleBuilder
+    {
+        public ?array $capturedOptions = null;
+
+        public function stage(Server $target, array $project, ?array $verificationOptions = null): void
+        {
+            $this->capturedOptions = $verificationOptions;
+            parent::stage($target, $project, $verificationOptions);
+        }
+    };
+    $builder = new StackVerificationProjectBuilder($bundle, new ComposeInputResolver);
+
+    $runId = 42;
+
+    $builder->build(
+        Server::factory()->make(['id' => 7]),
+        makeVerificationStackSubject(),
+        $runId,
+        '/mnt/restore/run-1/',
+        [$composePath => $yaml],
+        [],
+        [],
+        [],
+        null,
+        [],
+        'myapp',
+        '/srv/myapp',
+    );
+
+    expect($bundle->capturedOptions)->toBeArray()
+        ->and($bundle->capturedOptions['stratum_run'] ?? null)->toBe($runId);
+});
