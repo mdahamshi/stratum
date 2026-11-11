@@ -982,7 +982,7 @@ class RestoreTestRunner
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
             .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=verification'
-            .' --label com.stratum.run='.$runId
+            .' --label '.StratumOwnedContainer::RUN_LABEL.'='.$runId
             .' '.$image;
     }
 

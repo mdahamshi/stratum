@@ -229,7 +229,7 @@ class DeployComposeRewriter
         }
 
         if (is_string($runId) && $runId !== '') {
-            $labels['com.stratum.run'] = $runId;
+            $labels[StratumOwnedContainer::RUN_LABEL] = $runId;
         }
 
         return $labels;

@@ -890,3 +890,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-870 Give the unverifiable reason one home per unit
 - 2026-11-11 task-871 Give the managed label a constant home
 - 2026-11-11 task-872 Pin the --rm branch's no-label property
+- 2026-11-11 task-873 Give the run label a constant home

@@ -17,6 +17,9 @@ final class StratumOwnedContainer
     /** The label key marking a container as Stratum-managed. */
     public const MANAGED_LABEL = 'com.stratum.managed';
 
+    /** The label key carrying the run id of a Stratum run. */
+    public const RUN_LABEL = 'com.stratum.run';
+
     /** Container names Stratum assigns to its own short-lived containers. */
     private const NAME_PREFIXES = [
         'stratum-verify-',
