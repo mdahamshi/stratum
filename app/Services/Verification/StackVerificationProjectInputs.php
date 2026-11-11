@@ -91,6 +91,10 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         // 1. Read restored compose files into a map (absolute restored path => YAML contents)
         $composeYaml = $this->readRestoredComposeFiles($source, $restoredRoot, $scopedComposeFiles);
 
+        // Resolve build-only services (build: with no image:) whose conventional
+        // image '<projectName>-<service>' exists on the source host, via a read-only
+        // docker image inspect. These have no Application row and no manifest entry.
+        $buildOnlyImages = $this->resolveBuildOnlyImages($source, $projectName, $composeYaml);
         // 3. Get all storage items for the subject applications
         $applicationIds = $subjectApplications->pluck('id')->all();
         /** @var Collection<int, Collection<int, StorageItem>> $storageItems */
@@ -172,6 +176,13 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             Log::warning('verification bind inputs dropped', ['host_paths' => $droppedBinds]);
         }
         $images = $this->transformImages($plan['services'], $subjectApplications, $backup);
+        // Merge in build-only services resolved via docker image inspect, skipping
+        // any service already present in the images map.
+        foreach ($buildOnlyImages as $serviceName => $candidate) {
+            if (! isset($images[$serviceName])) {
+                $images[$serviceName] = $candidate;
+            }
+        }
         $volumes = $plan['volumes']; // Already in correct shape
 
         // Mark each declared volume as restored or not, based on the snapshot's
@@ -451,5 +462,70 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         return $images;
+    }
+
+    /**
+     * Resolve build-only compose services (build: with no image:) whose conventional
+     * image '<projectName>-<service>' exists on the source host.
+     *
+     * @param  array<string, string>  $composeYaml
+     * @return array<string, string> compose service name => candidate image
+     */
+    private function resolveBuildOnlyImages(Server $server, string $projectName, array $composeYaml): array
+    {
+        $resolved = [];
+
+        foreach ($composeYaml as $yaml) {
+            $documents = preg_split('/\\n---\\n/', (string) $yaml);
+            if ($documents === false) {
+                continue;
+            }
+
+            foreach ($documents as $doc) {
+                $doc = trim($doc);
+                if ($doc === '') {
+                    continue;
+                }
+
+                try {
+                    $parsed = Yaml::parse($doc);
+                } catch (\Throwable) {
+                    continue;
+                }
+
+                if (! is_array($parsed) || ! isset($parsed['services']) || ! is_array($parsed['services'])) {
+                    continue;
+                }
+
+                foreach ($parsed['services'] as $serviceName => $serviceConfig) {
+                    if (! is_string($serviceName) || $serviceName === '') {
+                        continue;
+                    }
+                    if (! is_array($serviceConfig)) {
+                        continue;
+                    }
+                    if (! array_key_exists('build', $serviceConfig)) {
+                        continue;
+                    }
+                    // Skip services that already declare an image.
+                    if (array_key_exists('image', $serviceConfig) && is_string($serviceConfig['image']) && $serviceConfig['image'] !== '') {
+                        continue;
+                    }
+
+                    if (isset($resolved[$serviceName])) {
+                        continue;
+                    }
+
+                    $candidate = $projectName.'-'.$serviceName;
+                    $result = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($candidate));
+
+                    if (! $result->failed()) {
+                        $resolved[$serviceName] = $candidate;
+                    }
+                }
+            }
+        }
+
+        return $resolved;
     }
 }

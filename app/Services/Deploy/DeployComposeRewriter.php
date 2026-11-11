@@ -3,6 +3,7 @@
 namespace App\Services\Deploy;
 
 use App\Support\StratumOwnedContainer;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Symfony\Component\Yaml\Exception\DumpException;
 use Symfony\Component\Yaml\Exception\ParseException;
@@ -39,8 +40,7 @@ class DeployComposeRewriter
      *
      * @param  array<string, mixed>  $options
      *
-     * @throws RuntimeException If the YAML cannot be parsed or dumped, or a
-     *                          build-only service has no image available.
+     * @throws RuntimeException If the YAML cannot be parsed or dumped.
      */
     public function rewriteForVerification(string $yaml, string $sourcePath, array $options): string
     {
@@ -79,6 +79,34 @@ class DeployComposeRewriter
 
         $sortedKeys = $this->sortedBindMapKeysFor($bindMap);
 
+        // Determine build-only services whose image cannot be resolved; these are
+        // excluded from the verification stack instead of throwing.
+        $excluded = [];
+        foreach ($data['services'] as $name => $service) {
+            if (! is_array($service) || ! array_key_exists('build', $service)) {
+                continue;
+            }
+            $existingImage = isset($service['image']) && is_string($service['image']) ? $service['image'] : null;
+            $overrideImage = $images[$name] ?? null;
+            $image = (is_string($overrideImage) && $overrideImage !== '') ? $overrideImage : $existingImage;
+            if (! is_string($image) || $image === '') {
+                $excluded[$name] = true;
+            }
+        }
+
+        foreach (array_keys($excluded) as $excludedName) {
+            try {
+                Log::warning('verification compose service excluded', [
+                    'project' => $options['project'] ?? null,
+                    'service' => $excludedName,
+                    'reason' => 'build-only service has no resolved image',
+                ]);
+            } catch (\Throwable) {
+                // Logging may be unavailable in bare unit-test contexts.
+            }
+            unset($data['services'][$excludedName]);
+        }
+
         foreach ($data['services'] as $name => $service) {
             if (! is_array($service)) {
                 continue;
@@ -96,10 +124,9 @@ class DeployComposeRewriter
             if ($hadBuild) {
                 $overrideImage = $images[$name] ?? null;
                 $image = is_string($overrideImage) && $overrideImage !== '' ? $overrideImage : $existingImage;
-                if (! is_string($image) || $image === '') {
-                    throw new RuntimeException("no image available for service {$name}: build-only service {$name} has no image");
+                if (is_string($image) && $image !== '') {
+                    $data['services'][$name]['image'] = $image;
                 }
-                $data['services'][$name]['image'] = $image;
             } elseif ($existingImage !== null) {
                 $overrideImage = $images[$name] ?? null;
                 if (is_string($overrideImage) && $overrideImage !== '' && str_contains($overrideImage, '@sha256:')) {
@@ -130,6 +157,30 @@ class DeployComposeRewriter
                 $data['services'][$name]['labels'] ?? [],
                 $stratumLabels,
             );
+        }
+
+        // Scrub depends_on references to excluded (removed) build-only services
+        // from the remaining services.
+        foreach ($data['services'] as $name => $service) {
+            if (! is_array($service) || ! isset($service['depends_on']) || ! is_array($service['depends_on'])) {
+                continue;
+            }
+            $deps = $service['depends_on'];
+            if (array_is_list($deps)) {
+                $filtered = array_values(array_filter($deps, static function ($dep) use ($excluded): bool {
+                    return ! (is_string($dep) && isset($excluded[$dep]));
+                }));
+            } else {
+                $filtered = $deps;
+                foreach (array_keys($excluded) as $ex) {
+                    unset($filtered[$ex]);
+                }
+            }
+            if ($filtered === []) {
+                unset($data['services'][$name]['depends_on']);
+            } else {
+                $data['services'][$name]['depends_on'] = $filtered;
+            }
         }
 
         return $this->dumpCompose($data, $sourcePath);

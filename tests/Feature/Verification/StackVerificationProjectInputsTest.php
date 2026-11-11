@@ -98,6 +98,11 @@ function makeInputsExecutor(Server $server, array &$executed, array $fileContent
                 return new CommandResult(1, '', 'Not a directory');
             }
 
+            // docker image inspect for build-only service candidate resolution
+            if (str_starts_with($command, 'docker image inspect ')) {
+                return new CommandResult(0, '[]');
+            }
+
             // df -Pk for any disk space checks
             if (str_contains($command, 'df -Pk')) {
                 return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
@@ -357,6 +362,92 @@ it('builds images map from applications', function (): void {
         ->toHaveKey('web')
         ->and($result['images']['db'])->toBe('postgres:15')
         ->and($result['images']['web'])->toBe('nginx:latest');
+});
+
+it('adds build-only service image when docker image inspect succeeds', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $buildOnlyCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."  migrate:\n"
+        ."    build: .\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n";
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed, [
+        '/restored/opt/stack/docker-compose.yml' => $buildOnlyCompose,
+    ]);
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['images'])->toHaveKey('migrate')
+        ->and($result['images']['migrate'])->toBe('my-stack-migrate');
+});
+
+it('omits build-only service image when docker image inspect fails', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $buildOnlyCompose = "version: '3.8'\n"
+        ."services:\n"
+        ."  db:\n"
+        ."    image: postgres:15\n"
+        ."    volumes:\n"
+        ."      - postgres-data:/var/lib/postgresql/data\n"
+        ."  web:\n"
+        ."    image: nginx:latest\n"
+        ."    volumes:\n"
+        ."      - web-cache:/var/cache/nginx\n"
+        ."  migrate:\n"
+        ."    build: .\n"
+        ."volumes:\n"
+        ."  postgres-data: null\n"
+        ."  web-cache: null\n";
+
+    // Canned executor returning failure for docker image inspect
+    $executed = [];
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $buildOnlyCompose): CommandResult {
+            $executed[] = $command;
+            if (str_starts_with($command, 'cat ')) {
+                $path = null;
+                if (preg_match('/^cat\\s+[\\\'"]([^\\\'"]+)[\\\'"]/', $command, $matches)) {
+                    $path = $matches[1];
+                }
+                if ($path === '/restored/opt/stack/docker-compose.yml') {
+                    return new CommandResult(0, $buildOnlyCompose);
+                }
+                if ($path === '/restored/opt/stack/.env') {
+                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\nNGINX_PORT=80\n");
+                }
+
+                return new CommandResult(1, '', 'No such file or directory');
+            }
+            if (str_starts_with($command, 'docker image inspect ')) {
+                return new CommandResult(1, '', 'No such image');
+            }
+            if (str_starts_with($command, 'test -d ')) {
+                return new CommandResult(1, '', 'Not a directory');
+            }
+            throw new RuntimeException("Unexpected command in Inputs test: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    $inputs = makeInputs($executor);
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['images'])->not->toHaveKey('migrate');
 });
 
 it('builds volumes with key, source, destination from docker volume storage items', function (): void {

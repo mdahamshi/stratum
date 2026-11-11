@@ -20,16 +20,35 @@ it('strips container_name, ports, and build in verification mode', function (): 
         ->and($parsed['services']['web'])->not->toHaveKey('build');
 });
 
-it('throws for a build-only service with no image in verification mode', function (): void {
+it('excludes a build-only service with no image in verification mode', function (): void {
     $yaml = "services:\n  web:\n    build: .\n";
     $rewriter = new DeployComposeRewriter('/srv/app', []);
 
-    expect(fn () => $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
         'bind_map' => [],
         'images' => [],
         'mem_limit' => '512m',
         'cpus' => '0.5',
-    ]))->toThrow(RuntimeException::class);
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services'] ?? [])->not->toHaveKey('web');
+});
+
+it('scrubs depends_on references to an excluded build-only service', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    depends_on:\n      - migrate\n  migrate:\n    build: .\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services'])->not->toHaveKey('migrate')
+        ->and($parsed['services']['web'])->not->toHaveKey('depends_on');
 });
 
 it('preserves healthcheck and depends_on in verification mode', function (): void {

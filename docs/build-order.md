@@ -892,3 +892,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-872 Pin the --rm branch's no-label property
 - 2026-11-11 task-873 Give the run label a constant home
 - 2026-11-11 task-874 Map every run status in the activity feed
+- 2026-11-11 task-875 Verify build-only compose services in stack verification
