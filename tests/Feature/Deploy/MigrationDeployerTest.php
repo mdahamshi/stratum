@@ -32,6 +32,7 @@ use App\Services\RemoteContainerProbe;
 use App\Services\Shared\ComposeInputResolver;
 use App\Services\SshConnection;
 use App\Services\SshServerExecutor;
+use App\Support\ShellQuote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use phpseclib4\Exception\ConnectionClosedException;
@@ -4694,6 +4695,150 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
                 ->first();
             expect($projectDeployment)->not->toBeNull();
             expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        });
+
+        it('provided excluded source survives staging when an included twin shares the host path', function (): void {
+            // A database app contributes an INCLUDED data-dir bind on the same host path
+            // as the excluded web-content bind, and the provided source path equals the
+            // destination that included twin would compute.
+            $dbApp = Application::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'compose_project' => 'web-app',
+                'container_name' => 'web-app-db-1',
+                'image' => 'postgres:16-alpine',
+                'name' => 'My DB',
+                'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+                'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+            ]);
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $dbApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/lib/postgresql/data',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $this->backup->update([
+                'manifest' => [
+                    'compose_files' => [
+                        [
+                            'project' => 'web-app',
+                            'working_dir' => '/opt/web',
+                            'files' => ['/opt/web/docker-compose.yml'],
+                            'status' => 'ok',
+                        ],
+                    ],
+                    'db_dumps' => [
+                        [
+                            'compose_project' => 'web-app',
+                            'service' => 'db',
+                            'container_name' => 'web-app-db-1',
+                            'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                            'status' => 'ok',
+                        ],
+                    ],
+                ],
+            ]);
+
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+            // The provided path is exactly the destination the included twin computes.
+            $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+            $provided = $deployPath.'/data/data/web-content';
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => $provided,
+            ]);
+
+            $compose = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n";
+
+            // Main executor: test -e on the provided path, then cat the restored compose file
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, $compose, ''),
+            ];
+
+            // Bundle executor records the staging commands (mkdir, cat, printf, bind moves)
+            $bundleExecutor = new DeployRecordingExecutor;
+            $bundleExecutor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, $compose, ''),
+            ];
+
+            $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+            $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+            $bundle = new DeployBundleBuilder($bundleExecutor);
+
+            $importerExecutor = Mockery::mock(ServerExecutor::class);
+            $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+            $composeCommandBuilder = new ComposeCommandBuilder;
+            $importer = new DatabaseImporter($importerExecutor, $composeCommandBuilder);
+
+            $launcherExecutor = Mockery::mock(ServerExecutor::class);
+            $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+            $probe = Mockery::mock(RemoteContainerProbe::class);
+            $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+                timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+            ));
+            $probe->shouldReceive('cleanupContainer')->andReturn(null);
+            $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+                return str_contains($cmd, 'docker logs --tail');
+            })->andReturn(new CommandResult(0, '', ''));
+            $launcher = new ComposeStackLauncher($launcherExecutor, $composeCommandBuilder, $probe);
+
+            $deployer = new MigrationDeployer($executor, $planner, $bundle, $importer, $launcher);
+
+            $deployer->deploy($restore);
+
+            // The project deploys successfully
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', 'web-app')
+                ->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+            $commands = collect($bundleExecutor->executed)->map(fn ($call) => $call['command']);
+            $providedQuoted = ShellQuote::quote($provided);
+
+            // The resolved provided source reaches the plan: the rewritten compose
+            // mounts the provided path for both services
+            $composeWrites = $commands
+                ->filter(fn ($cmd) => str_contains($cmd, 'base64 -d > '.ShellQuote::quote($deployPath.'/compose/docker-compose.yml')))
+                ->values();
+            expect($composeWrites)->toHaveCount(1);
+            // Command form: printf %s '<encoded>' | base64 -d > '<destination>'
+            $payload = substr($composeWrites[0], strlen("printf %s '"));
+            $encoded = substr($payload, 0, (int) strpos($payload, "'"));
+            $rewritten = base64_decode($encoded);
+            expect($rewritten)->toContain($provided.':/var/www/html');
+            expect($rewritten)->toContain($provided.':/var/lib/postgresql/data');
+
+            // Staging must never delete the provided path
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'rm -rf '.$providedQuoted)))->toHaveCount(0);
+
+            // The only mv mentioning the provided path is the inert guarded self-move
+            $mvCommands = $commands->filter(fn ($cmd) => str_contains($cmd, 'mv '.$providedQuoted))->values();
+            expect($mvCommands)->toHaveCount(1);
+            expect($mvCommands[0])->toContain('mv '.$providedQuoted.' '.$providedQuoted);
         });
     });
 

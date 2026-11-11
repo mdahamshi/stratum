@@ -11,6 +11,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Deploy\StackPlanBuildException;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -895,5 +896,597 @@ describe('StackProjectPlanBuilder::build - image overrides', function (): void {
         expect($service['name'])->toBe('web');
         expect($service['image'])->toBe('nginx:1.24-alpine');
         expect($service['engine'])->toBeNull();
+    });
+});
+
+describe('StackProjectPlanBuilder::build - excluded source path authority', function (): void {
+    it('single excluded bind uses the provided path as both source and destination', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $excludedBind = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/www/html',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$webApp],
+            storageItems: collect([$webApp->id => StorageItem::where('application_id', $webApp->id)->get()]),
+            manifestDbDumps: [],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedBind->id => '/mnt/external/data/web-content'],
+        );
+
+        expect($project['binds'])->toHaveCount(1);
+        $bind = $project['binds'][0];
+        expect($bind['host_path'])->toBe('/data/web-content');
+        expect($bind['source'])->toBe('/mnt/external/data/web-content');
+        expect($bind['destination'])->toBe('/mnt/external/data/web-content');
+        expect($bind['move'])->toBeTrue();
+    });
+
+    it('single excluded volume uses the provided path as both source and destination', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $excludedVolume = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'docker_volume_name' => 'web-app_assets',
+            'mount_path' => '/srv/assets',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - assets:/srv/assets\nvolumes:\n  assets:\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$webApp],
+            storageItems: collect([$webApp->id => StorageItem::where('application_id', $webApp->id)->get()]),
+            manifestDbDumps: [],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedVolume->id => '/mnt/external/volumes/assets'],
+        );
+
+        expect($project['volumes'])->toHaveCount(1);
+        $volume = $project['volumes'][0];
+        expect($volume['key'])->toBe('assets');
+        expect($volume['source'])->toBe('/mnt/external/volumes/assets');
+        expect($volume['destination'])->toBe('/mnt/external/volumes/assets');
+        expect($project['error'])->toBeNull();
+    });
+
+    it('excluded-first bind with conflicting included bind throws AmbiguousExcludedSource', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+        ]);
+
+        $excludedBind = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/www/html',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        try {
+            $builder->build(
+                targetPath: '/var/tmp/stratum/restores/1/1/1',
+                projectName: 'web-app',
+                workingDir: '/opt/web',
+                slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+                deployPath: $deployPath,
+                composeDir: $deployPath.'/compose',
+                composeYaml: $composeYaml,
+                projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+                envSourcePath: null,
+                applications: [$webApp, $dbApp],
+                storageItems: collect([
+                    $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                    $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+                ]),
+                manifestDbDumps: [],
+                dumpProjectKey: 'web-app',
+                excludedSourcePaths: [$excludedBind->id => '/mnt/external/data/web-content'],
+            );
+            $this->fail('expected StackPlanBuildException for an excluded bind conflicting with an included bind');
+        } catch (StackPlanBuildException $e) {
+            expect($e->issue->kind)->toBe(StackPlanIssueKind::AmbiguousExcludedSource);
+            expect($e->getMessage())->toBe("excluded source path '/mnt/external/data/web-content' for bind /data/web-content conflicts with the included destination '{$deployPath}/data/data/web-content' in project web-app");
+            expect($e->issue->project)->toBe('web-app');
+            expect($e->issue->volumeName)->toBeNull();
+            expect($e->issue->service)->toBeNull();
+        }
+    });
+
+    it('included-first bind with conflicting excluded bind throws AmbiguousExcludedSource', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+        ]);
+
+        $excludedBind = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/www/html',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        try {
+            $builder->build(
+                targetPath: '/var/tmp/stratum/restores/1/1/1',
+                projectName: 'web-app',
+                workingDir: '/opt/web',
+                slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+                deployPath: $deployPath,
+                composeDir: $deployPath.'/compose',
+                composeYaml: $composeYaml,
+                projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+                envSourcePath: null,
+                applications: [$dbApp, $webApp],
+                storageItems: collect([
+                    $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                    $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+                ]),
+                manifestDbDumps: [],
+                dumpProjectKey: 'web-app',
+                excludedSourcePaths: [$excludedBind->id => '/mnt/external/data/web-content'],
+            );
+            $this->fail('expected StackPlanBuildException for an excluded bind conflicting with an included bind');
+        } catch (StackPlanBuildException $e) {
+            expect($e->issue->kind)->toBe(StackPlanIssueKind::AmbiguousExcludedSource);
+            expect($e->getMessage())->toBe("excluded source path '/mnt/external/data/web-content' for bind /data/web-content conflicts with the included destination '{$deployPath}/data/data/web-content' in project web-app");
+            expect($e->issue->project)->toBe('web-app');
+            expect($e->issue->volumeName)->toBeNull();
+            expect($e->issue->service)->toBeNull();
+        }
+    });
+
+    it('excluded-first bind matching the included destination keeps the provided source with move=true', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+        ]);
+
+        $excludedBind = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/www/html',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        // The provided path equals the destination the included data-dir bind computes.
+        $provided = $deployPath.'/data/data/web-content';
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: $deployPath,
+            composeDir: $deployPath.'/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$webApp, $dbApp],
+            storageItems: collect([
+                $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+            ]),
+            manifestDbDumps: [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedBind->id => $provided],
+        );
+
+        expect($project['binds'])->toHaveCount(1);
+        $bind = $project['binds'][0];
+        expect($bind['host_path'])->toBe('/data/web-content');
+        expect($bind['source'])->toBe($provided);
+        expect($bind['destination'])->toBe($provided);
+        expect($bind['move'])->toBeTrue();
+    });
+
+    it('included-first bind matching the included destination keeps the provided source with move=true', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:16-alpine',
+            'runtime_env' => ['POSTGRES_USER=myuser', 'POSTGRES_DB=mydb', 'POSTGRES_PASSWORD=secretpass'],
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
+        ]);
+
+        $excludedBind = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/www/html',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/data/web-content',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        // The provided path equals the destination the included data-dir bind computes.
+        $provided = $deployPath.'/data/data/web-content';
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: $deployPath,
+            composeDir: $deployPath.'/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$dbApp, $webApp],
+            storageItems: collect([
+                $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                $dbApp->id => StorageItem::where('application_id', $dbApp->id)->get(),
+            ]),
+            manifestDbDumps: [
+                [
+                    'compose_project' => 'web-app',
+                    'service' => 'db',
+                    'container_name' => 'web-app-db-1',
+                    'dump_path' => '/var/tmp/stratum/1/1/dumps/web-app-db.sql',
+                    'status' => 'ok',
+                ],
+            ],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedBind->id => $provided],
+        );
+
+        expect($project['binds'])->toHaveCount(1);
+        $bind = $project['binds'][0];
+        expect($bind['host_path'])->toBe('/data/web-content');
+        expect($bind['source'])->toBe($provided);
+        expect($bind['destination'])->toBe($provided);
+        expect($bind['move'])->toBeTrue();
+    });
+
+    it('excluded-first volume with conflicting included volume emits AmbiguousExcludedSource issue', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $workerApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'node:20-alpine',
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'worker']],
+        ]);
+
+        $excludedVolume = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'docker_volume_name' => 'web-app_assets',
+            'mount_path' => '/srv/assets',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $workerApp->id,
+            'docker_volume_name' => 'web-app_assets',
+            'mount_path' => '/srv/assets',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - assets:/srv/assets\n  worker:\n    image: node:20-alpine\n    volumes:\n      - assets:/srv/assets\nvolumes:\n  assets:\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: $deployPath,
+            composeDir: $deployPath.'/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$webApp, $workerApp],
+            storageItems: collect([
+                $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                $workerApp->id => StorageItem::where('application_id', $workerApp->id)->get(),
+            ]),
+            manifestDbDumps: [],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedVolume->id => '/mnt/external/volumes/assets'],
+        );
+
+        $message = "excluded source path '/mnt/external/volumes/assets' for volume web-app_assets conflicts with the included destination '{$deployPath}/volumes/assets' in project web-app";
+
+        expect($project['error'])->toBe($message);
+        expect($project['volumes'])->toBe([]);
+        expect($project['issues'])->toHaveCount(1);
+        $issue = $project['issues'][0];
+        expect($issue->kind)->toBe(StackPlanIssueKind::AmbiguousExcludedSource);
+        expect($issue->message)->toBe($message);
+        expect($issue->project)->toBe('web-app');
+        expect($issue->volumeName)->toBe('web-app_assets');
+        expect($issue->service)->toBeNull();
+    });
+
+    it('included-first volume with conflicting excluded volume emits AmbiguousExcludedSource issue', function (): void {
+        $webApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ]);
+
+        $workerApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'compose_project' => 'web-app',
+            'image' => 'node:20-alpine',
+            'metadata' => ['labels' => ['com.docker.compose.service' => 'worker']],
+        ]);
+
+        $excludedVolume = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $webApp->id,
+            'docker_volume_name' => 'web-app_assets',
+            'mount_path' => '/srv/assets',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $workerApp->id,
+            'docker_volume_name' => 'web-app_assets',
+            'mount_path' => '/srv/assets',
+            'mount_type' => MountType::VOLUME,
+        ]);
+
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'target_server_id' => $this->targetServer->id,
+            'target_path' => '/var/tmp/stratum/restores/1/1/1',
+            'status' => RestoreStatus::COMPLETED,
+        ]);
+
+        $composeYaml = [
+            '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - assets:/srv/assets\n  worker:\n    image: node:20-alpine\n    volumes:\n      - assets:/srv/assets\nvolumes:\n  assets:\n",
+        ];
+
+        $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+        $deployPath = '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app';
+
+        $project = $builder->build(
+            targetPath: '/var/tmp/stratum/restores/1/1/1',
+            projectName: 'web-app',
+            workingDir: '/opt/web',
+            slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+            deployPath: $deployPath,
+            composeDir: $deployPath.'/compose',
+            composeYaml: $composeYaml,
+            projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+            envSourcePath: null,
+            applications: [$workerApp, $webApp],
+            storageItems: collect([
+                $webApp->id => StorageItem::where('application_id', $webApp->id)->get(),
+                $workerApp->id => StorageItem::where('application_id', $workerApp->id)->get(),
+            ]),
+            manifestDbDumps: [],
+            dumpProjectKey: 'web-app',
+            excludedSourcePaths: [$excludedVolume->id => '/mnt/external/volumes/assets'],
+        );
+
+        $message = "excluded source path '/mnt/external/volumes/assets' for volume web-app_assets conflicts with the included destination '{$deployPath}/volumes/assets' in project web-app";
+
+        expect($project['error'])->toBe($message);
+        expect($project['volumes'])->toBe([]);
+        expect($project['issues'])->toHaveCount(1);
+        $issue = $project['issues'][0];
+        expect($issue->kind)->toBe(StackPlanIssueKind::AmbiguousExcludedSource);
+        expect($issue->message)->toBe($message);
+        expect($issue->project)->toBe('web-app');
+        expect($issue->volumeName)->toBe('web-app_assets');
+        expect($issue->service)->toBeNull();
     });
 });

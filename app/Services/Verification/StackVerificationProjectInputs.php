@@ -150,7 +150,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
                 StackPlanIssueKind::ExternalVolume => throw new InvalidArgumentException(
                     str_replace('deploy cannot remap', 'verification cannot remap', $issue->message)
                 ),
-                StackPlanIssueKind::MissingDump, StackPlanIssueKind::CredentialDerivation => null,
+                StackPlanIssueKind::MissingDump, StackPlanIssueKind::CredentialDerivation, StackPlanIssueKind::AmbiguousExcludedSource => null,
             };
         }
 

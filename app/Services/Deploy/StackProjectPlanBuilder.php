@@ -109,9 +109,6 @@ class StackProjectPlanBuilder
             $volumeError = $e->getMessage();
             $volumes = [];
             $issues[] = $e->issue;
-        } catch (InvalidArgumentException $e) {
-            $volumeError = $e->getMessage();
-            $volumes = [];
         }
 
         // Build databases from db_dumps
@@ -161,10 +158,14 @@ class StackProjectPlanBuilder
      * @param  Collection<int, Collection<int, StorageItem>>  $storageItems
      * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path
      * @return list<array{host_path: string, source: string, destination: string, move: bool}>
+     *
+     * @throws StackPlanBuildException
      */
     private function buildBinds(array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $excludedSourcePaths = []): array
     {
         $bindMap = [];
+        // Track excluded sources per host_path: host_path => provided source path
+        $excludedSourcesByHostPath = [];
 
         foreach ($projectApps as $app) {
             /** @var Collection<int, StorageItem> $appStorageItems */
@@ -213,7 +214,9 @@ class StackProjectPlanBuilder
                             'destination' => $excludedSourcePath,
                             'move' => true,
                             'has_data_dir_bind' => false,
+                            'is_excluded' => true,
                         ];
+                        $excludedSourcesByHostPath[$hostPath] = $excludedSourcePath;
                     } else {
                         $bindMap[$hostPath] = [
                             'host_path' => $hostPath,
@@ -221,19 +224,70 @@ class StackProjectPlanBuilder
                             'destination' => $deployPath.'/data/'.ltrim($hostPath, '/'),
                             'move' => ! $isDataDirBind,
                             'has_data_dir_bind' => $isDataDirBind,
+                            'is_excluded' => false,
                         ];
                     }
                 } else {
-                    // If any contributing bind is a data dir bind, the merged entry should have move=false
-                    if ($isDataDirBind) {
-                        $bindMap[$hostPath]['move'] = false;
-                        $bindMap[$hostPath]['has_data_dir_bind'] = true;
+                    // A bind for this host_path already exists in the map
+                    $existing = &$bindMap[$hostPath];
+                    $projectName = $projectApps[0]->compose_project ?? 'unknown';
+
+                    // If the new item has an excluded source and the existing is not excluded,
+                    // or vice versa, check for conflict
+                    if ($excludedSourcePath !== null && ! $existing['is_excluded']) {
+                        // New item is excluded with provided source, existing is included
+                        $includedDestination = $existing['destination'];
+                        if ($includedDestination !== $excludedSourcePath) {
+                            throw new StackPlanBuildException(
+                                new StackPlanIssue(
+                                    kind: StackPlanIssueKind::AmbiguousExcludedSource,
+                                    message: "excluded source path '{$excludedSourcePath}' for bind {$hostPath} conflicts with the included destination '{$includedDestination}' in project {$projectName}",
+                                    project: $projectName,
+                                    volumeName: null,
+                                    service: null,
+                                ),
+                                "excluded source path '{$excludedSourcePath}' for bind {$hostPath} conflicts with the included destination '{$includedDestination}' in project {$projectName}"
+                            );
+                        }
+                        // If destinations match, the excluded source is authoritative — update to it
+                        $existing['source'] = $excludedSourcePath;
+                        $existing['destination'] = $excludedSourcePath;
+                        $existing['move'] = true;
+                        $existing['has_data_dir_bind'] = false;
+                        $existing['is_excluded'] = true;
+                    } elseif ($excludedSourcePath === null && $existing['is_excluded']) {
+                        // New item is included, existing is excluded with provided source
+                        $excludedPath = $excludedSourcesByHostPath[$hostPath];
+                        $includedDestination = $deployPath.'/data/'.ltrim($hostPath, '/');
+                        if ($includedDestination !== $excludedPath) {
+                            throw new StackPlanBuildException(
+                                new StackPlanIssue(
+                                    kind: StackPlanIssueKind::AmbiguousExcludedSource,
+                                    message: "excluded source path '{$excludedPath}' for bind {$hostPath} conflicts with the included destination '{$includedDestination}' in project {$projectName}",
+                                    project: $projectName,
+                                    volumeName: null,
+                                    service: null,
+                                ),
+                                "excluded source path '{$excludedPath}' for bind {$hostPath} conflicts with the included destination '{$includedDestination}' in project {$projectName}"
+                            );
+                        }
+                        // If destinations match, keep the excluded source (already set)
+                        // Ensure move=true
+                        $existing['move'] = true;
+                        $existing['has_data_dir_bind'] = false;
+                    } else {
+                        // Both are included or both are excluded (shouldn't happen for excluded)
+                        // If any contributing bind is a data dir bind, the merged entry should have move=false
+                        if ($isDataDirBind) {
+                            $existing['move'] = false;
+                            $existing['has_data_dir_bind'] = true;
+                        }
                     }
                 }
             }
         }
 
-        // Convert to list and remove internal flag
+        // Convert to list and remove internal flags
         $result = [];
         foreach ($bindMap as $bind) {
             $result[] = [
@@ -254,6 +308,8 @@ class StackProjectPlanBuilder
      * @param  list<string>  $projectComposePaths
      * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path
      * @return list<array{key: string, source: string, destination: string}>
+     *
+     * @throws StackPlanBuildException
      */
     private function buildVolumes(string $project, array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false, array $excludedSourcePaths = []): array
     {
@@ -262,6 +318,8 @@ class StackProjectPlanBuilder
         $declaredVolumes = $this->parseDeclaredVolumes($composeYaml, $projectComposePaths);
 
         $volumeMap = [];
+        // Track excluded sources per docker_volume_name: docker_volume_name => provided source path
+        $excludedSourcesByVolumeName = [];
 
         foreach ($projectApps as $app) {
             // Skip database applications (engine not null) unless includeDatabaseVolumes is true
@@ -324,20 +382,75 @@ class StackProjectPlanBuilder
                             'key' => $key,
                             'source' => $excludedSourcePath,
                             'destination' => $excludedSourcePath,
+                            'is_excluded' => true,
                         ];
+                        $excludedSourcesByVolumeName[$dockerVolumeName] = $excludedSourcePath;
                     } else {
                         $sourcePath = $targetPath.'/var/lib/docker/volumes/'.$dockerVolumeName.'/_data';
                         $volumeMap[$dockerVolumeName] = [
                             'key' => $key,
                             'source' => $sourcePath,
                             'destination' => $deployPath.'/volumes/'.Str::slug($key),
+                            'is_excluded' => false,
                         ];
                     }
+                } else {
+                    // A volume for this docker_volume_name already exists in the map
+                    $existing = &$volumeMap[$dockerVolumeName];
+
+                    // If the new item has an excluded source and the existing is not excluded,
+                    // or vice versa, check for conflict
+                    if ($excludedSourcePath !== null && ! $existing['is_excluded']) {
+                        // New item is excluded with provided source, existing is included
+                        $includedDestination = $existing['destination'];
+                        if ($includedDestination !== $excludedSourcePath) {
+                            throw new StackPlanBuildException(
+                                new StackPlanIssue(
+                                    kind: StackPlanIssueKind::AmbiguousExcludedSource,
+                                    message: "excluded source path '{$excludedSourcePath}' for volume {$dockerVolumeName} conflicts with the included destination '{$includedDestination}' in project {$project}",
+                                    project: $project,
+                                    volumeName: $dockerVolumeName,
+                                    service: null,
+                                ),
+                                "excluded source path '{$excludedSourcePath}' for volume {$dockerVolumeName} conflicts with the included destination '{$includedDestination}' in project {$project}"
+                            );
+                        }
+                        // If destinations match, the excluded source is authoritative — keep it
+                        // Source/destination already set to excluded path
+                    } elseif ($excludedSourcePath === null && $existing['is_excluded']) {
+                        // New item is included, existing is excluded with provided source
+                        $excludedPath = $excludedSourcesByVolumeName[$dockerVolumeName];
+                        $includedDestination = $deployPath.'/volumes/'.Str::slug($key);
+                        if ($includedDestination !== $excludedPath) {
+                            throw new StackPlanBuildException(
+                                new StackPlanIssue(
+                                    kind: StackPlanIssueKind::AmbiguousExcludedSource,
+                                    message: "excluded source path '{$excludedPath}' for volume {$dockerVolumeName} conflicts with the included destination '{$includedDestination}' in project {$project}",
+                                    project: $project,
+                                    volumeName: $dockerVolumeName,
+                                    service: null,
+                                ),
+                                "excluded source path '{$excludedPath}' for volume {$dockerVolumeName} conflicts with the included destination '{$includedDestination}' in project {$project}"
+                            );
+                        }
+                        // If destinations match, keep the excluded source (already set)
+                    }
+                    // If both are included or both excluded, keep the first (no conflict possible for same key)
                 }
             }
         }
 
-        return array_values($volumeMap);
+        // Convert to list and remove internal flag
+        $result = [];
+        foreach ($volumeMap as $volume) {
+            $result[] = [
+                'key' => $volume['key'],
+                'source' => $volume['source'],
+                'destination' => $volume['destination'],
+            ];
+        }
+
+        return $result;
     }
 
     /**
