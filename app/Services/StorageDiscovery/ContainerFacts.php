@@ -38,7 +38,7 @@ class ContainerFacts
      * Build ContainerFacts from a parsed container record (ContainerMountParser::parse output)
      * plus the resolved slug, name, and identity key.
      *
-     * @param  array{container_name: string, image: string, image_digest: string|null, labels: array<string, string>, env: list<string>, mounts: list<array{type: string, name: string, source: string, destination: string}>, slug: string}  $container
+     * @param  array{container_name: string, image: string, image_id: string|null, image_digest: string|null, labels: array<string, string>, env: list<string>, mounts: list<array{type: string, name: string, source: string, destination: string}>, slug: string}  $container
      */
     public static function fromContainer(
         array $container,

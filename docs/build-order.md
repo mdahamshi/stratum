@@ -877,3 +877,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-856 Give the manifest compose-entry scoping rule one home
 - 2026-11-11 task-857 Route remaining manifest-to-restored paths through ComposeInputResolver
 - 2026-11-11 task-858 Cancel an in-flight verification run
+- 2026-11-11 task-860 Capture image digests from the image inspect

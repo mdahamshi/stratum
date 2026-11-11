@@ -85,42 +85,25 @@ it('strips registries and tags when deriving slugs from image names', function (
         ->and(ContainerMountParser::imageSlug(''))->toBe('');
 });
 
-it('extracts the first RepoDigests entry as image_digest', function (): void {
-    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890","nginx@sha256:fedcba0987654321"],"Mounts":[]}';
+it('extracts the container-level Image field as image_id and never a container-level digest', function (): void {
+    $imageId = 'sha256:'.str_repeat('a', 64);
+    $output = '{"Id":"test","Name":"/test","Image":"'.$imageId.'","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[]}';
 
     $containers = ContainerMountParser::parse($output);
 
     expect($containers)->toHaveCount(1)
-        ->and($containers[0]['image_digest'])->toBe('nginx@sha256:abcdef1234567890')
+        ->and($containers[0]['image_id'])->toBe($imageId)
+        ->and($containers[0]['image_digest'])->toBeNull()
         ->and($containers[0]['image'])->toBe('nginx:latest');
 });
 
-it('returns null image_digest when RepoDigests is absent', function (): void {
+it('returns null image_id and image_digest when Image is absent from the container inspect', function (): void {
     $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"Mounts":[]}';
 
     $containers = ContainerMountParser::parse($output);
 
     expect($containers)->toHaveCount(1)
-        ->and($containers[0]['image_digest'])->toBeNull()
-        ->and($containers[0]['image'])->toBe('nginx:latest');
-});
-
-it('returns null image_digest when RepoDigests is empty', function (): void {
-    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":[],"Mounts":[]}';
-
-    $containers = ContainerMountParser::parse($output);
-
-    expect($containers)->toHaveCount(1)
-        ->and($containers[0]['image_digest'])->toBeNull()
-        ->and($containers[0]['image'])->toBe('nginx:latest');
-});
-
-it('returns null image_digest when RepoDigests contains no valid string entries', function (): void {
-    $output = '{"Id":"test","Name":"/test","Config":{"Image":"nginx:latest","Labels":{}},"RepoDigests":[null,123,{}],"Mounts":[]}';
-
-    $containers = ContainerMountParser::parse($output);
-
-    expect($containers)->toHaveCount(1)
+        ->and($containers[0]['image_id'])->toBeNull()
         ->and($containers[0]['image_digest'])->toBeNull()
         ->and($containers[0]['image'])->toBe('nginx:latest');
 });

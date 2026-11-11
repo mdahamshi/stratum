@@ -60,6 +60,8 @@ function cannedBackupExecutor(
         'docker_ps' => '',
         // docker inspect --format '{{json .}}'
         'docker_inspect' => '',
+        // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+        'image_inspect' => '',
         // docker rm -f (cleanup)
         'docker_rm' => new CommandResult(0, ''),
         // restic cat config (probe) — docker launch succeeds; exit code comes from poll
@@ -209,6 +211,11 @@ JSON,
             // docker inspect --format '{{json .}}' for container detection (exact format, not .State)
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
                 return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+            if (str_starts_with($command, "docker image inspect --format '{{.Id}} {{json .RepoDigests}}'")) {
+                return new CommandResult(0, $config['image_inspect']);
             }
 
             // restic cat config (probe)
@@ -412,6 +419,8 @@ function cannedComposeBackupExecutor(
         'docker_ps' => '',
         // docker inspect --format '{{json .}}'
         'docker_inspect' => '',
+        // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+        'image_inspect' => '',
         // docker rm -f (generic cleanup)
         'docker_rm' => new CommandResult(0, ''),
         // restic cat config (probe)
@@ -475,6 +484,11 @@ JSON,
             // docker inspect --format '{{json .}}' for container detection
             if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
                 return new CommandResult(0, $config['docker_inspect']);
+            }
+
+            // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+            if (str_starts_with($command, "docker image inspect --format '{{.Id}} {{json .RepoDigests}}'")) {
+                return new CommandResult(0, $config['image_inspect']);
             }
 
             // docker run -d for dump containers
@@ -5621,7 +5635,7 @@ JSON,
     expect($dumpCmds)->toHaveCount(0);
 });
 
-it('RepoDigests inspect writes manifest images with digest and updates Application row', function (): void {
+it('image inspect resolves digest into manifest images and updates Application row', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
 
@@ -5636,11 +5650,14 @@ it('RepoDigests inspect writes manifest images with digest and updates Applicati
         'image_digest' => null,
     ]);
 
+    $imageId = 'sha256:'.str_repeat('a', 64);
+
     $config = [
         'docker_ps' => "a1b2c3d4e5f6\n",
-        'docker_inspect' => <<<'JSON'
-{"Id":"a1b2c3d4e5f6","Name":"/myproject-app-1","Config":{"Hostname":"myproject-app-1","Image":"nginx:alpine","Labels":{"com.docker.compose.service":"app","com.docker.compose.project":"myproject","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"HostConfig":{"NetworkMode":"bridge"},"RepoDigests":["nginx@sha256:abcdef123456"]}
+        'docker_inspect' => <<<JSON
+{"Id":"a1b2c3d4e5f6","Name":"/myproject-app-1","Image":"{$imageId}","Config":{"Hostname":"myproject-app-1","Image":"nginx:alpine","Labels":{"com.docker.compose.service":"app","com.docker.compose.project":"myproject","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
+        'image_inspect' => "{$imageId} [\"nginx@sha256:abcdef123456\"]\n",
         'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
         'docker_restic_stats_logs' => '{"total_size":525}',
     ];

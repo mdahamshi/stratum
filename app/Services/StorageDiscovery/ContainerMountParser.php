@@ -7,10 +7,14 @@ namespace App\Services\StorageDiscovery;
  * records used by StorageDiscoveryService.
  *
  * Docker prints one minified JSON document per line (one per container). Only
- * the discovery-relevant subset is kept: the container name, image, image
- * labels, the mount list, and the runtime environment. Storage discovery records
- * facts; it makes no judgment about which mount matters or what any of them
- * contain.
+ * the discovery-relevant subset is kept: the container name, image, image id,
+ * image labels, the mount list, and the runtime environment. Storage discovery
+ * records facts; it makes no judgment about which mount matters or what any of
+ * them contain.
+ *
+ * The container inspect carries the resolved image id (top-level `Image`) but
+ * not that image's registry digests. `image_digest` is therefore always null
+ * here; ImageDigestResolver fills it in with one batched `docker image inspect`.
  *
  * A normalized mount captures how Docker actually represents the attachment:
  *   - volume mount   -> Type "volume", Name (named volume), Source (host
@@ -24,6 +28,7 @@ class ContainerMountParser
      * @return list<array{
      *   container_name: string,
      *   image: string,
+     *   image_id: string|null,
      *   image_digest: string|null,
      *   slug: string,
      *   labels: array<string, string>,
@@ -48,21 +53,10 @@ class ContainerMountParser
 
             $config = is_array($data['Config'] ?? null) ? $data['Config'] : [];
             $image = (string) ($config['Image'] ?? '');
+            $imageId = is_string($data['Image'] ?? null) && $data['Image'] !== '' ? $data['Image'] : null;
             $labels = self::normalizeLabels($config['Labels'] ?? []);
             $containerName = ltrim((string) ($data['Name'] ?? ''), '/');
             $env = self::normalizeEnv($config['Env'] ?? []);
-
-            // Extract the first RepoDigests entry (repo@sha256:... reference)
-            $imageDigest = null;
-            $repoDigests = $data['RepoDigests'] ?? [];
-            if (is_array($repoDigests) && count($repoDigests) > 0) {
-                foreach ($repoDigests as $digest) {
-                    if (is_string($digest) && $digest !== '') {
-                        $imageDigest = $digest;
-                        break;
-                    }
-                }
-            }
 
             $mounts = [];
 
@@ -82,7 +76,8 @@ class ContainerMountParser
             $containers[] = [
                 'container_name' => $containerName,
                 'image' => $image,
-                'image_digest' => $imageDigest,
+                'image_id' => $imageId,
+                'image_digest' => null,
                 'slug' => self::imageSlug($image),
                 'labels' => $labels,
                 'mounts' => $mounts,

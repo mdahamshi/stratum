@@ -69,6 +69,7 @@ function cannedDiscoveryExecutor(
     array $fileTypes = [],
     int &$psExitCode = 0,
     int &$inspectExitCode = 0,
+    array &$imageDigests = [],
 ): array {
     $quote = static fn (string $path): string => "'".str_replace("'", "'\\''", $path)."'";
     $join = static fn (array $paths): string => implode(' ', array_map($quote, $paths));
@@ -98,7 +99,49 @@ function cannedDiscoveryExecutor(
     // stat batch uses the same bind candidate set as du ($sizes keys)
     $statCmd = $sizes === [] ? null : str_replace('{paths}', $join(array_keys($sizes)), StorageDiscoveryService::BATCHED_FILE_TYPE_COMMAND);
 
+    $currentImageIds = static function () use (&$inspectOutput): array {
+        $ids = [];
+        $seen = [];
+
+        foreach (preg_split('/\r?\n/', trim($inspectOutput)) ?: [] as $line) {
+            $json = json_decode($line, true);
+
+            if (! is_array($json)) {
+                continue;
+            }
+
+            $imageId = $json['Image'] ?? null;
+
+            if (is_string($imageId) && preg_match('/^sha256:[a-f0-9]{64}$/', $imageId) === 1 && ! isset($seen[$imageId])) {
+                $seen[$imageId] = true;
+                $ids[] = $imageId;
+            }
+        }
+
+        return $ids;
+    };
+
+    $imageInspectCmdFor = static fn (array $imageIds): ?string => $imageIds === []
+        ? null
+        : "docker image inspect --format '{{.Id}} {{json .RepoDigests}}' ".implode(' ', $imageIds);
+
+    $imageInspectOutput = static function (array $imageIds) use (&$imageDigests): string {
+        $lines = [];
+
+        foreach ($imageIds as $imageId) {
+            $lines[] = $imageId.' '.(json_encode($imageDigests[$imageId] ?? []) ?: '[]');
+        }
+
+        return $lines === [] ? '' : implode("\n", $lines)."\n";
+    };
+
     $expectedCommands = [$psCmd, $inspectCmd];
+
+    $initialImageInspectCmd = $imageInspectCmdFor($currentImageIds());
+
+    if ($initialImageInspectCmd !== null) {
+        $expectedCommands[] = $initialImageInspectCmd;
+    }
 
     if ($expectsDf) {
         $expectedCommands[] = $dfCmd;
@@ -205,6 +248,9 @@ function cannedDiscoveryExecutor(
             $duCmd,
             $statCmd,
             $currentMountPaths,
+            $currentImageIds,
+            $imageInspectCmdFor,
+            $imageInspectOutput,
             $cacheDirsOutput,
             $countsOutput,
             $policiesOutput,
@@ -253,6 +299,13 @@ function cannedDiscoveryExecutor(
                 return $inspectExitCode === 0
                     ? new CommandResult(0, $inspectOutput)
                     : new CommandResult($inspectExitCode, '', $daemonDownStderr);
+            }
+
+            $imageIds = $currentImageIds();
+            $currentImageInspectCmd = $imageInspectCmdFor($imageIds);
+
+            if ($command === $currentImageInspectCmd) {
+                return new CommandResult(0, $imageInspectOutput($imageIds));
             }
 
             $currentPaths = $currentMountPaths($srv);
@@ -2871,9 +2924,10 @@ TXT;
 
 it('persists image_digest on first discovery scan', function (): void {
     $dockerPs = "app\n";
+    $imageId = 'sha256:'.str_repeat('a', 64);
 
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$imageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
 
     $paths = [
@@ -2889,10 +2943,11 @@ TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
+    $imageDigests = [$imageId => ['nginx@sha256:abcdef1234567890']];
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, imageDigests: $imageDigests,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);
@@ -2905,9 +2960,11 @@ TXT;
 
 it('updates image_digest on re-scan when the digest changes', function (): void {
     $dockerPs = "app\n";
+    $firstImageId = 'sha256:'.str_repeat('a', 64);
+    $secondImageId = 'sha256:'.str_repeat('b', 64);
 
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$firstImageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
 
     $paths = [
@@ -2923,10 +2980,11 @@ TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
+    $imageDigests = [$firstImageId => ['nginx@sha256:abcdef1234567890']];
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2, imageDigests: $imageDigests,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -2937,10 +2995,12 @@ TXT;
 
     expect($app->image_digest)->toBe('nginx@sha256:abcdef1234567890');
 
-    // Second run: container has a different RepoDigests (simulating an image pull)
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:fedcba0987654321"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    // Second run: the image was pulled again, so the container's Image id and
+    // the image's RepoDigests both changed.
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$secondImageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
+    $imageDigests[$secondImageId] = ['nginx@sha256:fedcba0987654321'];
 
     $service->discover($this->server);
 
@@ -2949,11 +3009,13 @@ TXT;
         ->and($app->image_digest)->toBe('nginx@sha256:fedcba0987654321');
 });
 
-it('sets image_digest to null when RepoDigests is absent on re-scan', function (): void {
+it('sets image_digest to null when the image has no RepoDigests on re-scan', function (): void {
     $dockerPs = "app\n";
+    $firstImageId = 'sha256:'.str_repeat('a', 64);
+    $secondImageId = 'sha256:'.str_repeat('b', 64);
 
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"RepoDigests":["nginx@sha256:abcdef1234567890"],"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$firstImageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
 
     $paths = [
@@ -2969,10 +3031,11 @@ TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
+    $imageDigests = [$firstImageId => ['nginx@sha256:abcdef1234567890']];
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, disconnectCount: 2, imageDigests: $imageDigests,
     );
 
     $service = new StorageDiscoveryService($executor);
@@ -2983,10 +3046,12 @@ TXT;
 
     expect($app->image_digest)->toBe('nginx@sha256:abcdef1234567890');
 
-    // Second run: container has no RepoDigests (e.g., built locally, not pulled)
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    // Second run: the image is present but has no RepoDigests (e.g. built
+    // locally, never pulled from a registry).
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$secondImageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
+    $imageDigests[$secondImageId] = [];
 
     $service->discover($this->server);
 
@@ -2995,11 +3060,12 @@ TXT;
         ->and($app->image_digest)->toBeNull();
 });
 
-it('keeps image_digest null when it was never set and RepoDigests is absent', function (): void {
+it('keeps image_digest null when it was never set and the image has no RepoDigests', function (): void {
     $dockerPs = "app\n";
+    $imageId = 'sha256:'.str_repeat('c', 64);
 
-    $inspectOutput = <<<'TXT'
-{"Id":"app","Name":"/app","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+    $inspectOutput = <<<TXT
+{"Id":"app","Name":"/app","Image":"{$imageId}","Config":{"Hostname":"app","Image":"nginx:latest","Labels":{}},"Mounts":[{"Type":"volume","Name":"app_data","Source":"/var/lib/docker/volumes/app_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
 TXT;
 
     $paths = [
@@ -3015,10 +3081,11 @@ TXT;
     $cacheHits = array_fill_keys($paths, '');
     $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
     $backupPolicies = array_fill_keys($paths, '');
+    $imageDigests = [$imageId => []];
     $executed = [];
 
     [$executor] = cannedDiscoveryExecutor(
-        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, imageDigests: $imageDigests,
     );
 
     (new StorageDiscoveryService($executor))->discover($this->server);

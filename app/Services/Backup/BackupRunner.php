@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Shared\ImageDigestResolver;
 use App\Services\Shared\RootTree;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -47,6 +48,8 @@ use Illuminate\Support\Facades\Log;
  */
 class BackupRunner
 {
+    protected ImageDigestResolver $imageDigestResolver;
+
     public function __construct(
         protected ServerExecutor $executor,
         protected ResticRepository $resticRepository,
@@ -61,8 +64,10 @@ class BackupRunner
         protected ExecutionAlerts $alerts = new ExecutionAlerts,
         protected ?BackupRepositoryProvisioner $provisioner = null,
         protected ?RootTree $rootTree = null,
+        ?ImageDigestResolver $imageDigestResolver = null,
     ) {
         $this->rootTree ??= new RootTree($this->executor);
+        $this->imageDigestResolver = $imageDigestResolver ?? new ImageDigestResolver($this->executor);
     }
 
     /**
@@ -593,7 +598,7 @@ class BackupRunner
                 ];
             }
 
-            $containers = ContainerMountParser::parse($inspectResult->stdout);
+            $containers = $this->imageDigestResolver->resolve($server, ContainerMountParser::parse($inspectResult->stdout));
 
             // Map compose fields from labels to match BackupImageReferences::capture() expected input
             $mappedContainers = array_map(function (array $container): array {

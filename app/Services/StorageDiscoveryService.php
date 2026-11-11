@@ -13,6 +13,7 @@ use App\Models\ApplicationIdentityProposal;
 use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Shared\ImageDigestResolver;
 use App\Services\StorageDiscovery\ApplicationIdentityMatcher;
 use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\StorageDiscovery\BackupPolicyDeclarationParser;
@@ -175,7 +176,14 @@ class StorageDiscoveryService
     /** Per-item fallback for the batched file-type probe (same format, one path). Uses -L to dereference symlinks. */
     public const FILE_TYPE_COMMAND = "stat -Lc '%F|%n' {path} 2>/dev/null";
 
-    public function __construct(protected ServerExecutor $executor) {}
+    protected ImageDigestResolver $imageDigestResolver;
+
+    public function __construct(
+        protected ServerExecutor $executor,
+        ?ImageDigestResolver $imageDigestResolver = null,
+    ) {
+        $this->imageDigestResolver = $imageDigestResolver ?? new ImageDigestResolver($this->executor);
+    }
 
     /**
      * Discover storage items for a server.
@@ -228,7 +236,7 @@ class StorageDiscoveryService
 
         $items = collect();
 
-        $containers = ContainerMountParser::parse($inspect->stdout);
+        $containers = $this->imageDigestResolver->resolve($server, ContainerMountParser::parse($inspect->stdout));
 
         $facts = [];
 
