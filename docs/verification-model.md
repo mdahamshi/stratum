@@ -15,7 +15,7 @@ Keep these separate internally even though they roll into one score — a backup
   - **Scratch named volumes** — volumes named with a run-specific prefix, auto-cleaned on teardown
   - **Per-service resource caps** — memory and CPU limits per service
 
-Stratum's own scratch containers and backup/restore sidecars are never discovered or backed up; they carry `com.stratum.managed` and are filtered by label and by the `stratum-verify-`/`stratum-restore-test-`/`stratum-restic-`/`stratum-dump-` name prefixes.
+Stratum's own scratch and sidecar containers are never discovered or backed up. The verification stack containers and the standalone scratch container (`stratum-restore-test-` prefix) carry `com.stratum.managed` (the stack containers have no container-name prefix, only the label and the compose project slug); the backup/restore sidecar families (restic sidecars, database dump containers) carry no label and are covered by name prefixes only. All are filtered by label and/or by the `stratum-verify-`, `stratum-restore-test-`, `stratum-restic-`, `stratum-dump-`, and `stratum-deploy-` name prefixes.
 
 The database strategy: when the compose project contains applications with `PERSISTENT` data that include database services, the test restores the database from its persistent volume snapshot first. The database service boots inside the scratch target with its data directory mounted from the restored volume, then waits for its compose healthcheck. If the restored DB volume is absent or excluded, the test falls back to restoring SQL dump files captured during discovery.
 

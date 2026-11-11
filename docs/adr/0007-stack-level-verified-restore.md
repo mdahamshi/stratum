@@ -13,7 +13,7 @@ The verified restore test is the second differentiator feature that proves recov
 3. The test exercises the full stack lifecycle: compose up, DB boot, service health checks, and exit-free execution.
 4. The failure taxonomy is aligned with compose-stage concerns rather than per-container concerns.
 
-The verified restore test selects every application that owns at least one PERSISTENT docker-volume storage item, ordered by that application's largest PERSISTENT item's size descending (null counts as 0), and verifies them one at a time in one run, one scratch target at a time; when no PERSISTENT application exists, it falls back to the first application with an image (per verification-model.md §1).
+The verified restore test selects every application that owns at least one PERSISTENT docker-volume storage item, ordered by that application's largest PERSISTENT item's size descending (null counts as 0), and verifies them one at a time in one run, one scratch target at a time; when no PERSISTENT application exists, it falls back to the first application with an image, skipping Stratum-owned rows (per verification-model.md §1).
 
 ## Decision
 
