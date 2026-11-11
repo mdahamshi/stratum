@@ -568,7 +568,8 @@ describe('DatabaseImporter::import', function (): void {
             $cmd = $this->compose->build($project, 'up -d db');
 
             // Verify docker run structure
-            expect($cmd)->toContain('docker run --rm');
+            expect($cmd)->toContain('docker run --rm')
+                ->and($cmd)->not->toContain('--label com.stratum.managed');
             expect($cmd)->toContain('-v /var/run/docker.sock:/var/run/docker.sock');
             expect($cmd)->toContain("-v '/mnt/deploy/stratum-1-test-project':'/mnt/deploy/stratum-1-test-project'");
             expect($cmd)->toContain("-w '/mnt/deploy/stratum-1-test-project/compose'");
