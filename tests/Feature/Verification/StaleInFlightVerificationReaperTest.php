@@ -1,7 +1,10 @@
 <?php
 
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\ConnectionException;
 use App\Models\Server;
 use App\Models\VerificationRun;
 use App\Services\Verification\StaleInFlightVerificationReaper;
@@ -25,12 +28,35 @@ use Carbon\Carbon;
  * Time is pinned with Carbon::setTestNow, and the reap threshold is straddle-set
  * (threshold 2s, fallback budget 10s, stale row 5s) so these tests fail if
  * either knob drifts onto the other's consumer.
+ *
+ * Since task-864, reaping also tears down each reaped run's scratch stack
+ * (labeled containers, `stratum-verify-<server>-<run>-` volumes and
+ * networks) — an orphaned run dies before StackRestoreTester's `finally`,
+ * so without this its stack leaks. The scratch TREE is never touched here:
+ * the retention window owns it (ScratchRetentionSweeperTest).
  */
 beforeEach(function (): void {
     config([
         'verification.reap_threshold_seconds' => 2,
         'verification.max_run_seconds' => 10,
     ]);
+
+    // The reaper tears the scratch stack down through ServerExecutor. Bind a
+    // recording double so the container-resolved reaper below never opens a
+    // real SSH session, and so each test can pin the exact teardown
+    // commands. Docker listings are canned per test, keyed by the exact
+    // listing command.
+    $this->executed = [];
+    $this->dockerListings = [];
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            $this->executed[] = $command;
+
+            return new CommandResult(0, $this->dockerListings[$command] ?? '');
+        });
+    app()->instance(ServerExecutor::class, $executor);
 });
 
 afterEach(function (): void {
@@ -204,4 +230,186 @@ it('follows max_run_seconds only when reap_threshold_seconds is unset', function
 
     expect($reaped)->toBe(1)
         ->and($live->fresh()->status)->toBe(VerificationRunStatus::FAILED);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Scratch stack teardown (task-864)
+|--------------------------------------------------------------------------
+|
+| An orphaned run dies before StackRestoreTester's `finally`
+| (`docker compose down -v --remove-orphans`) ever runs, so its labeled
+| containers and `stratum-verify-<server>-<run>-` volumes/networks leak.
+| The reaper now removes that stack after flipping the rows — best-effort,
+| never a reason to fail the reap, and never touching the scratch tree.
+|
+*/
+
+it('tears down the scratch stack of a stale RUNNING run', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(8),
+        'updated_at' => now()->subSeconds(5), // stale heartbeat
+        'completed_at' => null,
+    ]);
+
+    // Canned docker listings for this run's teardown.
+    $this->dockerListings = [
+        "docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$run->id}" => "container-a\ncontainer-b",
+        "docker volume ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-" => "stratum-verify-{$server->getKey()}-{$run->id}-proj_data",
+        "docker network ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-" => 'network-a',
+    ];
+
+    $reaped = app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    expect($reaped)->toBe(1)
+        ->and($run->fresh()->status)->toBe(VerificationRunStatus::FAILED)
+        // Each resource is listed first, then removed only because the
+        // listing was non-empty.
+        ->and($this->executed)->toContain("docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$run->id}")
+        ->and($this->executed)->toContain("docker rm -f 'container-a' 'container-b'")
+        ->and($this->executed)->toContain("docker volume ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-")
+        ->and($this->executed)->toContain("docker volume rm 'stratum-verify-{$server->getKey()}-{$run->id}-proj_data'")
+        ->and($this->executed)->toContain("docker network ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-")
+        ->and($this->executed)->toContain("docker network rm 'network-a'");
+});
+
+it('tears down the scratch stack of a stale QUEUED run', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $run->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $reaped = app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    // A QUEUED row's job never even started, so nothing ever tore its stack
+    // down; the capture must include this arm, not just stale RUNNING rows.
+    expect($reaped)->toBe(1)
+        ->and($run->fresh()->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($this->executed)->toContain("docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$run->id}")
+        ->and($this->executed)->toContain("docker volume ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-")
+        ->and($this->executed)->toContain("docker network ls -q --filter name=stratum-verify-{$server->getKey()}-{$run->id}-");
+});
+
+it('issues no teardown commands for a fresh run', function (): void {
+    $server = Server::factory()->create();
+
+    VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(30), // old wall-clock age
+        'updated_at' => now()->subSeconds(1), // fresh heartbeat — still alive
+        'completed_at' => null,
+    ]);
+
+    $reaped = app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    // Nothing was reaped, so nothing was torn down: teardown must key on the
+    // reap, never on wall-clock age alone.
+    expect($reaped)->toBe(0)
+        ->and($this->executed)->toBe([]);
+});
+
+it('never removes the scratch tree, which the retention window owns', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(8),
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $this->dockerListings = [
+        "docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$run->id}" => 'container-a',
+    ];
+
+    app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    // Tree removal is RootTree's protocol (`--entrypoint rm` through a root
+    // container); the reaper removes the stack only, so a failed run's tree
+    // stays inspectable for `restore.scratch_failed_retention_days`.
+    $treeRemovals = collect($this->executed)
+        ->filter(fn ($c) => str_contains($c, '--entrypoint rm') || str_contains($c, 'rm -rf'))
+        ->all();
+
+    expect($treeRemovals)->toBe([]);
+});
+
+it('never fails the reap when a teardown command errors', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(8),
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    // Every docker command explodes — the reap must still complete and flip
+    // the row; cleanup is retried by the next reap or the retention sweeper.
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andThrow(new RuntimeException('docker daemon exploded'));
+    app()->instance(ServerExecutor::class, $executor);
+
+    $reaped = app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    expect($reaped)->toBe(1)
+        ->and($run->fresh()->status)->toBe(VerificationRunStatus::FAILED);
+});
+
+it('stops the remaining teardown once the host is unreachable', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subSeconds(8),
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    // Each command attempt is recorded, then fails at the connection level:
+    // the host is unreachable, so the volume and network listings would
+    // only burn fresh connect timeouts against the same dead host.
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            $this->executed[] = $command;
+
+            throw new ConnectionException('host unreachable');
+        });
+    app()->instance(ServerExecutor::class, $executor);
+
+    $reaped = app(StaleInFlightVerificationReaper::class)
+        ->reap($server, VerificationRunKind::RESTORE_TEST);
+
+    // The row is still reaped; only the first teardown command was attempted.
+    expect($reaped)->toBe(1)
+        ->and($run->fresh()->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($this->executed)->toBe([
+            "docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$run->id}",
+        ]);
 });

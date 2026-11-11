@@ -2,6 +2,7 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Exceptions\ConnectionException;
 use App\Models\Server;
 use App\Services\Shared\RootTree;
 use App\Services\Verification\ScratchRetentionSweeper;
@@ -18,15 +19,20 @@ beforeEach(function (): void {
 });
 
 /**
- * Canned executor for the retention sweep: `find` answers with a fixed listing,
- * everything else is captured so the test can assert what was removed.
+ * Canned executor for the retention sweep: `find` answers with a fixed
+ * listing, everything else is captured so the test can assert what was
+ * removed. The docker listing commands of the stack teardown (task-864)
+ * answer from $dockerListings, keyed by the exact listing command, and
+ * default to an empty listing.
+ *
+ * @param  array<string, string>  $dockerListings
  */
-function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecutor
+function cannedSweepExecutor(array &$executed, string $findStdout, array $dockerListings = []): ServerExecutor
 {
     $executor = Mockery::mock(ServerExecutor::class);
 
     $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use (&$executed, $findStdout): CommandResult {
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $findStdout, $dockerListings): CommandResult {
             $executed[] = $command;
 
             if (str_starts_with($command, 'find ')) {
@@ -35,6 +41,10 @@ function cannedSweepExecutor(array &$executed, string $findStdout): ServerExecut
 
             if (str_contains($command, '--entrypoint rm')) {
                 return new CommandResult(0, '');
+            }
+
+            if (str_starts_with($command, 'docker ')) {
+                return new CommandResult(0, $dockerListings[$command] ?? '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -121,4 +131,118 @@ it('ignores blank lines from find', function (): void {
     expect($this->recordingExecutor->rootTreeCalls)->toHaveCount(1)
         ->and($this->recordingExecutor->rootTreeCalls[0]['method'])->toBe('remove')
         ->and($this->recordingExecutor->rootTreeCalls[0]['path'])->toBe("{$this->root}/11");
+});
+
+/*
+|--------------------------------------------------------------------------
+| Scratch stack teardown (task-864)
+|--------------------------------------------------------------------------
+|
+| Removing a reaped tree is the last reliable moment to also stop whatever
+| stack it left behind: an orphaned run's containers, volumes and networks
+| outlive their run whenever the process died mid-flight. The teardown is
+| the same best-effort protocol the stale-run reaper applies — it never
+| fails the sweep.
+|
+*/
+
+it('tears down the scratch stack of every tree it removes', function (): void {
+    $serverId = $this->server->getKey();
+
+    $executor = cannedSweepExecutor($this->executed, "{$this->root}/11\n", [
+        'docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run=11' => "container-a\ncontainer-b",
+        "docker volume ls -q --filter name=stratum-verify-{$serverId}-11-" => "stratum-verify-{$serverId}-11-proj_data",
+        "docker network ls -q --filter name=stratum-verify-{$serverId}-11-" => 'network-a',
+    ]);
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    // The tree ages out, and the stack it left behind goes with it.
+    expect($removed)->toBe(["{$this->root}/11"])
+        ->and($this->executed)->toContain('docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run=11')
+        ->and($this->executed)->toContain("docker rm -f 'container-a' 'container-b'")
+        ->and($this->executed)->toContain("docker volume ls -q --filter name=stratum-verify-{$serverId}-11-")
+        ->and($this->executed)->toContain("docker volume rm 'stratum-verify-{$serverId}-11-proj_data'")
+        ->and($this->executed)->toContain("docker network ls -q --filter name=stratum-verify-{$serverId}-11-")
+        ->and($this->executed)->toContain("docker network rm 'network-a'");
+});
+
+it('never fails the sweep when stack teardown errors', function (): void {
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, "{$this->root}/11\n");
+            }
+
+            if (str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            // Every stack-teardown command explodes.
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
+
+    // The tree is still removed and the sweep still reports it — stack
+    // cleanup is best-effort, never a reason to fail the sweep.
+    expect($sweeper->sweep($this->server, $this->root))->toBe(["{$this->root}/11"]);
+});
+
+it('skips stack teardown when a removed tree has no numeric run id', function (): void {
+    // `find` output is untrusted: a basename that is not a run id must never
+    // be interpolated into a docker command.
+    $executor = cannedSweepExecutor($this->executed, "{$this->root}/not-a-run\n");
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    // The tree itself is still swept — only the stack teardown is skipped.
+    $teardownListings = collect($this->executed)
+        ->filter(fn ($c) => str_starts_with($c, 'docker ps -aq')
+            || str_starts_with($c, 'docker volume ls')
+            || str_starts_with($c, 'docker network ls'))
+        ->all();
+
+    expect($removed)->toBe(["{$this->root}/not-a-run"])
+        ->and($teardownListings)->toBe([]);
+});
+
+it('stops tearing down further trees once the host is unreachable', function (): void {
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command): CommandResult {
+            $this->executed[] = $command;
+
+            if (str_starts_with($command, 'find ')) {
+                return new CommandResult(0, "{$this->root}/11\n{$this->root}/12\n");
+            }
+
+            if (str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            // Stack teardown listings fail at the connection level: the host
+            // went down mid-sweep.
+            throw new ConnectionException('host unreachable');
+        });
+    [$rootTree, $this->recordingExecutor] = recordingRootTree($executor);
+    $sweeper = new ScratchRetentionSweeper($executor, $rootTree);
+    $removed = $sweeper->sweep($this->server, $this->root);
+
+    $teardownListings = collect($this->executed)
+        ->filter(fn ($c) => str_starts_with($c, 'docker ps -aq')
+            || str_starts_with($c, 'docker volume ls')
+            || str_starts_with($c, 'docker network ls'))
+        ->values()
+        ->all();
+
+    // Both trees are still swept (find and the rm already succeeded), but
+    // only the first tree's container listing was attempted.
+    expect($removed)->toBe(["{$this->root}/11", "{$this->root}/12"])
+        ->and($teardownListings)->toBe([
+            'docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run=11',
+        ]);
 });
