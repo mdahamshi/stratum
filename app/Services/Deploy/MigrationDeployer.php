@@ -6,10 +6,8 @@ use App\Contracts\ServerExecutor;
 use App\Data\Deploy\UnresolvedExcludedMount;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
-use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Exceptions\DeploymentExcludedMountsUnresolvedException;
-use App\Models\BackupPlanItem;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -222,12 +220,11 @@ class MigrationDeployer
     }
 
     /**
-     * Resolve deploy_source_path for excluded mounts (SKIP or EXCLUDE policy).
+     * Resolve deploy_source_path for excluded mounts that require a deploy source.
      *
-     * Loads the restore's backup plan items with their storage item and application.
-     * For each item with policy SKIP or EXCLUDE, validates that deploy_source_path
-     * is set and exists on the target server. Returns an array mapping storage_item_id
-     * to the resolved source path.
+     * Uses DeploySourceRequirement to determine which plan items need a deploy source path.
+     * For each such item, validates that deploy_source_path is set and exists on the target server.
+     * Returns an array mapping storage_item_id to the resolved source path.
      *
      * @return array<int, string> storage_item_id => source path
      *
@@ -240,20 +237,17 @@ class MigrationDeployer
             return [];
         }
 
-        /** @var Collection<int, BackupPlanItem> $items */
-        $items = $plan->items()
-            ->with(['storageItem.application'])
-            ->get();
+        $manifestComposeFiles = $restore->backup->manifest['compose_files'] ?? [];
+
+        // Get items that require a deploy source
+        $requirement = new DeploySourceRequirement;
+        $items = $requirement->get($plan, $manifestComposeFiles);
 
         /** @var list<UnresolvedExcludedMount> $unresolved */
         $unresolved = [];
         $resolved = [];
 
         foreach ($items as $item) {
-            if (! in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE], true)) {
-                continue;
-            }
-
             $storageItem = $item->storageItem;
             if ($storageItem === null) {
                 continue;

@@ -5,6 +5,7 @@ use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\DeploymentStatus;
+use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
@@ -1129,35 +1130,76 @@ test('backup compose summary renders stack label and not raw project', function 
 
 /**
  * Test: Deploy source inputs render for SKIP/EXCLUDE items in fresh mode
- * - SKIP/EXCLUDE volume items get deploy-source input
+ * - SKIP/EXCLUDE items with applications that have staged compose entries get deploy-source input
  * - ASK/!included items show "Not copied" display only (no input)
  * - Input defaults to deploy_source_path or storage item host_path
+ * - Items without applications or without staged compose entries show "Deploy source not required"
  */
 test('fresh mode renders deploy source inputs for SKIP/EXCLUDE plan items with defaults', function (): void {
+    // Create a backup with manifest for the source server, associated with the plan
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    // Create applications for the storage items
+    $skipApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $excludeApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'api', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $askApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'worker', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     // Add SKIP and EXCLUDE items (should get inputs)
-    $skipStorage = StorageItem::factory()->create([
-        'server_id' => $this->source->id,
-        'name' => 'Skip Volume',
-        'mount_path' => '/var/lib/skip',
-        'host_path' => '/mnt/skip-volume',
-        'size_bytes' => 1024 * 1024 * 100,
-    ]);
+    $skipStorage = StorageItem::factory()->forApplication($skipApp, 'Skip Volume', '/var/lib/skip')
+        ->create([
+            'host_path' => '/mnt/skip-volume',
+            'size_bytes' => 1024 * 1024 * 100,
+            'mount_type' => MountType::BIND,
+        ]);
 
-    $excludeStorage = StorageItem::factory()->create([
-        'server_id' => $this->source->id,
-        'name' => 'Exclude Volume',
-        'mount_path' => '/var/lib/exclude',
-        'host_path' => '/mnt/exclude-volume',
-        'size_bytes' => 1024 * 1024 * 200,
-    ]);
+    $excludeStorage = StorageItem::factory()->forApplication($excludeApp, 'Exclude Volume', '/var/lib/exclude')
+        ->create([
+            'host_path' => '/mnt/exclude-volume',
+            'size_bytes' => 1024 * 1024 * 200,
+            'mount_type' => MountType::BIND,
+        ]);
 
-    $askStorage = StorageItem::factory()->create([
-        'server_id' => $this->source->id,
-        'name' => 'Ask Volume',
-        'mount_path' => '/var/lib/ask',
-        'host_path' => '/mnt/ask-volume',
-        'size_bytes' => 1024 * 1024 * 50,
-    ]);
+    $askStorage = StorageItem::factory()->forApplication($askApp, 'Ask Volume', '/var/lib/ask')
+        ->create([
+            'host_path' => '/mnt/ask-volume',
+            'size_bytes' => 1024 * 1024 * 50,
+            'mount_type' => MountType::BIND,
+        ]);
 
     BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
@@ -1199,7 +1241,7 @@ test('fresh mode renders deploy source inputs for SKIP/EXCLUDE plan items with d
 
     // ASK item should NOT have deploy source input (informational only)
     $component->assertDontSee('data-test="deploy-source-'.$askStorage->id.'"', escape: false)
-        ->assertSee('Never copied — excluded data is not moved');
+        ->assertSee('Not copied');
 });
 
 /**
@@ -1212,21 +1254,34 @@ test('backup mode renders deploy source inputs for SKIP/EXCLUDE items from backu
         'finalized_at' => now(),
     ]);
 
-    $skipStorage = StorageItem::factory()->create([
+    // Create applications for the storage items
+    $skipApp = Application::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Backup Skip Volume',
-        'mount_path' => '/var/lib/backup-skip',
-        'host_path' => '/mnt/backup-skip',
-        'size_bytes' => 1024 * 1024 * 100,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
     ]);
 
-    $excludeStorage = StorageItem::factory()->create([
+    $excludeApp = Application::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Backup Exclude Volume',
-        'mount_path' => '/var/lib/backup-exclude',
-        'host_path' => '/mnt/backup-exclude',
-        'size_bytes' => 1024 * 1024 * 200,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'api', 'com.docker.compose.project' => 'web-app']],
     ]);
+
+    $skipStorage = StorageItem::factory()->forApplication($skipApp, 'Backup Skip Volume', '/var/lib/backup-skip')
+        ->create([
+            'host_path' => '/mnt/backup-skip',
+            'size_bytes' => 1024 * 1024 * 100,
+            'mount_type' => MountType::BIND,
+        ]);
+
+    $excludeStorage = StorageItem::factory()->forApplication($excludeApp, 'Backup Exclude Volume', '/var/lib/backup-exclude')
+        ->create([
+            'host_path' => '/mnt/backup-exclude',
+            'size_bytes' => 1024 * 1024 * 200,
+            'mount_type' => MountType::BIND,
+        ]);
 
     BackupPlanItem::factory()->create([
         'plan_id' => $backupPlan->id,
@@ -1260,7 +1315,14 @@ test('backup mode renders deploy source inputs for SKIP/EXCLUDE items from backu
                 'stored_bytes' => 1234,
             ],
             'db_dumps' => [],
-            'compose_files' => [],
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
         ],
     ]);
 
@@ -1281,13 +1343,40 @@ test('backup mode renders deploy source inputs for SKIP/EXCLUDE items from backu
  * Test: Deploy source input value defaults to storage item host_path when deploy_source_path is null
  */
 test('deploy source input defaults to storage item host_path when deploy_source_path is null', function (): void {
-    $storage = StorageItem::factory()->create([
+    // Create a backup with manifest for the source server, associated with the plan
+    $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Default Path Volume',
-        'mount_path' => '/var/lib/default',
-        'host_path' => '/mnt/default-volume',
-        'size_bytes' => 1024 * 1024 * 100,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $storage = StorageItem::factory()->forApplication($app, 'Default Path Volume', '/var/lib/default')
+        ->create([
+            'host_path' => '/mnt/default-volume',
+            'size_bytes' => 1024 * 1024 * 100,
+            'mount_type' => MountType::BIND,
+        ]);
 
     BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
@@ -1310,13 +1399,40 @@ test('deploy source input defaults to storage item host_path when deploy_source_
  * Test: Editing and saving deploy_source_path persists on the plan item
  */
 test('editing deploy source input persists deploy_source_path on plan item', function (): void {
-    $storage = StorageItem::factory()->create([
+    // Create a backup with manifest for the source server, associated with the plan
+    $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Editable Volume',
-        'mount_path' => '/var/lib/editable',
-        'host_path' => '/mnt/editable-volume',
-        'size_bytes' => 1024 * 1024 * 100,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $storage = StorageItem::factory()->forApplication($app, 'Editable Volume', '/var/lib/editable')
+        ->create([
+            'host_path' => '/mnt/editable-volume',
+            'size_bytes' => 1024 * 1024 * 100,
+            'mount_type' => MountType::BIND,
+        ]);
 
     $planItem = BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
@@ -1491,10 +1607,10 @@ test('deploy source path update persists a valid absolute path on the plan item'
 });
 
 /**
- * Test: the deploy source input's value attribute is the storage item host_path
- * (not only the placeholder), seeded from the effective default.
+ * Test: SKIP item without application or staged compose entry shows "Deploy source not required"
+ * (not a deploy source input)
  */
-test('deploy source input value attribute is the storage item host_path', function (): void {
+test('SKIP item without application or staged compose entry shows deploy source not required', function (): void {
     $storage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
         'name' => 'Value Path Volume',
@@ -1515,17 +1631,8 @@ test('deploy source input value attribute is the storage item host_path', functi
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->set('targetServerId', $this->target->id);
 
-    $component->assertSee('data-test="deploy-source-'.$storage->id.'"', escape: false);
-
-    $html = $component->html();
-    preg_match(
-        '/<input\b[^>]*\sdata-test="deploy-source-'.$storage->id.'"[^>]*>/',
-        $html,
-        $matches,
-    );
-
-    expect($matches)->not->toBeEmpty();
-    expect($matches[0])->toContain('value="/mnt/value-volume"');
+    // Should show "Deploy source not required" since no application with staged compose
+    $component->assertSee('Deploy source not required');
 });
 
 /**
@@ -1533,13 +1640,18 @@ test('deploy source input value attribute is the storage item host_path', functi
  * server round trip (component state merged into unresolvedDeploySources).
  */
 test('typing a deploy source path enables the open-migrate-confirm button', function (): void {
-    $storage = StorageItem::factory()->create([
+    $app = Application::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Untyped Volume',
-        'mount_path' => '/var/lib/untyped',
-        'host_path' => null,
-        'size_bytes' => 1024 * 1024 * 100,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
     ]);
+
+    $storage = StorageItem::factory()->forApplication($app, 'Untyped Volume', '/var/lib/untyped')
+        ->create([
+            'host_path' => null,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
 
     $planItem = BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
@@ -1548,6 +1660,27 @@ test('typing a deploy source path enables the open-migrate-confirm button', func
         'included' => false,
         'size_bytes' => 1024 * 1024 * 100,
         'deploy_source_path' => null,
+    ]);
+
+    // Create a backup with manifest for the plan (needed for fresh mode)
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     // The beforeEach plan's Cache EXCLUDE item has no host_path, so it would
@@ -1600,13 +1733,18 @@ test('typing a deploy source path enables the open-migrate-confirm button', func
 test('confirming without an edit persists the effective deploy source default', function (): void {
     Queue::fake();
 
-    $storage = StorageItem::factory()->create([
+    $app = Application::factory()->create([
         'server_id' => $this->source->id,
-        'name' => 'Defaulted Volume',
-        'mount_path' => '/var/lib/defaulted',
-        'host_path' => '/mnt/defaulted-volume',
-        'size_bytes' => 1024 * 1024 * 100,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
     ]);
+
+    $storage = StorageItem::factory()->forApplication($app, 'Defaulted Volume', '/var/lib/defaulted')
+        ->create([
+            'host_path' => '/mnt/defaulted-volume',
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
 
     $planItem = BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
@@ -1615,6 +1753,27 @@ test('confirming without an edit persists the effective deploy source default', 
         'included' => false,
         'size_bytes' => 1024 * 1024 * 100,
         'deploy_source_path' => null,
+    ]);
+
+    // Create a backup with manifest for the plan (needed for fresh mode)
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     // The beforeEach plan's Cache EXCLUDE item has no host_path, so it would
@@ -1641,4 +1800,224 @@ test('confirming without an edit persists the effective deploy source default', 
 
     $planItem->refresh();
     expect($planItem->deploy_source_path)->toBe('/mnt/defaulted-volume');
+});
+
+/**
+ * Test: Deploy source requirement alignment with DeploySourceRequirement
+ * - SKIP/EXCLUDE TMPFS items: no deploy source input rendered
+ * - SKIP/EXCLUDE database volumes in labelled projects: no deploy source input rendered
+ * - SKIP/EXCLUDE bind mounts in deployed projects: deploy source input rendered
+ * - Backup-excluded application's items: no deploy source input rendered
+ */
+test('SKIP TMPFS item renders no deploy source input', function (): void {
+    $tmpfsStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Tmpfs Cache',
+        'mount_path' => '/tmp/cache',
+        'host_path' => '/tmp/cache',
+        'mount_type' => MountType::TMPFS,
+        'is_tmpfs' => true,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $tmpfsStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // TMPFS item should NOT have deploy source input
+    $component->assertDontSee('data-test="deploy-source-'.$tmpfsStorage->id.'"', escape: false)
+        ->assertDontSee('data-test="deploy-source-'.$tmpfsStorage->id.'"', escape: false);
+});
+
+test('SKIP database volume in a labelled project renders no deploy source input', function (): void {
+    $dbApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'postgres:15',
+        'slug' => 'web-app-db',
+        'container_name' => 'web-app-db-1',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'db', 'com.docker.compose.project' => 'web-app']],
+        'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+    ]);
+
+    $dbVolumeStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'application_id' => $dbApp->id,
+        'name' => 'PostgreSQL Data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'docker_volume_name' => 'web-app_db-data',
+        'mount_type' => MountType::VOLUME,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $dbVolumeStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Database volume in labelled project should NOT have deploy source input
+    $component->assertDontSee('data-test="deploy-source-'.$dbVolumeStorage->id.'"', escape: false);
+});
+
+test('SKIP bind in a deployed project renders deploy source input', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $bindStorage = StorageItem::factory()->forApplication($app, 'Web Data', '/var/www/html')
+        ->create([
+            'host_path' => '/opt/web/data',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $planItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $bindStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    // Create a backup with manifest for the plan (needed for fresh mode)
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Bind mount should HAVE deploy source input
+    $component->assertSee('data-test="deploy-source-'.$bindStorage->id.'"', escape: false)
+        ->assertSee('/opt/web/data');
+});
+
+test('backup-excluded application item renders no deploy source input', function (): void {
+    $excludedApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+        'backup_excluded_at' => now(),
+    ]);
+
+    $bindStorage = StorageItem::factory()->create([
+        'server_id' => $this->source->id,
+        'application_id' => $excludedApp->id,
+        'name' => 'Excluded App Data',
+        'mount_path' => '/var/www/html',
+        'host_path' => '/opt/web/data',
+        'mount_type' => MountType::BIND,
+        'size_bytes' => 1024 * 1024 * 100,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $bindStorage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    // Backup-excluded application's item should NOT have deploy source input
+    $component->assertDontSee('data-test="deploy-source-'.$bindStorage->id.'"', escape: false);
+});
+
+test('deploy source input value attribute is the storage item host_path (regression guard)', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $storage = StorageItem::factory()->forApplication($app, 'Web Data', '/var/www/html')
+        ->create([
+            'host_path' => '/mnt/web-data',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $storage->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="deploy-source-'.$storage->id.'"', escape: false);
+
+    $html = $component->html();
+    preg_match(
+        '/<input\b[^>]*\sdata-test="deploy-source-'.$storage->id.'"[^>]*>/',
+        $html,
+        $matches,
+    );
+
+    expect($matches)->not->toBeEmpty();
+    expect($matches[0])->toContain('value="/mnt/web-data"');
 });

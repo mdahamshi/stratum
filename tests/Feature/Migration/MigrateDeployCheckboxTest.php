@@ -256,9 +256,20 @@ test('audit logs success context carries deploy_after_restore in backup mode', f
 test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_source_path, names unresolved mounts', function (): void {
     Queue::fake();
 
+    // Application whose compose_project appears as a status=ok compose entry
+    // in the plan's backup manifest, so the SKIP/EXCLUDE items stay in the
+    // required set and the block assertions hold.
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     // Create SKIP and EXCLUDE items with empty deploy_source_path
     $skipStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
         'size_bytes' => 1024 * 1024 * 100,
@@ -266,6 +277,7 @@ test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_sou
 
     $excludeStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
         'size_bytes' => 1024 * 1024 * 200,
@@ -287,6 +299,28 @@ test('deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_sou
         'included' => false,
         'size_bytes' => 1024 * 1024 * 200,
         'deploy_source_path' => null,
+    ]);
+
+    // Staged compose entry in the plan's backup manifest (fresh mode reads
+    // latestPlan->backup->manifest['compose_files']).
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -458,6 +492,15 @@ test('deploy after restore allowed with empty deploy_source_path when deployAfte
 test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empty deploy_source_path, names unresolved mounts and disables button', function (): void {
     Queue::fake();
 
+    // Application whose compose_project appears as a status=ok compose entry
+    // in the backup manifest, so the SKIP/EXCLUDE items stay in the required set.
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     // Create a backup plan with SKIP/EXCLUDE items with empty deploy_source_path
     $backupPlan = BackupPlan::factory()->create([
         'server_id' => $this->source->id,
@@ -466,6 +509,7 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
 
     $skipStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Backup Skip Volume',
         'mount_path' => '/var/lib/backup-skip',
         'size_bytes' => 1024 * 1024 * 100,
@@ -473,6 +517,7 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
 
     $excludeStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Backup Exclude Volume',
         'mount_path' => '/var/lib/backup-exclude',
         'size_bytes' => 1024 * 1024 * 200,
@@ -510,7 +555,14 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
                 'stored_bytes' => 1234,
             ],
             'db_dumps' => [],
-            'compose_files' => [],
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
         ],
     ]);
 
@@ -558,8 +610,16 @@ test('backup mode deploy after restore blocked when SKIP/EXCLUDE items have empt
 test('fresh mode deploy after restore blocked shows disabled confirm button', function (): void {
     Queue::fake();
 
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     $skipStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
         'size_bytes' => 1024 * 1024 * 100,
@@ -567,6 +627,7 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
 
     $excludeStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
         'size_bytes' => 1024 * 1024 * 200,
@@ -588,6 +649,26 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
         'included' => false,
         'size_bytes' => 1024 * 1024 * 200,
         'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -611,8 +692,16 @@ test('fresh mode deploy after restore blocked shows disabled confirm button', fu
  * blocked by empty deploy_source_path values.
  */
 test('unresolved deploy sources callout is visible while the confirm action is blocked', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     $skipStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
         'host_path' => null,
@@ -621,6 +710,7 @@ test('unresolved deploy sources callout is visible while the confirm action is b
 
     $excludeStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
         'host_path' => null,
@@ -643,6 +733,26 @@ test('unresolved deploy sources callout is visible while the confirm action is b
         'included' => false,
         'size_bytes' => 1024 * 1024 * 200,
         'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -666,8 +776,16 @@ test('unresolved deploy sources callout is visible while the confirm action is b
 test('deploy after restore can be turned off while blocked by unresolved deploy sources', function (): void {
     Queue::fake();
 
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
     $skipStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Skip Volume',
         'mount_path' => '/var/lib/skip',
         'host_path' => null,
@@ -676,6 +794,7 @@ test('deploy after restore can be turned off while blocked by unresolved deploy 
 
     $excludeStorage = StorageItem::factory()->create([
         'server_id' => $this->source->id,
+        'application_id' => $app->id,
         'name' => 'Exclude Volume',
         'mount_path' => '/var/lib/exclude',
         'host_path' => null,
@@ -698,6 +817,26 @@ test('deploy after restore can be turned off while blocked by unresolved deploy 
         'included' => false,
         'size_bytes' => 1024 * 1024 * 200,
         'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
     ]);
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])

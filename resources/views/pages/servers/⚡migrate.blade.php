@@ -20,6 +20,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
+use App\Services\Deploy\DeploySourceRequirement;
 use App\Services\Restore\ComposeBundleBuilder;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
@@ -293,6 +294,7 @@ new #[Title('Migrate')] class extends Component {
 
     /**
      * Plan items with SKIP or EXCLUDE policy that require deploy source paths when deployAfterRestore is true.
+     * Uses DeploySourceRequirement to determine the exact set of items.
      *
      * @return Collection<int, BackupPlanItem>
      */
@@ -305,10 +307,25 @@ new #[Title('Migrate')] class extends Component {
             return collect();
         }
 
-        return $plan->items
-            ->whereIn('policy', [Policy::SKIP, Policy::EXCLUDE])
-            ->where('included', false)
-            ->values();
+        $manifestComposeFiles = [];
+        if ($this->sourceMode === 'backup') {
+            $manifestComposeFiles = $this->selectedBackup?->manifest['compose_files'] ?? [];
+        } else {
+            $manifestComposeFiles = $this->latestPlan?->backup?->manifest['compose_files'] ?? [];
+        }
+
+        // Convert array to ManifestComposeFile objects for type safety
+        $manifestComposeFiles = collect($manifestComposeFiles)
+            ->map(fn (array $file) => new \App\Services\Deploy\ManifestComposeFile(
+                project: $file['project'] ?? null,
+                status: $file['status'] ?? null,
+                workingDir: $file['working_dir'] ?? null,
+                files: $file['files'] ?? null,
+            ))
+            ->all();
+
+        $requirement = new DeploySourceRequirement();
+        return $requirement->get($plan, $manifestComposeFiles);
     }
 
     /**
@@ -857,11 +874,14 @@ new #[Title('Migrate')] class extends Component {
                                                 @endif
                                             </flux:table.cell>
                                             <flux:table.cell>
-                                                @if (in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE]) && !$item->included)
-                                                    {{-- Deploy source input for SKIP/EXCLUDE items --}}
+                                                @if ($this->deploySourceItems->contains('id', $item->id))
+                                                    {{-- Deploy source input for SKIP/EXCLUDE items that require a deploy source --}}
                                                     <flux:field>
                                                         <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
                                                     </flux:field>
+                                                @elseif (in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE]) && !$item->included)
+                                                    {{-- SKIP/EXCLUDE items that don't require a deploy source --}}
+                                                    <span class="text-zinc-500 dark:text-zinc-400 text-sm italic">{{ __('Deploy source not required') }}</span>
                                                 @else
                                                     {{-- Informational only for ASK and other excluded items --}}
                                                     <span class="text-zinc-500 dark:text-zinc-400 text-sm italic">{{ __('Not copied') }}</span>
