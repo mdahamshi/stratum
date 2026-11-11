@@ -109,7 +109,7 @@ class RunFeed
                 'v.completed_at as completed_at',
                 'v.created_at as created_at',
                 DB::raw('COALESCE(v.started_at, v.created_at) as sort_at'),
-                DB::raw("CASE v.status WHEN 'queued' THEN 'in_flight' WHEN 'running' THEN 'in_flight' WHEN 'passed' THEN 'succeeded' WHEN 'failed' THEN 'failed' END as state"),
+                DB::raw("CASE v.status WHEN 'queued' THEN 'in_flight' WHEN 'running' THEN 'in_flight' WHEN 'passed' THEN 'succeeded' WHEN 'failed' THEN 'failed' WHEN 'canceled' THEN 'canceled' END as state"),
                 DB::raw('CAST(NULL AS text) as destination_name'),
                 DB::raw('CAST(NULL AS text) as target_path'),
                 'v.kind as verification_kind',
