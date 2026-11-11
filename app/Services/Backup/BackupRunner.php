@@ -152,8 +152,8 @@ class BackupRunner
 
             // Load all applications for this server once. Keep every row (do not
             // collapse by container_name): archived names must reflect ALL
-            // archived rows, and the exclusion lookup keeps the first application
-            // per container_name (pre-refactor first() semantics).
+            // archived rows, and the exclusion lookup keeps ALL applications
+            // per container_name so that ANY excluded match excludes the database.
             $applications = Application::where('server_id', $server->getKey())
                 ->whereNotNull('container_name')
                 ->get();
@@ -164,12 +164,10 @@ class BackupRunner
                 array_map(fn (Application $app): ?string => $app->archived_at ? $app->container_name : null, $applications->all())
             )));
 
-            // Exclusion lookup: first application per container_name.
+            // Exclusion lookup: all applications per container_name.
             $applicationsByContainerName = [];
             foreach ($applications as $application) {
-                if (! array_key_exists($application->container_name, $applicationsByContainerName)) {
-                    $applicationsByContainerName[$application->container_name] = $application;
-                }
+                $applicationsByContainerName[$application->container_name][] = $application;
             }
 
             if (! empty($archivedContainerNames)) {
@@ -183,9 +181,9 @@ class BackupRunner
             $exclusionResolver = new BackupExclusionResolver;
             $exclusionSet = $exclusionResolver->forServer($server);
             $databases = array_filter($databases, function (array $db) use ($applicationsByContainerName, $exclusionSet) {
-                $app = $applicationsByContainerName[$db['container_name']] ?? null;
+                $apps = $applicationsByContainerName[$db['container_name']] ?? [];
 
-                return $app === null || ! $exclusionSet->excludes($app);
+                return empty($apps) || ! array_reduce($apps, fn (bool $carry, Application $app): bool => $carry || $exclusionSet->excludes($app), false);
             });
             $databases = array_values($databases);
 

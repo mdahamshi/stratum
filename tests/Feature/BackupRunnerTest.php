@@ -5552,6 +5552,75 @@ JSON,
     expect($dumpCmds)->toHaveCount(0);
 });
 
+it('excludes a duplicate container name when the excluded row is created after the active row', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $sharedContainerId = 'shared123';
+    $dupContainerId = 'dup456';
+
+    $config = [
+        'docker_ps' => "{$sharedContainerId}\n{$dupContainerId}\n",
+        'docker_inspect' => <<<JSON
+{"Id":"{$sharedContainerId}","Name":"/shared-db","Config":{"Hostname":"shared-db","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"{$dupContainerId}","Name":"/dup-db","Config":{"Hostname":"dup-db","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'shared-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => null,
+        'archived_at' => now(),
+    ]);
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'shared-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => now(),
+        'archived_at' => null,
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'dup-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => null,
+        'archived_at' => null,
+    ]);
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'dup-db',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'compose_config_files' => null,
+        'backup_excluded_at' => now(),
+        'archived_at' => null,
+    ]);
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['db_dumps'])->toHaveCount(0);
+
+    $dumpCmds = collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->values()->all();
+    expect($dumpCmds)->toHaveCount(0);
+});
+
 it('RepoDigests inspect writes manifest images with digest and updates Application row', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
