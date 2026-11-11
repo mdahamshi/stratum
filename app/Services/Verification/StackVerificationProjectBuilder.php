@@ -124,6 +124,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'empty_bind_mounts' => $emptyBindMounts,
             'images' => $images,
             'network' => $slug.'-net',
+            'stratum_run' => $runId,
             'volumes' => $this->verificationVolumeNames($volumes),
             'volume_names' => $this->verificationVolumeScopedNames($volumes, $slug, $emptyBindMounts),
             'database_mounts' => $this->verificationDatabaseMounts($databases),

@@ -15,6 +15,8 @@ Keep these separate internally even though they roll into one score — a backup
   - **Scratch named volumes** — volumes named with a run-specific prefix, auto-cleaned on teardown
   - **Per-service resource caps** — memory and CPU limits per service
 
+Stratum's own scratch containers and backup/restore sidecars are never discovered or backed up; they carry `com.stratum.managed` and are filtered by label and by the `stratum-verify-`/`stratum-restore-test-`/`stratum-restic-`/`stratum-dump-` name prefixes.
+
 The database strategy: when the compose project contains applications with `PERSISTENT` data that include database services, the test restores the database from its persistent volume snapshot first. The database service boots inside the scratch target with its data directory mounted from the restored volume, then waits for its compose healthcheck. If the restored DB volume is absent or excluded, the test falls back to restoring SQL dump files captured during discovery.
 
 The run passes **only when every service with a healthcheck is healthy** and **no service exits non-zero**. A service without a healthcheck passes while running and fails on a non-zero exit. The test waits for each healthcheck to reach `healthy` within a configurable window. At least one application service must be healthy/running.

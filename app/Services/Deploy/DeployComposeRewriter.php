@@ -74,6 +74,8 @@ class DeployComposeRewriter
             return $yaml;
         }
 
+        $stratumLabels = self::stratumLabels($options['stratum_run'] ?? null);
+
         $sortedKeys = $this->sortedBindMapKeysFor($bindMap);
 
         foreach ($data['services'] as $name => $service) {
@@ -120,6 +122,13 @@ class DeployComposeRewriter
             if ($cpus !== null) {
                 $data['services'][$name]['cpus'] = $cpus;
             }
+
+            // Mark every verification service as Stratum-owned so discovery and
+            // backup never inventory the scratch stack as a host workload.
+            $data['services'][$name]['labels'] = self::mergeLabels(
+                $data['services'][$name]['labels'] ?? [],
+                $stratumLabels,
+            );
         }
 
         return $this->dumpCompose($data, $sourcePath);
@@ -138,6 +147,11 @@ class DeployComposeRewriter
 
         $data = [];
         $data['networks'] = [$network => ['internal' => true]];
+
+        $stratumLabels = self::stratumLabels($options['stratum_run'] ?? null);
+        if ($stratumLabels !== []) {
+            $data['networks'][$network]['labels'] = $stratumLabels;
+        }
 
         // DB dump mounts.
         $serviceMounts = self::normalizeDatabaseMounts($options['database_mounts'] ?? null);
@@ -198,6 +212,63 @@ class DeployComposeRewriter
         } catch (DumpException $e) {
             throw new RuntimeException('cannot dump verification override yaml', 0, $e);
         }
+    }
+
+    /**
+     * Build the labels every Stratum-owned verification resource carries.
+     *
+     * @return array<string, string>
+     */
+    private static function stratumLabels(mixed $runId): array
+    {
+        $labels = ['com.stratum.managed' => 'verification'];
+
+        if (is_int($runId)) {
+            $runId = (string) $runId;
+        }
+
+        if (is_string($runId) && $runId !== '') {
+            $labels['com.stratum.run'] = $runId;
+        }
+
+        return $labels;
+    }
+
+    /**
+     * Merge Stratum labels into a service's existing labels, accepting both
+     * compose shapes: a map (`KEY: value`) and a list (`KEY=value`).
+     *
+     * @param  array<string, string>  $extra
+     * @return array<string, string>
+     */
+    private static function mergeLabels(mixed $existing, array $extra): array
+    {
+        $labels = [];
+
+        if (is_array($existing)) {
+            foreach ($existing as $key => $value) {
+                if (is_int($key)) {
+                    $entry = is_string($value) ? $value : '';
+                    if ($entry === '') {
+                        continue;
+                    }
+                    [$labelKey, $labelValue] = array_pad(explode('=', $entry, 2), 2, '');
+                    if ($labelKey !== '') {
+                        $labels[$labelKey] = $labelValue;
+                    }
+
+                    continue;
+                }
+
+                $labels[(string) $key] = is_scalar($value) ? (string) $value : '';
+            }
+        }
+
+        foreach ($extra as $key => $value) {
+            $labels[$key] = $value;
+        }
+
+        return $labels;
     }
 
     /**

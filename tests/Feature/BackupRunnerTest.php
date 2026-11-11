@@ -5837,3 +5837,29 @@ JSON
         ->and($backup->manifest['images_capture']['reason'])->not->toBeNull()
         ->and($backup->manifest['images_capture']['reason'])->not->toBe('');
 });
+
+it('never captures Stratum-owned containers in manifest images or detects them as databases', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "owned-db\nnormal-db\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"owned-db","Name":"/stratum-dump-1-postgres","Config":{"Hostname":"stratum-dump-1-postgres","Image":"postgres:16","Labels":{"com.stratum.managed":"verification"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+{"Id":"normal-db","Name":"/myproject-db-1","Config":{"Hostname":"myproject-db-1","Image":"postgres:16","Labels":{"com.docker.compose.service":"db","com.docker.compose.project":"myproject"},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $backup = makeBackupRunner($executor)->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['images'])->toHaveCount(1)
+        ->and($backup->manifest['images'][0]['container_name'])->toBe('myproject-db-1')
+        ->and($backup->manifest['db_dumps'])->toHaveCount(1)
+        ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('myproject-db-1');
+});

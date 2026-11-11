@@ -1,0 +1,49 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * Identifies containers Stratum itself created for verification, restore tests,
+ * restic sidecars, and database dumps.
+ *
+ * Those containers must never be discovered as applications, captured as backup
+ * image references, or treated as database dump subjects: they are transient
+ * machinery, not host workloads. Ownership is proven either by the explicit
+ * `com.stratum.managed` label (preferred, because it survives any name change)
+ * or by the run-scoped name/project prefixes Stratum has always used.
+ */
+final class StratumOwnedContainer
+{
+    /** Container names Stratum assigns to its own short-lived containers. */
+    private const NAME_PREFIXES = [
+        'stratum-verify-',
+        'stratum-restore-test-',
+        'stratum-restic-',
+        'stratum-dump-',
+    ];
+
+    /** Compose project prefix used by the verification stack. */
+    private const COMPOSE_PROJECT_PREFIX = 'stratum-verify-';
+
+    /**
+     * @param  array<string, mixed>  $labels  Container labels keyed by label name.
+     */
+    public static function isOwned(array $labels, string $containerName, ?string $composeProject): bool
+    {
+        $managed = $labels['com.stratum.managed'] ?? null;
+
+        if ($managed !== null && $managed !== '') {
+            return true;
+        }
+
+        foreach (self::NAME_PREFIXES as $prefix) {
+            if (str_starts_with($containerName, $prefix)) {
+                return true;
+            }
+        }
+
+        return $composeProject !== null
+            && $composeProject !== ''
+            && str_starts_with($composeProject, self::COMPOSE_PROJECT_PREFIX);
+    }
+}

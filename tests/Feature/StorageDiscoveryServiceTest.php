@@ -19,6 +19,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscoveryService;
+use App\Support\StratumOwnedContainer;
 use Carbon\Carbon;
 
 /**
@@ -165,6 +166,18 @@ function cannedDiscoveryExecutor(
         foreach (preg_split('/\r?\n/', trim($inspectOutput)) ?: [] as $line) {
             $json = json_decode($line, true);
             if (! is_array($json)) {
+                continue;
+            }
+
+            $config = is_array($json['Config'] ?? null) ? $json['Config'] : [];
+            $labels = is_array($config['Labels'] ?? null) ? $config['Labels'] : [];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+
+            if (StratumOwnedContainer::isOwned(
+                $labels,
+                ltrim((string) ($json['Name'] ?? ''), '/'),
+                is_string($composeProject) ? $composeProject : null,
+            )) {
                 continue;
             }
 
@@ -3094,4 +3107,52 @@ TXT;
 
     expect($app->image)->toBe('nginx:latest')
         ->and($app->image_digest)->toBeNull();
+});
+
+it('never discovers Stratum-owned containers and archives a pre-existing application row for one', function (): void {
+    $ownedName = 'stratum-verify-1-2-myapp';
+    $dockerPs = "owned-id\nnormal-id\n";
+
+    $inspectOutput = <<<'TXT'
+{"Id":"owned-id","Name":"/stratum-verify-1-2-myapp","Config":{"Hostname":"stratum-verify-1-2-myapp","Image":"nginx:latest","Labels":{"com.stratum.managed":"verification","com.stratum.run":"2"},"Env":[]},"Mounts":[{"Type":"volume","Name":"owned_data","Source":"/var/lib/docker/volumes/owned_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+{"Id":"normal-id","Name":"/myapp","Config":{"Hostname":"myapp","Image":"nginx:latest","Labels":{},"Env":[]},"Mounts":[{"Type":"volume","Name":"myapp_data","Source":"/var/lib/docker/volumes/myapp_data/_data","Destination":"/data","Driver":"local","Mode":"","RW":true,"Propagation":""}]}
+TXT;
+
+    $paths = [
+        'data' => '/var/lib/docker/volumes/myapp_data/_data',
+    ];
+    $dfOutput = <<<'TXT'
+Local Volumes space usage:
+
+VOLUME NAME   LINKS   SIZE
+myapp_data 1 100 B
+TXT;
+    $sizes = [];
+    $cacheHits = array_fill_keys($paths, '');
+    $counts = array_fill_keys($paths, "file_count=0\nrecently_modified=0\n");
+    $backupPolicies = array_fill_keys($paths, '');
+    $executed = [];
+
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'container_name' => $ownedName,
+        'archived_at' => null,
+    ]);
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed,
+    );
+
+    $items = (new StorageDiscoveryService($executor))->discover($this->server);
+
+    expect($items)->toHaveCount(1)
+        ->and($items->first()->docker_volume_name)->toBe('myapp_data');
+
+    $ownedApp = Application::where('server_id', $this->server->id)->where('container_name', $ownedName)->firstOrFail();
+    expect($ownedApp->archived_at)->not->toBeNull();
+
+    $normalApp = Application::where('server_id', $this->server->id)->where('container_name', 'myapp')->firstOrFail();
+    expect($normalApp->archived_at)->toBeNull()
+        ->and(StorageItem::where('server_id', $this->server->id)->where('docker_volume_name', 'owned_data')->exists())->toBeFalse()
+        ->and(Application::where('server_id', $this->server->id)->count())->toBe(2);
 });

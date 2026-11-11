@@ -852,7 +852,7 @@ class RestoreTestRunner
             $this->restoreSlice($server, $backup, $run, $target, $includes);
 
             // Step 2: spin up scratch container from application image and poll health
-            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems, $image);
+            $cmd = $this->buildScratchContainerCommand($server, $application, $scratchContainer, $target, $presentItems, $image, $run->getKey());
 
             try {
                 $pollResult = $this->probe->runAndPoll($server, $scratchContainer, $cmd, PollOptions::forHealthCheck(), $image);
@@ -956,7 +956,8 @@ class RestoreTestRunner
         string $scratchContainer,
         string $target,
         Collection|array $presentItems,
-        string $image
+        string $image,
+        int $runId
     ): string {
         // Get the captured runtime env from the application record
         $envVars = $this->getCapturedRuntimeEnv($application);
@@ -979,6 +980,8 @@ class RestoreTestRunner
             .$envFlags
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
+            .' --label com.stratum.managed=verification'
+            .' --label com.stratum.run='.$runId
             .' '.$image;
     }
 

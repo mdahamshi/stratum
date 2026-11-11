@@ -879,3 +879,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-858 Cancel an in-flight verification run
 - 2026-11-11 task-860 Capture image digests from the image inspect
 - 2026-11-11 task-861 Mark subjects with excluded persistent data unverifiable
+- 2026-11-11 task-862 Never inventory Stratum-owned containers

@@ -27,6 +27,7 @@ use App\Services\StorageDiscovery\MountSourceResolver;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscovery\StorageSignalParser;
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
@@ -238,6 +239,10 @@ class StorageDiscoveryService
 
         $containers = $this->imageDigestResolver->resolve($server, ContainerMountParser::parse($inspect->stdout));
 
+        [$containers, $ownedContainers] = $this->partitionOwnedContainers($containers);
+
+        $this->archiveOwnedApplications($server, $ownedContainers);
+
         $facts = [];
 
         foreach ($containers as $container) {
@@ -339,6 +344,66 @@ class StorageDiscoveryService
         $this->batchFileTypes($server, $items);
 
         return $this->disconnectAndReturn($server, $items);
+    }
+
+    /**
+     * Split parsed containers into host workloads and Stratum-owned machinery.
+     *
+     * Owned containers (verification stacks, restore-test scratch containers,
+     * restic/dump sidecars) are transient and must never become Application or
+     * StorageItem rows. They are still inspected with everything else so the
+     * digest resolution and expected command sequence stay unchanged.
+     *
+     * @param  list<T>  $containers
+     * @return array{0: list<T>, 1: list<T>}
+     *
+     * @template T of array<string, mixed>
+     */
+    private function partitionOwnedContainers(array $containers): array
+    {
+        $isOwned = static function (array $container): bool {
+            $labels = is_array($container['labels'] ?? null) ? $container['labels'] : [];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+            $containerName = is_string($container['container_name'] ?? null) ? $container['container_name'] : '';
+
+            return StratumOwnedContainer::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null);
+        };
+
+        return [
+            array_values(array_filter($containers, static fn (array $container): bool => ! $isOwned($container))),
+            array_values(array_filter($containers, $isOwned)),
+        ];
+    }
+
+    /**
+     * Archive any Application row that belongs to a Stratum-owned container.
+     *
+     * A prior version of discovery could have recorded Stratum's own scratch
+     * containers as applications. Archive those rows instead of deleting them
+     * (their StorageItems are staled by markAbsentItemsStale) so classification
+     * and plan history keep valid foreign keys.
+     *
+     * @param  list<array<string, mixed>>  $ownedContainers
+     */
+    private function archiveOwnedApplications(Server $server, array $ownedContainers): void
+    {
+        $names = [];
+
+        foreach ($ownedContainers as $container) {
+            $name = $container['container_name'] ?? null;
+            if (is_string($name) && $name !== '') {
+                $names[] = $name;
+            }
+        }
+
+        if ($names === []) {
+            return;
+        }
+
+        Application::where('server_id', $server->getKey())
+            ->whereIn('container_name', array_values(array_unique($names)))
+            ->whereNull('archived_at')
+            ->update(['archived_at' => now()]);
     }
 
     /**

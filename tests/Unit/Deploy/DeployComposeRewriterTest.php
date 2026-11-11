@@ -345,6 +345,71 @@ it('rewrites a restored bind while keeping empty-mount bind', function (): void 
     ]);
 });
 
+it('adds Stratum ownership labels to a service with no labels', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'stratum_run' => 42,
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['labels'])->toBe([
+        'com.stratum.managed' => 'verification',
+        'com.stratum.run' => '42',
+    ]);
+});
+
+it('merges Stratum ownership labels into a map-shaped labels block', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    labels:\n      FOO: bar\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'stratum_run' => 'run-7',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['labels'])->toBe([
+        'FOO' => 'bar',
+        'com.stratum.managed' => 'verification',
+        'com.stratum.run' => 'run-7',
+    ]);
+});
+
+it('merges Stratum ownership labels into a list-shaped labels block', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    labels:\n      - FOO=bar\n      - BAZ=qux\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'stratum_run' => 42,
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['labels'])->toBe([
+        'FOO' => 'bar',
+        'BAZ' => 'qux',
+        'com.stratum.managed' => 'verification',
+        'com.stratum.run' => '42',
+    ]);
+});
+
+it('labels the verification network as Stratum-owned with the run id', function (): void {
+    $result = DeployComposeRewriter::verificationOverrideYaml([
+        'network' => 'verify-net',
+        'stratum_run' => 42,
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['networks']['verify-net']['internal'])->toBeTrue()
+        ->and($parsed['networks']['verify-net']['labels'])->toBe([
+            'com.stratum.managed' => 'verification',
+            'com.stratum.run' => '42',
+        ]);
+});
+
 it('handles long-syntax bind for empty-mount and restored binds', function (): void {
     $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: /var/lib/empty-dir\n        target: /app/data\n      - type: bind\n        source: ./data\n        target: /app/config\n";
     $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);

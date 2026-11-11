@@ -1868,3 +1868,19 @@ it('uses backup manifest digest for single-container docker run command when pre
     expect($runCmd)->not->toBeNull()
         ->and($runCmd)->toEndWith('lscr.io/linuxserver/jellyfin@sha256:manifest-digest-for-scratch');
 });
+
+it('labels the scratch container as Stratum-owned with the run id', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain('--label com.stratum.managed=verification')
+        ->and($launch)->toContain('--label com.stratum.run='.$run->getKey())
+        ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
+});

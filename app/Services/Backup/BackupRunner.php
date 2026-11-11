@@ -21,6 +21,7 @@ use App\Services\AuditLogger;
 use App\Services\Shared\ImageDigestResolver;
 use App\Services\Shared\RootTree;
 use App\Services\StorageDiscovery\ContainerMountParser;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
@@ -554,7 +555,63 @@ class BackupRunner
             return [];
         }
 
-        return DatabaseContainerDetector::detect($inspectResult->stdout);
+        return DatabaseContainerDetector::detect(implode("\n", $this->withoutOwnedContainerLines($inspectResult->stdout)));
+    }
+
+    /**
+     * Drop inspect lines for Stratum-owned containers before database detection.
+     *
+     * DatabaseContainerDetector re-parses the raw JSON lines, so filtering the
+     * parsed container array is not enough: the owned line must never reach it.
+     *
+     * @return list<string>
+     */
+    private function withoutOwnedContainerLines(string $inspectOutput): array
+    {
+        $lines = [];
+
+        foreach (preg_split('/\r?\n/', trim($inspectOutput)) ?: [] as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+
+            $data = json_decode($line, true);
+            if (! is_array($data)) {
+                $lines[] = $line;
+
+                continue;
+            }
+
+            $config = is_array($data['Config'] ?? null) ? $data['Config'] : [];
+            $labels = is_array($config['Labels'] ?? null) ? $config['Labels'] : [];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+            $containerName = ltrim((string) ($data['Name'] ?? ''), '/');
+
+            if (StratumOwnedContainer::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null)) {
+                continue;
+            }
+
+            $lines[] = $line;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Drop Stratum-owned containers from a parsed container list.
+     *
+     * @param  list<array<string, mixed>>  $containers
+     * @return list<array<string, mixed>>
+     */
+    private function withoutOwnedContainers(array $containers): array
+    {
+        return array_values(array_filter($containers, function (array $container): bool {
+            $labels = is_array($container['labels'] ?? null) ? $container['labels'] : [];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+            $containerName = is_string($container['container_name'] ?? null) ? $container['container_name'] : '';
+
+            return ! StratumOwnedContainer::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null);
+        }));
     }
 
     /**
@@ -598,7 +655,9 @@ class BackupRunner
                 ];
             }
 
-            $containers = $this->imageDigestResolver->resolve($server, ContainerMountParser::parse($inspectResult->stdout));
+            $containers = $this->withoutOwnedContainers(
+                $this->imageDigestResolver->resolve($server, ContainerMountParser::parse($inspectResult->stdout)),
+            );
 
             // Map compose fields from labels to match BackupImageReferences::capture() expected input
             $mappedContainers = array_map(function (array $container): array {
