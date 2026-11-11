@@ -476,10 +476,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         $resolved = [];
 
         foreach ($composeYaml as $yaml) {
-            $documents = preg_split('/\\n---\\n/', (string) $yaml);
-            if ($documents === false) {
-                continue;
-            }
+            $documents = ComposeInputResolver::documents((string) $yaml);
 
             foreach ($documents as $doc) {
                 $doc = trim($doc);

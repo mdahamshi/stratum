@@ -471,10 +471,7 @@ class StackProjectPlanBuilder
             $yaml = $composeYaml[$path];
 
             // Split multi-document YAML
-            $documents = preg_split('/\n---\n/', $yaml);
-            if ($documents === false) {
-                continue;
-            }
+            $documents = ComposeInputResolver::documents($yaml);
             foreach ($documents as $doc) {
                 $doc = trim($doc);
                 if ($doc === '') {
@@ -688,10 +685,7 @@ class StackProjectPlanBuilder
             $yaml = $composeYaml[$path];
 
             // Split multi-document YAML
-            $documents = preg_split('/\n---\n/', $yaml);
-            if ($documents === false) {
-                continue;
-            }
+            $documents = ComposeInputResolver::documents($yaml);
             foreach ($documents as $doc) {
                 $doc = trim($doc);
                 if ($doc === '') {

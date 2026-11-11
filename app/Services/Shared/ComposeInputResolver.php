@@ -69,4 +69,16 @@ final class ComposeInputResolver
             'destination' => $composeDir.'/.env',
         ];
     }
+
+    /**
+     * Split a (possibly multi-document) compose YAML string into its documents.
+     *
+     * @return list<string>
+     */
+    public static function documents(string $yaml): array
+    {
+        $documents = preg_split('/\n---\n/', $yaml);
+
+        return is_array($documents) ? $documents : [];
+    }
 }
