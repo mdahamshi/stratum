@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Shared\ComposeInputResolver;
+use App\Services\Verification\ManifestComposeScope;
 use App\Services\Verification\StackVerificationProjectInputs;
 use Illuminate\Support\Facades\Log;
 
@@ -117,7 +118,12 @@ function makeInputsExecutor(Server $server, array &$executed, array $fileContent
  */
 function makeInputs(ServerExecutor $executor): StackVerificationProjectInputs
 {
-    return new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    return new StackVerificationProjectInputs(
+        $executor,
+        new StackProjectPlanBuilder(new ComposeInputResolver),
+        new ComposeInputResolver,
+        new ManifestComposeScope
+    );
 }
 
 /**
@@ -796,7 +802,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
             ];
         });
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
     $subjectApps = collect([$dbApp, $webApp]);
     // Capture original metadata to verify no mutation of injected labels
     $originalDbAppMetadata = $subjectApps[0]->metadata ?? [];
@@ -874,7 +880,7 @@ it('classifies UndeclaredVolume issue by kind and throws with the issue message'
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
         ->toThrow(InvalidArgumentException::class, 'volume xyz is not declared in compose files of project my-stack');
@@ -932,7 +938,7 @@ it('classifies ExternalVolume issue by kind and throws with reworded verificatio
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
         ->toThrow(InvalidArgumentException::class, 'volume postgres-data cannot be remapped; verification cannot remap it');
@@ -991,7 +997,7 @@ it('tolerates MissingDump issue by kind even when prose does not match', functio
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
@@ -1053,7 +1059,7 @@ it('tolerates CredentialDerivation issue by kind even when prose does not match'
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
@@ -1099,7 +1105,7 @@ it('logs verification database inputs dropped warning when databases empty and e
         ->once()
         ->with('verification database inputs dropped', ['error' => 'database construction failed']);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
@@ -1153,7 +1159,7 @@ it('does NOT log verification database inputs dropped when databases are present
     Log::spy();
     Log::shouldReceive('warning')->never()->with('verification database inputs dropped', Mockery::any());
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
 
@@ -1212,7 +1218,7 @@ it('uses issues for classification, ignoring error when they diverge', function 
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     // Should throw based on issues (UndeclaredVolume), not based on error
     expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
@@ -1271,7 +1277,7 @@ it('uses issues for classification, ignoring error for ExternalVolume when they 
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     // Should throw based on issues (ExternalVolume), not based on error
     expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
@@ -1330,7 +1336,7 @@ it('uses issues for classification, tolerating MissingDump when error diverges',
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     // Should NOT throw because MissingDump is tolerated (follows issues, not error)
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
@@ -1390,7 +1396,7 @@ it('uses issues for classification, tolerating CredentialDerivation when error d
             ],
         ]);
 
-    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
     // Should NOT throw because CredentialDerivation is tolerated (follows issues, not error)
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
@@ -1892,7 +1898,7 @@ it('classifies a skipped directory bind into emptyBindMounts with stable key, no
         });
     $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
 
-    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver, new ManifestComposeScope);
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/var/lib/docker/volumes/postgres-data/_data',
     ]);
@@ -1965,7 +1971,7 @@ it('classifies a skipped non-directory bind (file) into droppedBinds, not in emp
         });
     $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
 
-    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver, new ManifestComposeScope);
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/var/lib/docker/volumes/postgres-data/_data',
     ]);
@@ -2029,7 +2035,7 @@ it('keeps a restored bind in bindMap (not in emptyBindMounts or droppedBinds)', 
         });
     $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
 
-    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+    $inputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver, new ManifestComposeScope);
     $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack', [
         '/etc',
     ]);

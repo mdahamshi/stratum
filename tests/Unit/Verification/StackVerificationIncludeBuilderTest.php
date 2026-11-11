@@ -5,6 +5,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\Verification\ManifestComposeScope;
 use App\Services\Verification\StackVerificationIncludeBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -100,7 +101,8 @@ it('pins storage, compose, and dump include sources on a two-project manifest', 
 
     $storageItems = collect([$presentStorage, $absentStorage, $dbVolumeStorage, $cacheVolumeStorage]);
 
-    $result = (new StackVerificationIncludeBuilder)->build(
+    $builder = new StackVerificationIncludeBuilder(new ManifestComposeScope);
+    $result = $builder->build(
         $backup,
         collect([$subjectAppDb, $subjectAppCache]),
         $storageItems,

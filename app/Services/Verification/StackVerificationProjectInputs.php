@@ -33,6 +33,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         private readonly ServerExecutor $executor,
         private readonly StackProjectPlanBuilder $planBuilder,
         private readonly ComposeInputResolver $composeInputResolver,
+        private readonly ManifestComposeScope $composeScope,
     ) {}
 
     /**
@@ -80,7 +81,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
 
         // Scope the manifest compose entries to the passed project/working dir so
         // foreign projects' files are never read, staged, or included.
-        $scopedComposeFiles = $this->scopeComposeFilesToProject($manifestComposeFiles, $projectName, $workingDir);
+        $scopedComposeFiles = $this->composeScope->scope($manifestComposeFiles, $projectName, $workingDir);
         if ($scopedComposeFiles === []) {
             throw new RuntimeException(
                 "No manifest compose entry found for project {$projectName} with working dir {$workingDir}"
@@ -331,46 +332,6 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         }
 
         return null;
-    }
-
-    /**
-     * Scope manifest compose entries to the subject project and working dir.
-     *
-     * @param  list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>  $manifestComposeFiles
-     * @return list<array{project?: string|null, working_dir?: string|null, files: list<string>, status: string}>
-     */
-    private function scopeComposeFilesToProject(array $manifestComposeFiles, string $projectName, ?string $workingDir): array
-    {
-        $scoped = [];
-        $normalizedWorkingDir = $workingDir === null ? '' : $workingDir;
-
-        foreach ($manifestComposeFiles as $entry) {
-            $entryProject = $entry['project'] ?? null;
-            if ($entryProject === null) {
-                $entryProject = '';
-            }
-            if ($entryProject !== $projectName) {
-                continue;
-            }
-
-            $entryWorkingDir = $entry['working_dir'] ?? null;
-            if ($entryWorkingDir === null) {
-                $entryWorkingDir = '';
-            }
-
-            // Treat null and '' as equal for working dirs.
-            $entryWorkingDir = (string) $entryWorkingDir;
-            // When the subject working dir is empty, accept all of the project's entries.
-            if ($normalizedWorkingDir !== '') {
-                if ($entryWorkingDir !== (string) $normalizedWorkingDir) {
-                    continue;
-                }
-            }
-
-            $scoped[] = $entry;
-        }
-
-        return $scoped;
     }
 
     /**

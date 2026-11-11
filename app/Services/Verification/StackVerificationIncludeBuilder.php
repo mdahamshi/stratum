@@ -9,6 +9,10 @@ use Illuminate\Support\Collection;
 
 final class StackVerificationIncludeBuilder
 {
+    public function __construct(
+        private readonly ManifestComposeScope $composeScope,
+    ) {}
+
     /**
      * @param  Collection<int, Application>  $subjectApplications
      * @param  Collection<int, StorageItem>  $storageItems
@@ -38,35 +42,10 @@ final class StackVerificationIncludeBuilder
         // working dir whose manifest path lies under a snapshot root.
         $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
 
-        $normalizedSubjectWorkingDir = $workingDir;
+        $scopedEntries = $this->composeScope->scope($manifestComposeFiles, $projectName, $workingDir);
 
-        foreach ($manifestComposeFiles as $entry) {
-            $status = $entry['status'] ?? 'ok';
-            if ($status === 'failed') {
-                continue;
-            }
-
-            $entryProject = $entry['project'] ?? null;
-            if ($entryProject === null) {
-                $entryProject = '';
-            }
-            if ($entryProject !== $projectName) {
-                continue;
-            }
-
-            $entryWorkingDir = $entry['working_dir'] ?? null;
-            if ($entryWorkingDir === null) {
-                $entryWorkingDir = '';
-            }
-            $entryWorkingDir = (string) $entryWorkingDir;
-
-            if ($normalizedSubjectWorkingDir !== '') {
-                if ($entryWorkingDir !== (string) $normalizedSubjectWorkingDir) {
-                    continue;
-                }
-            }
-
-            foreach ($entry['files'] ?? [] as $manifestPath) {
+        foreach ($scopedEntries as $entry) {
+            foreach ($entry['files'] as $manifestPath) {
                 $manifestPath = (string) $manifestPath;
                 if ($this->pathUnderSnapshotRoot($manifestPath, $snapshotPaths)) {
                     if (! in_array($manifestPath, $includes, true)) {

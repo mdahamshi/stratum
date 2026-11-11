@@ -874,3 +874,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-854 Pin RootTree injection with a recording double
 - 2026-11-11 task-859 Make duplicate-container backup exclusion order-independent
 - 2026-11-11 task-855 Make the RootTree container-binding test discriminate the provider binding
+- 2026-11-11 task-856 Give the manifest compose-entry scoping rule one home

@@ -122,7 +122,12 @@ class RestoreTestRunner
         }
 
         if ($this->stackProjectInputs === null) {
-            $this->stackProjectInputs = new StackVerificationProjectInputs($executor, new StackProjectPlanBuilder(new ComposeInputResolver), new ComposeInputResolver);
+            $this->stackProjectInputs = new StackVerificationProjectInputs(
+                $executor,
+                new StackProjectPlanBuilder(new ComposeInputResolver),
+                new ComposeInputResolver,
+                new ManifestComposeScope
+            );
         }
     }
 
@@ -492,7 +497,7 @@ class RestoreTestRunner
         $subjectProject = $tuple['projectName'];
         $subjectWorkingDir = $tuple['workingDir'];
 
-        $includes = (new StackVerificationIncludeBuilder)->build(
+        $includes = (new StackVerificationIncludeBuilder(new ManifestComposeScope))->build(
             $backup,
             $subjectApplications,
             $storageItems,
