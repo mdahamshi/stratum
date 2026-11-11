@@ -7,6 +7,7 @@ enum VerificationRunApplicationStatus: string
     case PENDING = 'pending';
     case PASSED = 'passed';
     case FAILED = 'failed';
+    case UNVERIFIABLE = 'unverifiable';
 
     public function label(): string
     {
@@ -14,6 +15,7 @@ enum VerificationRunApplicationStatus: string
             self::PENDING => __('Pending'),
             self::PASSED => __('Passed'),
             self::FAILED => __('Failed'),
+            self::UNVERIFIABLE => __('Unverifiable'),
         };
     }
 
@@ -23,6 +25,7 @@ enum VerificationRunApplicationStatus: string
             self::PENDING => 'gray',
             self::PASSED => 'teal',
             self::FAILED => 'red',
+            self::UNVERIFIABLE => 'amber',
         };
     }
 }

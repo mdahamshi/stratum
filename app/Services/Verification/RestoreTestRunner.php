@@ -101,10 +101,12 @@ class RestoreTestRunner
         protected ?StackRestoreTesterInterface $stackRestoreTester = null,
         protected ?StackVerificationProjectInputsInterface $stackProjectInputs = null,
         protected ?RootTree $rootTree = null,
+        protected ?UnverifiableSubjectDetector $unverifiableDetector = null,
     ) {
         $this->probe = $probe ?? new RemoteContainerProbe($executor);
         $this->logCapture = new VerificationLogCapture($executor);
         $this->rootTree ??= new RootTree($this->executor);
+        $this->unverifiableDetector ??= new UnverifiableSubjectDetector;
 
         if ($this->stackProjectBuilder === null) {
             $this->stackProjectBuilder = new StackVerificationProjectBuilder(new DeployBundleBuilder($executor), new ComposeInputResolver);
@@ -236,11 +238,13 @@ class RestoreTestRunner
     /**
      * Finalize a multi-application run from its child rows.
      *
-     * Sets the run PASSED only when it has at least one VerificationRunApplication
-     * child and every child is PASSED, otherwise FAILED. rto_seconds becomes the
-     * maximum child rto_seconds (null when no child has one). Merges into the
-     * run's existing results array, preserving backup_id, disk_space and
-     * restore_safety, and writes health_check/error per the passed/failed rules.
+     * Sets the run PASSED when at least one VerificationRunApplication child is
+     * PASSED and every child is PASSED or UNVERIFIABLE; otherwise FAILED. A run
+     * where every child is UNVERIFIABLE fails with the dedicated no-verifiable-
+     * units error. rto_seconds becomes the maximum child rto_seconds (null when
+     * no child has one). Merges into the run's existing results array, preserving
+     * backup_id, disk_space and restore_safety, and writes health_check/error per
+     * the passed/failed rules.
      */
     public function finalize(VerificationRun $run): void
     {
@@ -248,8 +252,36 @@ class RestoreTestRunner
 
         $children = $run->applications()->orderBy('id')->get();
 
-        $passed = $children->isNotEmpty() && $children->every(
+        $passedChildren = $children->filter(
             fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::PASSED
+        );
+
+        $failedChildren = $children->filter(
+            fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::FAILED
+        );
+
+        $unverifiableNames = $children
+            ->filter(
+                fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::UNVERIFIABLE
+            )
+            ->map(function (VerificationRunApplication $child): string {
+                if ($child->verification_run_stack_id !== null) {
+                    return $child->stack->display_name;
+                }
+
+                return $child->application_name;
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $passed = $passedChildren->isNotEmpty() && $children->every(
+            fn (VerificationRunApplication $child): bool => in_array(
+                $child->status,
+                [VerificationRunApplicationStatus::PASSED, VerificationRunApplicationStatus::UNVERIFIABLE],
+                true,
+            )
         );
 
         $rtoSeconds = $children->pluck('rto_seconds')->filter(
@@ -264,11 +296,10 @@ class RestoreTestRunner
             $results['health_check'] = 'healthy';
             unset($results['error']);
             unset($results['failure']);
+        } elseif ($unverifiableNames !== [] && $failedChildren->isEmpty() && $passedChildren->isEmpty()) {
+            $results['health_check'] = 'unverifiable';
+            $results['error'] = 'No verifiable units — every subject\'s PERSISTENT data is excluded from this backup';
         } else {
-            $failedChildren = $children->filter(
-                fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::FAILED
-            );
-
             $firstFailed = $failedChildren->first();
             $healthCheck = $firstFailed?->health_check;
             $results['health_check'] = $healthCheck !== null ? $healthCheck : 'unhealthy';
@@ -280,6 +311,10 @@ class RestoreTestRunner
             }
 
             $results['error'] = $error;
+        }
+
+        if ($unverifiableNames !== []) {
+            $results['unverifiable'] = $unverifiableNames;
         }
 
         $run->update([
@@ -375,6 +410,13 @@ class RestoreTestRunner
 
         $child->update(['started_at' => now()]);
 
+        $unitApplications = $this->unitApplications($child);
+        $unverifiable = $this->unverifiableDetector->detect($backup, $unitApplications, $snapshotPaths);
+
+        if ($unverifiable !== []) {
+            return $this->markUnitUnverifiable($run, $child, $unverifiable);
+        }
+
         // Determine if this is the first child of the run (by id) - for restore-safety once-per-run
         $firstChildId = $run->applications()->orderBy('id')->value('id');
         $checkRestoreSafety = $child->id === $firstChildId;
@@ -428,6 +470,84 @@ class RestoreTestRunner
             'failure_class' => $result['failure_class'],
             'completed_at' => now(),
         ]);
+
+        $this->syncFailureSummary($run);
+
+        return $run->applications()
+            ->where('status', VerificationRunApplicationStatus::PENDING)
+            ->exists();
+    }
+
+    /**
+     * The applications that make up the unit this child row belongs to.
+     *
+     * @return Collection<int, Application>
+     */
+    private function unitApplications(VerificationRunApplication $child): Collection
+    {
+        if ($child->verification_run_stack_id !== null) {
+            $stack = $child->stack
+                ?? VerificationRunStack::find($child->verification_run_stack_id);
+
+            if ($stack === null) {
+                return collect();
+            }
+
+            return $stack->applications()
+                ->orderBy('id')
+                ->with('application')
+                ->get()
+                ->map(fn (VerificationRunApplication $row): ?Application => $row->application)
+                ->filter()
+                ->values();
+        }
+
+        return $child->application !== null
+            ? collect([$child->application])
+            : collect();
+    }
+
+    /**
+     * Record a unit as unverifiable without issuing a restore or compose command.
+     *
+     * @param  list<array{path: string, reason: string}>  $unverifiable
+     */
+    private function markUnitUnverifiable(
+        VerificationRun $run,
+        VerificationRunApplication $child,
+        array $unverifiable,
+    ): bool {
+        $now = now();
+        $error = implode("\n", array_column($unverifiable, 'reason'));
+
+        $stack = $child->verification_run_stack_id !== null
+            ? ($child->stack ?? VerificationRunStack::find($child->verification_run_stack_id))
+            : null;
+
+        $children = $stack !== null
+            ? $stack->applications()->orderBy('id')->get()
+            : collect([$child]);
+
+        foreach ($children as $childRow) {
+            $childRow->update([
+                'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+                'error' => $error,
+                'health_check' => null,
+                'rto_seconds' => null,
+                'failure_class' => null,
+                'started_at' => $now,
+                'completed_at' => $now,
+            ]);
+        }
+
+        if ($stack !== null) {
+            $stack->update([
+                'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+                'error' => $error,
+                'started_at' => $now,
+                'completed_at' => $now,
+            ]);
+        }
 
         $this->syncFailureSummary($run);
 
