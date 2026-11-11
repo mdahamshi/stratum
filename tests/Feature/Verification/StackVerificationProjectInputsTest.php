@@ -2,9 +2,11 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Data\Deploy\StackPlanIssue;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
 use App\Enums\MountType;
+use App\Enums\StackPlanIssueKind;
 use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\Backup;
@@ -818,6 +820,582 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
     // Original labels (like backup=daily) should be preserved
     expect($subjectApps[0]->metadata['labels']['backup'])->toBe('daily');
     expect($subjectApps[1]->metadata['labels']['backup'])->toBe('daily');
+});
+
+it('classifies UndeclaredVolume issue by kind and throws with the issue message', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with an UndeclaredVolume issue but no error (divergent)
+    // Message deliberately omits "undeclared" to prove kind-based classification works
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => null, // No error, but issues has UndeclaredVolume
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::UndeclaredVolume,
+                    message: 'volume xyz is not declared in compose files of project my-stack',
+                    project: 'my-stack',
+                    volumeName: 'xyz',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
+        ->toThrow(InvalidArgumentException::class, 'volume xyz is not declared in compose files of project my-stack');
+});
+
+it('classifies ExternalVolume issue by kind and throws with reworded verification message', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with an ExternalVolume issue but no error (divergent)
+    // Message deliberately omits "external" to prove kind-based classification works
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => null, // No error, but issues has ExternalVolume
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::ExternalVolume,
+                    message: 'volume postgres-data cannot be remapped; deploy cannot remap it',
+                    project: 'my-stack',
+                    volumeName: 'postgres-data',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
+        ->toThrow(InvalidArgumentException::class, 'volume postgres-data cannot be remapped; verification cannot remap it');
+});
+
+it('tolerates MissingDump issue by kind even when prose does not match', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with a MissingDump issue - should be tolerated (no throw)
+    // Also demonstrates divergence: error is set but issues has MissingDump
+    // Message deliberately omits "dump" to prove kind-based classification works
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some error message', // Error diverges from issues
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::MissingDump,
+                    message: 'no completed database backup for service db in project my-stack', // Prose differs from typical
+                    project: 'my-stack',
+                    service: 'db',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should not throw, should return valid result
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['databases'])->toHaveCount(1);
+});
+
+it('tolerates CredentialDerivation issue by kind even when prose does not match', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with a CredentialDerivation issue - should be tolerated (no throw)
+    // Also demonstrates divergence: error is set but issues has CredentialDerivation
+    // Message deliberately omits "credential" to prove kind-based classification works
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'credential error', // Error diverges from issues
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::CredentialDerivation,
+                    message: 'cannot derive database auth for service db in project my-stack', // Prose differs from typical
+                    project: 'my-stack',
+                    service: 'db',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should not throw, should return valid result
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['databases'])->toHaveCount(1);
+});
+
+it('logs verification database inputs dropped warning when databases empty and error present', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with error but empty databases - should log warning
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [], // Empty databases
+            'error' => 'database construction failed', // Error present
+            'issues' => [], // No issues (or issues that don't throw)
+        ]);
+
+    Log::spy();
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('verification database inputs dropped', ['error' => 'database construction failed']);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['databases'])->toBe([]);
+});
+
+it('does NOT log verification database inputs dropped when databases are present', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan with error but databases present - should NOT log warning
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [ // Databases present
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some error', // Error present
+            'issues' => [],
+        ]);
+
+    Log::spy();
+    Log::shouldReceive('warning')->never()->with('verification database inputs dropped', Mockery::any());
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['databases'])->toHaveCount(1);
+});
+
+it('uses issues for classification, ignoring error when they diverge', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan where error says one thing but issues has UndeclaredVolume
+    // Classification should follow issues, not error
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some unrelated error message', // Error diverges
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::UndeclaredVolume,
+                    message: 'volume xyz is not declared in compose files of project my-stack',
+                    project: 'my-stack',
+                    volumeName: 'xyz',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    // Should throw based on issues (UndeclaredVolume), not based on error
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
+        ->toThrow(InvalidArgumentException::class, 'volume xyz is not declared in compose files of project my-stack');
+});
+
+it('uses issues for classification, ignoring error for ExternalVolume when they diverge', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan where error says one thing but issues has ExternalVolume
+    // Classification should follow issues, not error
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some unrelated error message', // Error diverges
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::ExternalVolume,
+                    message: 'volume postgres-data cannot be remapped; deploy cannot remap it',
+                    project: 'my-stack',
+                    volumeName: 'postgres-data',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    // Should throw based on issues (ExternalVolume), not based on error
+    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
+        ->toThrow(InvalidArgumentException::class, 'volume postgres-data cannot be remapped; verification cannot remap it');
+});
+
+it('uses issues for classification, tolerating MissingDump when error diverges', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan where error is set but issues has MissingDump
+    // Classification should follow issues (MissingDump is tolerated), not error
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some error that would cause throw if followed', // Error diverges
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::MissingDump,
+                    message: 'no completed database backup for service db in project my-stack',
+                    project: 'my-stack',
+                    service: 'db',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    // Should NOT throw because MissingDump is tolerated (follows issues, not error)
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['databases'])->toHaveCount(1);
+});
+
+it('uses issues for classification, tolerating CredentialDerivation when error diverges', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    // Spy returns a plan where error is set but issues has CredentialDerivation
+    // Classification should follow issues (CredentialDerivation is tolerated), not error
+    $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
+    $sharedBuilder->shouldReceive('build')
+        ->once()
+        ->andReturn([
+            'project' => 'my-stack',
+            'working_dir' => '/opt/stack',
+            'slug' => 'verify-1',
+            'deploy_path' => '/restored/verification',
+            'compose_dir' => '/restored/verification/compose',
+            'files' => [],
+            'env' => null,
+            'services' => [
+                ['name' => 'db', 'image' => 'postgres:15', 'engine' => 'postgres'],
+                ['name' => 'web', 'image' => 'nginx:latest', 'engine' => null],
+            ],
+            'binds' => [],
+            'volumes' => [
+                ['key' => 'postgres-data', 'source' => '/restored/var/lib/docker/volumes/postgres-data/_data', 'destination' => '/restored/verification/volumes/postgres-data'],
+                ['key' => 'web-cache', 'source' => '/restored/var/lib/docker/volumes/web-cache/_data', 'destination' => '/restored/verification/volumes/web-cache'],
+            ],
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'myapp',
+                    'user' => 'postgres',
+                    'password' => 'secret',
+                    'dump_source' => '/restored/var/tmp/stratum/dumps/my-stack/db.sql.gz',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['postgres-data'],
+                    'volume_declarations' => ['postgres-data' => ['external' => false]],
+                ],
+            ],
+            'error' => 'some error that would cause throw if followed', // Error diverges
+            'issues' => [
+                new StackPlanIssue(
+                    kind: StackPlanIssueKind::CredentialDerivation,
+                    message: 'cannot derive database auth for service db in project my-stack',
+                    project: 'my-stack',
+                    service: 'db',
+                ),
+            ],
+        ]);
+
+    $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver);
+
+    // Should NOT throw because CredentialDerivation is tolerated (follows issues, not error)
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['databases'])->toHaveCount(1);
 });
 
 it('uses ShellQuote for cat command when reading restored compose files', function (): void {
