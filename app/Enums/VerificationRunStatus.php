@@ -8,6 +8,7 @@ enum VerificationRunStatus: string
     case RUNNING = 'running';
     case PASSED = 'passed';
     case FAILED = 'failed';
+    case CANCELED = 'canceled';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum VerificationRunStatus: string
             self::RUNNING => __('Running'),
             self::PASSED => __('Passed'),
             self::FAILED => __('Failed'),
+            self::CANCELED => __('Canceled'),
         };
     }
 
@@ -26,6 +28,7 @@ enum VerificationRunStatus: string
             self::RUNNING => 'blue',
             self::PASSED => 'teal',
             self::FAILED => 'red',
+            self::CANCELED => 'amber',
         };
     }
 }

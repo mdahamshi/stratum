@@ -16,6 +16,7 @@ use App\Services\Verification\StaleInFlightVerificationReaper;
 use App\Services\Verification\VerificationCadence;
 use App\Services\Verification\VerificationRunLifecycle;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Queue;
 
 /**
  * Feature tests for RunVerificationJob — the single entry point that executes a
@@ -134,6 +135,54 @@ it('continues a RUNNING run without re-adopting or throwing', function (): void 
         app(AuditLogger::class),
         app(VerificationRunLifecycle::class),
     ))->not->toThrow(Throwable::class);
+});
+
+it('does not adopt, rewrite, or dispatch follow-up work for a CANCELED row', function (): void {
+    $server = Server::factory()->create();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::CANCELED,
+        'started_at' => now()->subMinutes(3),
+        'completed_at' => now()->subMinute(),
+        'results' => ['canceled_note' => 'Canceled by operator'],
+    ]);
+
+    $startedAt = $run->started_at?->getTimestamp();
+    $completedAt = $run->completed_at?->getTimestamp();
+
+    // Strict mocks: any runner call turns into a failure, proving the row is
+    // never adopted (QUEUED branch) nor continued (RUNNING branch).
+    $restore = Mockery::mock(RestoreTestRunner::class);
+    $restore->shouldNotReceive('prepare');
+    $restore->shouldNotReceive('verifyNext');
+    $restore->shouldNotReceive('finalize');
+    $restore->shouldNotReceive('disconnect');
+
+    $integrity = Mockery::mock(IntegrityRunner::class);
+    $integrity->shouldNotReceive('run');
+
+    Queue::fake();
+
+    (new RunVerificationJob($run->id))->handle(
+        $restore,
+        $integrity,
+        app(RecoveryScoreCalculator::class),
+        app(StaleInFlightVerificationReaper::class),
+        app(AuditLogger::class),
+        app(VerificationRunLifecycle::class),
+    );
+
+    // No follow-up RunVerificationJob was chained for the canceled run.
+    Queue::assertNotPushed(RunVerificationJob::class);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::CANCELED)
+        ->and($run->started_at?->getTimestamp())->toBe($startedAt)
+        ->and($run->completed_at?->getTimestamp())->toBe($completedAt)
+        ->and($run->results)->toBe(['canceled_note' => 'Canceled by operator']);
 });
 
 it('routes an INTEGRITY run through IntegrityRunner, never the restore-test path', function (): void {

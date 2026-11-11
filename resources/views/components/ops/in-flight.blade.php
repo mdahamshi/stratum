@@ -35,6 +35,12 @@ use App\Support\ByteSize;
  *                                wire:click="{{ $dismiss }}" and aria-label 'Dismiss'.
  *                                Only applies to the 'sticky' variant.
  *
+ * Slots:
+ *  @slot string|null $actions    Optional action controls (e.g. a Cancel button) rendered
+ *                                in the right-hand action cluster after the badge — and
+ *                                before the dismiss button on the 'sticky' variant. The
+ *                                default $slot remains the operation's body text.
+ *
  * Positioning: the sticky bar pins within its parent box — the poll wrapper (or any direct parent) must be boxless (display: contents) or span the full page height; never leave the bar inside a bar-height wrapper.
  *
  * The consuming page owns the `wire:poll` wrapper and any `data-test` anchors; the
@@ -69,6 +75,7 @@ $isSticky = $variant === 'sticky';
                 @if ($badgeLabel)
                     <flux:badge :color="$badgeColor ?? 'zinc'">{{ $badgeLabel }}</flux:badge>
                 @endif
+                {{ $actions ?? '' }}
                 @if ($dismiss)
                     <button type="button" wire:click="{{ $dismiss }}" aria-label="{{ __('Dismiss') }}" class="p-1 rounded-md text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors">
                         <flux:icon.x-mark variant="mini" class="size-4" />
@@ -122,6 +129,7 @@ $isSticky = $variant === 'sticky';
             @if ($badgeLabel)
                 <flux:badge :color="$badgeColor ?? 'zinc'">{{ $badgeLabel }}</flux:badge>
             @endif
+            {{ $actions ?? '' }}
         </div>
     </div>
     @if ($isCard)

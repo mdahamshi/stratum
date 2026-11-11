@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\AuditAction;
+use App\Enums\AuditResult;
 use App\Enums\DataNature;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ProxmoxGuestType;
@@ -9,6 +11,7 @@ use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\BackupPlan;
 use App\Models\Classification;
 use App\Models\DiskLayoutAdvisory;
@@ -20,6 +23,7 @@ use App\Models\User;
 use App\Models\VerificationRun;
 use App\Models\VerificationRunApplication;
 use App\Models\VerificationRunStack;
+use App\Services\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
@@ -577,6 +581,161 @@ it('dismiss lifecycle: bar hides on dismiss and re-appears on new in-flight run 
     // The bar should re-appear
     $component->assertSee('in-flight-bar')
         ->assertSee('Verification run in progress');
+});
+
+it('renders the cancel controls for a running run and canceling writes canceled, completed_at, and the note', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(2),
+        'completed_at' => null,
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        // The history row action and the sticky-bar control both render for a RUNNING run.
+        ->assertSeeHtml('data-test="cancel-verification-run-'.$run->id.'"')
+        ->assertSeeHtml('data-test="cancel-verification-run-bar"')
+        ->assertSeeHtml('data-test="in-flight-bar"')
+        ->call('confirmCancelVerificationRun', $run->id)
+        ->assertSet('showCancelVerificationModal', true)
+        ->assertSet('cancelingVerificationRunId', $run->id)
+        ->assertSeeHtml('data-test="confirm-cancel-verification-run"')
+        ->call('cancelVerificationRun', app(AuditLogger::class))
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            return ($params['dataset']['variant'] ?? null) === 'success'
+                && ($params['slots']['text'] ?? '') === 'Verification run canceled';
+        })
+        ->assertSet('showCancelVerificationModal', false)
+        // Terminal run: the in-flight bar and its cancel control clear.
+        ->assertDontSeeHtml('data-test="in-flight-bar"')
+        ->assertDontSeeHtml('data-test="cancel-verification-run-bar"');
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::CANCELED)
+        ->and($run->status->label())->toBe('Canceled')
+        ->and($run->status->badgeColor())->toBe('amber')
+        ->and($run->completed_at)->not->toBeNull()
+        // The note is merged into results, not a replacement of them.
+        ->and($run->results['canceled_note'] ?? null)->toBe('Canceled by operator')
+        ->and($run->results['health_check'] ?? null)->toBe('healthy');
+
+    $auditLog = AuditLog::latest('id')->first();
+
+    expect($auditLog)->not->toBeNull()
+        ->and($auditLog->action)->toBe(AuditAction::VERIFICATION_RUN)
+        ->and($auditLog->result)->toBe(AuditResult::FAILURE)
+        ->and($auditLog->resource_type)->toBe(VerificationRun::class)
+        ->and($auditLog->resource_id)->toBe($run->id)
+        ->and($auditLog->resource_label)->toBe("Verification run #{$run->id} canceled by operator");
+});
+
+it('cancels a queued run the same way', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+        'results' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSeeHtml('data-test="cancel-verification-run-'.$run->id.'"')
+        ->assertSeeHtml('data-test="cancel-verification-run-bar"')
+        ->call('confirmCancelVerificationRun', $run->id)
+        ->assertSet('showCancelVerificationModal', true)
+        ->call('cancelVerificationRun', app(AuditLogger::class))
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            return ($params['dataset']['variant'] ?? null) === 'success'
+                && ($params['slots']['text'] ?? '') === 'Verification run canceled';
+        })
+        ->assertSet('showCancelVerificationModal', false);
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::CANCELED)
+        ->and($run->completed_at)->not->toBeNull()
+        ->and($run->results['canceled_note'] ?? null)->toBe('Canceled by operator');
+});
+
+it('rejects canceling a passed run with a danger toast and leaves it unchanged', function (): void {
+    $f = makeVerificationPageServer();
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    $originalCompletedAt = $run->completed_at?->getTimestamp();
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        // A terminal row exposes no cancel control.
+        ->assertDontSeeHtml('data-test="cancel-verification-run-'.$run->id.'"')
+        ->call('confirmCancelVerificationRun', $run->id)
+        ->assertSet('showCancelVerificationModal', true)
+        ->call('cancelVerificationRun', app(AuditLogger::class))
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && ($params['slots']['text'] ?? '') === 'The run is no longer queued or running';
+        });
+
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::PASSED)
+        ->and($run->completed_at?->getTimestamp())->toBe($originalCompletedAt)
+        ->and($run->results)->toBe(['health_check' => 'healthy'])
+        ->and(AuditLog::count())->toBe(0);
+});
+
+it('rejects a run id belonging to another server and leaves that run unchanged', function (): void {
+    $f = makeVerificationPageServer();
+
+    $otherUser = User::factory()->create();
+    $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);
+    $foreignRun = VerificationRun::factory()->create([
+        'server_id' => $otherServer->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'started_at' => now()->subMinutes(2),
+        'completed_at' => null,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->call('confirmCancelVerificationRun', $foreignRun->id)
+        ->assertSet('showCancelVerificationModal', true)
+        ->call('cancelVerificationRun', app(AuditLogger::class))
+        ->assertDispatched('toast-show', function ($name, $params): bool {
+            return ($params['dataset']['variant'] ?? null) === 'danger'
+                && ($params['slots']['text'] ?? '') === 'The run is no longer queued or running';
+        });
+
+    $foreignRun->refresh();
+
+    expect($foreignRun->status)->toBe(VerificationRunStatus::RUNNING)
+        ->and($foreignRun->completed_at)->toBeNull()
+        ->and($foreignRun->results['canceled_note'] ?? null)->toBeNull()
+        // The page server's relationship resolves the run: nothing was written anywhere.
+        ->and(VerificationRun::where('server_id', $f['server']->id)->count())->toBe(0)
+        ->and(AuditLog::count())->toBe(0);
 });
 
 it('shows failure details for failed run with error', function (): void {

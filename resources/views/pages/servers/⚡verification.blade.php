@@ -39,6 +39,10 @@ new #[Title('Verification')] class extends Component {
 
     public array $openScoreDetails = [];
 
+    public bool $showCancelVerificationModal = false;
+
+    public ?int $cancelingVerificationRunId = null;
+
     public function toggleRunDetails(int $runId): void
     {
         $this->expandedRunId = $this->expandedRunId === $runId ? null : $runId;
@@ -218,6 +222,72 @@ new #[Title('Verification')] class extends Component {
 
         $this->integrityPending = true;
         Flux::toast(variant: 'success', text: __('Integrity check started. This page updates automatically.'));
+    }
+
+    /**
+     * The run pending cancellation confirmation, scoped to this server (may be null).
+     */
+    #[Computed]
+    public function cancelingVerificationRun(): ?VerificationRun
+    {
+        if ($this->cancelingVerificationRunId === null) {
+            return null;
+        }
+
+        return $this->server->verificationRuns()->whereKey($this->cancelingVerificationRunId)->first();
+    }
+
+    /**
+     * Open the cancel-run confirmation modal for a verification run.
+     */
+    public function confirmCancelVerificationRun(int $runId): void
+    {
+        $this->cancelingVerificationRunId = $runId;
+        $this->showCancelVerificationModal = true;
+    }
+
+    /**
+     * Cancel the run pending confirmation. Only a QUEUED or RUNNING run for this
+     * server can be canceled; anything else is rejected without writing.
+     */
+    public function cancelVerificationRun(AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        // Re-resolve scoped to this server and re-validate the status at submit
+        // time — the row may have finished, failed, or never been ours.
+        $run = $this->server->verificationRuns()->whereKey($this->cancelingVerificationRunId)->first();
+
+        if (!$run instanceof VerificationRun || !in_array($run->status, [VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING], true)) {
+            Flux::toast(variant: 'danger', text: __('The run is no longer queued or running'));
+            $this->closeCancelVerificationModal();
+
+            return;
+        }
+
+        $results = $run->results ?? [];
+        $results['canceled_note'] = 'Canceled by operator';
+
+        $run->update([
+            'status' => VerificationRunStatus::CANCELED,
+            'completed_at' => now(),
+            'results' => $results,
+        ]);
+
+        $audit->record(AuditAction::VERIFICATION_RUN, AuditResult::FAILURE, VerificationRun::class, $run->id, "Verification run #{$run->id} canceled by operator", ['server_id' => $this->server->id, 'verification_run_id' => $run->id]);
+
+        $this->closeCancelVerificationModal();
+
+        Flux::toast(variant: 'success', text: __('Verification run canceled'));
+    }
+
+    /**
+     * Close the cancel-run confirmation modal and forget the pending run id.
+     */
+    public function closeCancelVerificationModal(): void
+    {
+        $this->showCancelVerificationModal = false;
+        $this->cancelingVerificationRunId = null;
     }
 
     /**
@@ -426,7 +496,18 @@ new #[Title('Verification')] class extends Component {
     <div wire:poll.5s="clearPendingIfStale" class="contents" @if ($this->shouldShowOpsBar) data-test="in-flight-bar" @endif>
         @if ($this->shouldShowOpsBar)
             <x-ops.in-flight variant="sticky" :label="$this->opsBarLabel" :badgeLabel="$this->opsBarBadgeLabel" :badgeColor="$this->opsBarBadgeColor" :dismiss="'dismissOpsBar'">
-                {{-- Slot content can be added here if needed --}}
+                <x-slot:actions>
+                    @if ($this->inFlightVerificationRun)
+                        <flux:button wire:click="confirmCancelVerificationRun({{ $this->inFlightVerificationRun->id }})" icon="x-circle" size="sm" data-test="cancel-verification-run-bar">
+                            {{ __('Cancel') }}
+                        </flux:button>
+                    @endif
+                    @if ($this->inFlightIntegrityRun)
+                        <flux:button wire:click="confirmCancelVerificationRun({{ $this->inFlightIntegrityRun->id }})" icon="x-circle" size="sm" data-test="cancel-integrity-run-bar">
+                            {{ __('Cancel') }}
+                        </flux:button>
+                    @endif
+                </x-slot:actions>
             </x-ops.in-flight>
         @endif
     </div>
@@ -555,9 +636,19 @@ new #[Title('Verification')] class extends Component {
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end">
-                                    <x-row-action icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}">
-                                        {{ __('Details') }}
-                                    </x-row-action>
+                                    <div class="flex items-center justify-end gap-2">
+                                        @if (in_array($run->status, [\App\Enums\VerificationRunStatus::QUEUED, \App\Enums\VerificationRunStatus::RUNNING], true))
+                                            {{-- `.stop` so the cancel click is the only handler that fires: without it
+                                                  the click would also bubble to the row-level wire:click above and
+                                                  toggle the row's details open as well. --}}
+                                            <x-row-action icon="x-circle" wire:click.stop="confirmCancelVerificationRun({{ $run->id }})" data-test="cancel-verification-run-{{ $run->id }}">
+                                                {{ __('Cancel') }}
+                                            </x-row-action>
+                                        @endif
+                                        <x-row-action icon="chevron-down" wire:click.stop="toggleRunDetails({{ $run->id }})" data-test="toggle-run-details-{{ $run->id }}">
+                                            {{ __('Details') }}
+                                        </x-row-action>
+                                    </div>
                                 </flux:table.cell>
                             </flux:table.row>
 
@@ -826,4 +917,39 @@ new #[Title('Verification')] class extends Component {
             </flux:card>
         @endif
     </div>
+
+    {{-- Cancel Verification Run Modal --}}
+    <flux:modal name="cancel-verification-run" wire:model="showCancelVerificationModal" @close="closeCancelVerificationModal" class="max-w-md">
+        <form wire:submit="cancelVerificationRun" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Cancel verification run?') }}</flux:heading>
+                <flux:subheading>
+                    {{ __('Canceling frees this server for a new verification run immediately. If the run\'s job is still pending on the queue, it will be discarded.') }}
+                </flux:subheading>
+            </div>
+
+            @if ($this->cancelingVerificationRun)
+                <div class="space-y-3 text-sm">
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Run') }}: </span>
+                        <span>#{{ $this->cancelingVerificationRun->id }}</span>
+                    </div>
+                    <div>
+                        <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Kind') }}: </span>
+                        <span>{{ $this->cancelingVerificationRun->kind->label() }}</span>
+                    </div>
+                </div>
+            @endif
+
+            <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                <flux:modal.close>
+                    <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="primary" type="submit" loading="cancelVerificationRun" data-test="confirm-cancel-verification-run">
+                    {{ __('Cancel run') }}
+                </flux:button>
+            </div>
+        </form>
+    </flux:modal>
 </section>
