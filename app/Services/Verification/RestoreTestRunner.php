@@ -49,6 +49,7 @@ use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
 use App\Support\OutputLines;
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 
@@ -980,7 +981,7 @@ class RestoreTestRunner
             .$envFlags
             .$mountFlags
             .' -v '.ShellQuote::quote($target).':'.ShellQuote::quote($target)
-            .' --label com.stratum.managed=verification'
+            .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=verification'
             .' --label com.stratum.run='.$runId
             .' '.$image;
     }

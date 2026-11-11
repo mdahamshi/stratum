@@ -3,6 +3,7 @@
 namespace App\Services\Deploy;
 
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use RuntimeException;
 
 /**
@@ -52,7 +53,7 @@ final class ComposeCommandBuilder
         // Base docker run command
         $helperImage = config('deploy.compose_helper_image');
         $runMode = $detached
-            ? '-d --name '.ShellQuote::quote($containerName).' --label com.stratum.managed=deploy'
+            ? '-d --name '.ShellQuote::quote($containerName).' --label '.StratumOwnedContainer::MANAGED_LABEL.'=deploy'
             : '--rm';
 
         $cmd = "docker run {$runMode} ";

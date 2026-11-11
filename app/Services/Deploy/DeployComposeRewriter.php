@@ -2,6 +2,7 @@
 
 namespace App\Services\Deploy;
 
+use App\Support\StratumOwnedContainer;
 use RuntimeException;
 use Symfony\Component\Yaml\Exception\DumpException;
 use Symfony\Component\Yaml\Exception\ParseException;
@@ -221,7 +222,7 @@ class DeployComposeRewriter
      */
     private static function stratumLabels(mixed $runId): array
     {
-        $labels = ['com.stratum.managed' => 'verification'];
+        $labels = [StratumOwnedContainer::MANAGED_LABEL => 'verification'];
 
         if (is_int($runId)) {
             $runId = (string) $runId;

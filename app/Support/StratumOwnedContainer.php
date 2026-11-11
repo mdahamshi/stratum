@@ -14,6 +14,9 @@ namespace App\Support;
  */
 final class StratumOwnedContainer
 {
+    /** The label key marking a container as Stratum-managed. */
+    public const MANAGED_LABEL = 'com.stratum.managed';
+
     /** Container names Stratum assigns to its own short-lived containers. */
     private const NAME_PREFIXES = [
         'stratum-verify-',
@@ -31,7 +34,7 @@ final class StratumOwnedContainer
      */
     public static function isOwned(array $labels, string $containerName, ?string $composeProject): bool
     {
-        $managed = $labels['com.stratum.managed'] ?? null;
+        $managed = $labels[self::MANAGED_LABEL] ?? null;
 
         if ($managed !== null && $managed !== '') {
             return true;

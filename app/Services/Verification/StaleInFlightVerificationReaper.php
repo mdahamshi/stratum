@@ -12,6 +12,7 @@ use App\Models\VerificationRun;
 use App\Services\Reaping\InFlightReaper;
 use App\Support\OutputLines;
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -120,7 +121,7 @@ class StaleInFlightVerificationReaper
 
         return $this->removeListed(
             $server,
-            "docker ps -aq --filter label=com.stratum.managed=verification --filter label=com.stratum.run={$runId}",
+            'docker ps -aq --filter label='.StratumOwnedContainer::MANAGED_LABEL."=verification --filter label=com.stratum.run={$runId}",
             'docker rm -f',
         ) && $this->removeListed(
             $server,
