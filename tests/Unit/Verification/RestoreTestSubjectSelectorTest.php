@@ -621,3 +621,36 @@ it('excludes a Stratum-owned application from select', function (): void {
 
     expect($result->pluck('id')->all())->toBe([$normalApp->id]);
 });
+
+it('excludes an owned image-bearing row in the select() fallback when it precedes a normal row', function (): void {
+    $ownedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-restore-test-fallback',
+        'compose_project' => null,
+    ]);
+
+    $normalApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-normal',
+        'container_name' => 'normal-app',
+        'compose_project' => null,
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    expect($result->pluck('id')->all())->toBe([$normalApp->id]);
+});
+
+it('returns empty from select() fallback when only an owned row exists', function (): void {
+    Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-restore-test-fallback',
+        'compose_project' => null,
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    expect($result)->toHaveCount(0);
+});

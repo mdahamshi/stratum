@@ -883,3 +883,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-863 Keep legacy Stratum-owned rows out of staging and verification
 - 2026-11-11 task-864 Tear down orphaned verification stacks on reap
 - 2026-11-11 task-865 Classify the compose helper containers
+- 2026-11-11 task-866 Pin the select() fallback exclusion of owned rows
