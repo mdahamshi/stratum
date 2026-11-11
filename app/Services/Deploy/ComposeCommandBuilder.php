@@ -52,7 +52,7 @@ final class ComposeCommandBuilder
         // Base docker run command
         $helperImage = config('deploy.compose_helper_image');
         $runMode = $detached
-            ? '-d --name '.ShellQuote::quote($containerName)
+            ? '-d --name '.ShellQuote::quote($containerName).' --label com.stratum.managed=deploy'
             : '--rm';
 
         $cmd = "docker run {$runMode} ";

@@ -20,6 +20,7 @@ final class StratumOwnedContainer
         'stratum-restore-test-',
         'stratum-restic-',
         'stratum-dump-',
+        'stratum-deploy-',
     ];
 
     /** Compose project prefix used by the verification stack. */

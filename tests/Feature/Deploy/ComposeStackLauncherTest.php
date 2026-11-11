@@ -186,6 +186,7 @@ describe('ComposeStackLauncher::pull', function (): void {
         // Assert the command that was passed to runAndPoll
         expect($capturedCommand)->not->toBeNull();
         expect($capturedCommand)->toContain("docker run -d --name 'stratum-deploy-pull-test-project-");
+        expect($capturedCommand)->toContain('--label com.stratum.managed=deploy');
         expect($capturedCommand)->toContain('docker compose');
         expect($capturedCommand)->toContain(' pull');
         expect($capturedCommand)->toContain(config('deploy.compose_helper_image'));
@@ -345,6 +346,7 @@ describe('ComposeStackLauncher::up', function (): void {
         // Assert the command that was passed to runAndPoll
         expect($capturedCommand)->not->toBeNull();
         expect($capturedCommand)->toContain("docker run -d --name 'stratum-deploy-up-test-project-");
+        expect($capturedCommand)->toContain('--label com.stratum.managed=deploy');
         expect($capturedCommand)->toContain('docker compose');
         expect($capturedCommand)->toContain(' up -d');
         expect($capturedCommand)->toContain(config('deploy.compose_helper_image'));

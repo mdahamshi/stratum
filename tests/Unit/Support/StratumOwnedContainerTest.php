@@ -13,6 +13,8 @@ it('treats every Stratum scratch container name prefix as owned', function (stri
     'stratum-restore-test-abc',
     'stratum-restic-1-2',
     'stratum-dump-1-postgres',
+    'stratum-deploy-pull-test-project-abc',
+    'stratum-deploy-up-test-project-abc',
 ]);
 
 it('treats a verification compose project prefix as owned', function (): void {
