@@ -9,6 +9,7 @@ use App\Models\ComposeStack;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\StorageDiscovery\ApplicationNaming;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Collection;
 
 /**
@@ -60,6 +61,10 @@ class RestoreTestSubjectSelector
                 continue;
             }
 
+            if ($this->isStratumOwned($application)) {
+                continue;
+            }
+
             $applicationId = $application->getKey();
             $size = $item->size_bytes ?? 0;
 
@@ -72,7 +77,10 @@ class RestoreTestSubjectSelector
         }
 
         if ($matched === []) {
-            $fallback = $server->applications()->whereNotNull('image')->first();
+            $fallback = $server->applications()
+                ->whereNotNull('image')
+                ->get()
+                ->first(fn (Application $application): bool => ! $this->isStratumOwned($application));
 
             return $fallback !== null ? collect([$fallback]) : collect();
         }
@@ -136,6 +144,10 @@ class RestoreTestSubjectSelector
             }
 
             if ($application->backup_excluded_at !== null) {
+                continue;
+            }
+
+            if ($this->isStratumOwned($application)) {
                 continue;
             }
 
@@ -217,6 +229,10 @@ class RestoreTestSubjectSelector
                             return false;
                         }
 
+                        if ($this->isStratumOwned($application)) {
+                            return false;
+                        }
+
                         if ($application->compose_project !== $group['composeProject']) {
                             return false;
                         }
@@ -288,6 +304,10 @@ class RestoreTestSubjectSelector
             ->orderBy('id')
             ->get()
             ->first(function (Application $application) use ($excludedStackKeys): bool {
+                if ($this->isStratumOwned($application)) {
+                    return false;
+                }
+
                 if ($application->compose_project === null) {
                     return true;
                 }
@@ -308,5 +328,18 @@ class RestoreTestSubjectSelector
             applications: collect([$fallback]),
             size: 0,
         )]);
+    }
+
+    /**
+     * Whether the application row represents Stratum's own transient machinery.
+     *
+     * Pre-fix discovery could record verification/restore-test containers as
+     * Applications; those rows must never become restore-test subjects.
+     */
+    private function isStratumOwned(Application $application): bool
+    {
+        $labels = is_array($application->metadata['labels'] ?? null) ? $application->metadata['labels'] : [];
+
+        return StratumOwnedContainer::isOwned($labels, (string) $application->container_name, $application->compose_project);
     }
 }

@@ -1836,3 +1836,59 @@ it('leaves compose file unchanged when service has no captured digest and .env s
     // .env should be unchanged
     expect($stagedEnv)->toBe($envContent);
 });
+
+it('excludes Stratum-owned applications from compose staging while staging a normal application', function (): void {
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create([
+        'driver' => 's3',
+        'endpoint' => null,
+        'bucket' => 'test-bucket',
+        'access_key' => 'AKIA...',
+        'secret_key' => 'secret...',
+        'path_prefix' => 'test/repo',
+    ]);
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => backup_repository_for($server, $destination)->id,
+        'plan_id' => $plan->id,
+        'status' => BackupStatus::RUNNING,
+    ]);
+
+    // A pre-fix Application row for Stratum's own verification stack.
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'stratum-verify-1-2-app',
+        'compose_project' => 'stratum-verify-1-2-app',
+        'compose_working_dir' => '/home/user/stratum-verify-1-2-app',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'normal-app',
+        'compose_project' => 'normalproject',
+        'compose_working_dir' => '/home/user/normalproject',
+        'compose_config_files' => ['docker-compose.yml'],
+    ]);
+
+    $executed = [];
+    [$executor] = cannedComposeExecutor($server, $executed);
+
+    $engine = new ComposeStagingEngine($executor);
+    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+
+    expect($results)->toHaveCount(1)
+        ->and($results[0]['project'])->toBe('normalproject')
+        ->and($results[0]['working_dir'])->toBe('/home/user/normalproject')
+        ->and($results[0]['files'])->toHaveCount(2) // docker-compose.yml + .env
+        ->and($results[0]['status'])->toBe('verified');
+
+    $staged = stagedContents($executed);
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/stratum-verify-1-2-app/docker-compose.yml');
+    expect(array_keys($staged))->not->toContain('/var/tmp/stratum/1/1/compose/stratum-verify-1-2-app/.env');
+});

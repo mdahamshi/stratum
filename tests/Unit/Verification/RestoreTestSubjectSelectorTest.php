@@ -505,3 +505,119 @@ it('expands a Stack subject to include a non-PERSISTENT non-archived service in 
     expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
     expect($unit->applications->pluck('id')->all())->toBe([$persistentApp->id, $nonPersistentApp->id]);
 });
+
+it('excludes a Stratum-owned standalone application from selectUnits', function (): void {
+    $ownedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-verify-1-2-standalone',
+        'compose_project' => null,
+        'metadata' => ['labels' => ['com.stratum.managed' => 'verification']],
+    ]);
+
+    $normalApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-normal',
+        'container_name' => 'normal-app',
+        'compose_project' => null,
+    ]);
+
+    $ownedItem = StorageItem::factory()->forApplication($ownedApp, 'owned_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 500]);
+    $normalItem = StorageItem::factory()->forApplication($normalApp, 'normal_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $ownedItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $normalItem->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    expect($result->first()->applications->pluck('id')->all())->toBe([$normalApp->id]);
+});
+
+it('skips a Stratum-owned application in the selectUnits fallback', function (): void {
+    $ownedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-restore-test-fallback',
+        'compose_project' => null,
+    ]);
+
+    $normalApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-normal',
+        'container_name' => 'normal-app',
+        'compose_project' => null,
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    expect($result->first()->applications->pluck('id')->all())->toBe([$normalApp->id]);
+});
+
+it('excludes a Stratum-owned application from a stack expansion in selectUnits', function (): void {
+    $persistentApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/example/app:latest',
+        'container_name' => 'myapp-web',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'compose_service' => 'web',
+    ]);
+
+    $ownedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'ghcr.io/example/verify:latest',
+        'container_name' => 'stratum-restore-test-worker',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/opt/myapp',
+        'compose_service' => 'worker',
+    ]);
+
+    $item = StorageItem::factory()->forApplication($persistentApp, 'data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    expect($result)->toHaveCount(1);
+    $unit = $result->first();
+    expect($unit->kind)->toBe(RestoreTestSubjectKind::Stack);
+    expect($unit->applications->pluck('id')->all())->toBe([$persistentApp->id]);
+});
+
+it('excludes a Stratum-owned application from select', function (): void {
+    $ownedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-verify-1-2-db',
+        'compose_project' => 'stratum-verify-1-2-db',
+    ]);
+
+    $normalApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'image' => 'img-normal',
+        'container_name' => 'normal-app',
+        'compose_project' => null,
+    ]);
+
+    $ownedItem = StorageItem::factory()->forApplication($ownedApp, 'owned_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 500]);
+    $normalItem = StorageItem::factory()->forApplication($normalApp, 'normal_data', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    Classification::factory()->persistent()->create(['storage_item_id' => $ownedItem->id]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $normalItem->id]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    expect($result->pluck('id')->all())->toBe([$normalApp->id]);
+});

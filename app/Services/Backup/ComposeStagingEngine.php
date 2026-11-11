@@ -7,6 +7,7 @@ use App\Contracts\ServerExecutor;
 use App\Models\Application;
 use App\Models\Server;
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -47,10 +48,19 @@ class ComposeStagingEngine
             ->whereJsonLength('compose_config_files', '>', 0)
             ->get();
 
-        // Filter out applications excluded by backup exclusion resolver
+        // Filter out applications excluded by backup exclusion resolver and any
+        // legacy Application row that represents Stratum's own machinery.
         $exclusionResolver = new BackupExclusionResolver;
         $exclusionSet = $exclusionResolver->forServer($server);
-        $applications = $applications->filter(fn (Application $app) => ! $exclusionSet->excludes($app))->values();
+        $applications = $applications->filter(function (Application $app) use ($exclusionSet): bool {
+            if ($exclusionSet->excludes($app)) {
+                return false;
+            }
+
+            $labels = is_array($app->metadata['labels'] ?? null) ? $app->metadata['labels'] : [];
+
+            return ! StratumOwnedContainer::isOwned($labels, (string) $app->container_name, $app->compose_project);
+        })->values();
 
         // Group applications by (compose_project, compose_working_dir)
         $groups = [];
