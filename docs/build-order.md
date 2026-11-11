@@ -887,3 +887,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-11 task-867 Pin the stratum_run builder-to-rewriter handoff
 - 2026-11-11 task-868 Make InFlightReaper own the stale verification rows
 - 2026-11-11 task-869 Align the ownership docs with the classifier
+- 2026-11-11 task-870 Give the unverifiable reason one home per unit

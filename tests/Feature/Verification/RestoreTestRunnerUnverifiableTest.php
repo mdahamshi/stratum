@@ -168,7 +168,7 @@ it('marks a stack unverifiable without restoring and still passes the run when a
 
     foreach ($stackChildren as $stackChild) {
         expect($stackChild->status)->toBe(VerificationRunApplicationStatus::UNVERIFIABLE)
-            ->and($stackChild->error)->toContain('Provide it as an excluded-mount source when deploying the restored stack.')
+            ->and($stackChild->error)->toBeNull()
             ->and($stackChild->health_check)->toBeNull()
             ->and($stackChild->rto_seconds)->toBeNull()
             ->and($stackChild->failure_class)->toBeNull()

@@ -531,7 +531,7 @@ class RestoreTestRunner
         foreach ($children as $childRow) {
             $childRow->update([
                 'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
-                'error' => $error,
+                'error' => $stack !== null ? null : $error,
                 'health_check' => null,
                 'rto_seconds' => null,
                 'failure_class' => null,
