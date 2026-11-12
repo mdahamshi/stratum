@@ -88,15 +88,15 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 // compose_service, passed in via the project or the service entry.
                 $backupImageId = $this->backupImageIdFor($project, $service, $name);
 
+                $message = "Built image {$image} on the source host no longer matches this backup (backup-time image id ".($backupImageId ?? 'unknown').') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.';
+
                 $inspectResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image));
                 $isBuiltImage = ! str_contains($image, '@sha256:');
 
                 if ($isBuiltImage) {
                     if ($inspectResult->failed()) {
                         // Missing locally built image -> unverifiable, not pulled.
-                        throw new BuiltImageFidelityException(
-                            "Built image {$image} on the source host no longer matches this backup (backup-time image id ".($backupImageId ?? 'unknown').') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.'
-                        );
+                        throw new BuiltImageFidelityException($message);
                     }
 
                     // Resolve the host image's id.
@@ -107,9 +107,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                         || $hostImageId === null
                         || $hostImageId === ''
                         || $hostImageId !== $backupImageId) {
-                        throw new BuiltImageFidelityException(
-                            "Built image {$image} on the source host no longer matches this backup (backup-time image id ".($backupImageId ?? 'unknown').') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.'
-                        );
+                        throw new BuiltImageFidelityException($message);
                     }
 
                     // Exact backup-time bytes: keep the reference, do not pull.
