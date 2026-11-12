@@ -21,6 +21,70 @@ beforeEach(function (): void {
     $this->server = Server::factory()->create(['user_id' => $this->user->id, 'name' => 'Source Server']);
 });
 
+/**
+ * Build a plan item whose classification has the given data nature.
+ *
+ * Collapses the repeated plan + app + storage + classification + item
+ * fixture into one helper. A null nature produces an item with a null
+ * classification_id.
+ */
+function classifiedItem(?DataNature $nature = null, array $overrides = []): BackupPlanItem
+{
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Source Server']);
+
+    $plan = BackupPlan::factory()->create(array_merge(
+        ['server_id' => $server->id],
+        $overrides['plan'] ?? [],
+    ));
+
+    $app = Application::factory()->create(array_merge(
+        [
+            'server_id' => $server->id,
+            'compose_project' => 'web-app',
+            'image' => 'nginx:latest',
+        ],
+        $overrides['app'] ?? [],
+    ));
+
+    $storage = StorageItem::factory()->create(array_merge(
+        [
+            'server_id' => $server->id,
+            'application_id' => $app->id,
+            'mount_path' => '/var/www/html',
+            'host_path' => '/opt/web/data',
+            'mount_type' => MountType::BIND,
+        ],
+        $overrides['storage'] ?? [],
+    ));
+
+    $classificationId = null;
+    if ($nature !== null) {
+        $factory = match ($nature) {
+            DataNature::PERSISTENT => Classification::factory()->persistent(),
+            DataNature::DERIVED => Classification::factory()->derived(),
+            DataNature::UNRESOLVED => Classification::factory()->unresolved(),
+            default => Classification::factory(),
+        };
+        $classification = $factory->create(array_merge(
+            ['storage_item_id' => $storage->id, 'data_nature' => $nature],
+            $overrides['classification'] ?? [],
+        ));
+        $classificationId = $classification->id;
+    }
+
+    return BackupPlanItem::factory()->create(array_merge(
+        [
+            'plan_id' => $plan->id,
+            'storage_item_id' => $storage->id,
+            'classification_id' => $classificationId,
+            'policy' => Policy::SKIP,
+            'included' => false,
+        ],
+        $overrides['item'] ?? [],
+    ));
+}
+
 it('includes a SKIP bind item whose compose project has a verified manifest entry', function (): void {
     $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
 
@@ -135,161 +199,50 @@ it('counts a manifest entry with no status key as staged', function (): void {
 });
 
 it('returns false for a REGENERATABLE item', function (): void {
-    $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
-
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'compose_project' => 'web-app',
-        'image' => 'nginx:latest',
-    ]);
-
-    $storage = StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/var/www/html',
-        'host_path' => '/opt/web/data',
-        'mount_type' => MountType::BIND,
-    ]);
-
-    $classification = Classification::factory()->create([
-        'storage_item_id' => $storage->id,
-        'data_nature' => DataNature::REGENERATABLE,
-    ]);
-
-    $item = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storage->id,
-        'classification_id' => $classification->id,
-        'policy' => Policy::SKIP,
-        'included' => false,
-    ]);
+    $item = classifiedItem(DataNature::REGENERATABLE);
 
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
 });
 
 it('returns false for a DERIVED item', function (): void {
-    $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
-
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'compose_project' => 'web-app',
-        'image' => 'nginx:latest',
-    ]);
-
-    $storage = StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/var/www/html',
-        'host_path' => '/opt/web/data',
-        'mount_type' => MountType::BIND,
-    ]);
-
-    $classification = Classification::factory()->derived()->create([
-        'storage_item_id' => $storage->id,
-    ]);
-
-    $item = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storage->id,
-        'classification_id' => $classification->id,
-        'policy' => Policy::SKIP,
-        'included' => false,
-    ]);
+    $item = classifiedItem(DataNature::DERIVED);
 
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
 });
 
 it('returns true for a PERSISTENT item', function (): void {
-    $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
+    $item = classifiedItem(DataNature::PERSISTENT);
 
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'compose_project' => 'web-app',
-        'image' => 'nginx:latest',
-    ]);
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
+});
 
-    $storage = StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/var/www/html',
-        'host_path' => '/opt/web/data',
-        'mount_type' => MountType::BIND,
-    ]);
+it('returns true for a NOT_BACKABLE item', function (): void {
+    $item = classifiedItem(DataNature::NOT_BACKABLE);
 
-    $classification = Classification::factory()->persistent()->create([
-        'storage_item_id' => $storage->id,
-    ]);
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
+});
 
-    $item = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storage->id,
-        'classification_id' => $classification->id,
-        'policy' => Policy::SKIP,
-        'included' => false,
-    ]);
+it('returns true for an UNRESOLVED item', function (): void {
+    $item = classifiedItem(DataNature::UNRESOLVED);
 
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
 });
 
 it('returns true for a null classification', function (): void {
-    $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
-
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'compose_project' => 'web-app',
-        'image' => 'nginx:latest',
-    ]);
-
-    $storage = StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/var/www/html',
-        'host_path' => '/opt/web/data',
-        'mount_type' => MountType::BIND,
-    ]);
-
-    $item = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storage->id,
-        'classification_id' => null,
-        'policy' => Policy::SKIP,
-        'included' => false,
-    ]);
+    $item = classifiedItem(null);
 
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
 });
 
-it('returns true for a missing classification row', function (): void {
-    $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
+it('a classification deleted after the item was created still requires a user deploy source', function (): void {
+    $item = classifiedItem(DataNature::PERSISTENT);
 
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'compose_project' => 'web-app',
-        'image' => 'nginx:latest',
-    ]);
+    $classificationId = $item->classification_id;
+    Classification::destroy($classificationId);
 
-    $storage = StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'mount_path' => '/var/www/html',
-        'host_path' => '/opt/web/data',
-        'mount_type' => MountType::BIND,
-    ]);
-
-    $classification = Classification::factory()->create(['storage_item_id' => $storage->id]);
-
-    $item = BackupPlanItem::factory()->create([
-        'plan_id' => $plan->id,
-        'storage_item_id' => $storage->id,
-        'classification_id' => $classification->id,
-        'policy' => Policy::SKIP,
-        'included' => false,
-    ]);
-
-    DB::statement('ALTER TABLE backup_plan_items DISABLE TRIGGER ALL');
-    $item->update(['classification_id' => 999999]);
-    DB::statement('ALTER TABLE backup_plan_items ENABLE TRIGGER ALL');
     $item = $item->fresh();
+
+    expect($item->classification_id)->toBeNull();
 
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
 });

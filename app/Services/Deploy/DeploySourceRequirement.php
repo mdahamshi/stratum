@@ -26,9 +26,11 @@ use Illuminate\Support\Collection;
  * Auto-resolve union: items whose classification data_nature is REGENERATABLE
  * or DERIVED are auto-resolvable (the deploy creates an empty system directory
  * and the app rebuilds it) and do NOT require a user-provided deploy source.
- * PERSISTENT, UNRESOLVED, NOT_BACKABLE, a null classification, and a missing
- * classification row all require a user source (a null/missing classification
- * is treated as persistent per the task-895 convention).
+ * PERSISTENT, UNRESOLVED, NOT_BACKABLE, and a null classification all require
+ * a user source (a null classification is treated as persistent per the
+ * task-895 convention; a dangling classification_id resolves to the same null
+ * via the FK's nullOnDelete, so the two states are indistinguishable at load
+ * time).
  */
 final class DeploySourceRequirement
 {
@@ -134,9 +136,10 @@ final class DeploySourceRequirement
      * Auto-resolvable (no user source needed): data_nature REGENERATABLE or
      * DERIVED — the deploy creates an empty system directory and the app
      * rebuilds it. All other natures (PERSISTENT, UNRESOLVED, NOT_BACKABLE)
-     * require a user source. A null classification or a missing classification
-     * row is treated as persistent (task-895 convention) and therefore
-     * requires a user source.
+     * require a user source. A null classification is treated as persistent
+     * (task-895 convention) and therefore requires a user source; a dangling
+     * classification_id resolves to the same null via the FK's nullOnDelete, so
+     * the two states are indistinguishable at load time.
      */
     public function requiresUserDeploySource(BackupPlanItem $item): bool
     {

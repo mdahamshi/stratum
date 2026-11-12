@@ -930,3 +930,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-907 Hoist the deploy-source service and eager-load classifications
 - 2026-11-13 task-908 Construct RootTree once per deployer instance
 - 2026-11-13 task-909 Home the in-flight restore statuses on RestoreStatus
+- 2026-11-13 task-910 Complete the deploy-source predicate test coverage
