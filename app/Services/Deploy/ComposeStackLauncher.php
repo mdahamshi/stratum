@@ -85,7 +85,7 @@ final class ComposeStackLauncher
      */
     public function pull(Server $target, array $project, ?array $services = null): void
     {
-        $containerName = 'stratum-deploy-pull-'.$project['slug'].'-'.uniqid();
+        $containerName = $this->helperContainerName('pull', $project['slug']).'-'.uniqid();
         $subcommand = 'pull';
         if ($services !== null) {
             $subcommand .= ' '.implode(' ', $services);
@@ -131,7 +131,7 @@ final class ComposeStackLauncher
      */
     public function up(Server $target, array $project): void
     {
-        $containerName = 'stratum-deploy-up-'.$project['slug'].'-'.uniqid();
+        $containerName = $this->helperContainerName('up', $project['slug']).'-'.uniqid();
         $upCmd = $this->compose->build($project, 'up -d', true, $containerName);
 
         $pollOptions = PollOptions::simple(
@@ -215,6 +215,18 @@ final class ComposeStackLauncher
         }
 
         return implode("\n", $lines);
+    }
+
+    /**
+     * Build the name of a detached helper container for a pull or up run.
+     */
+    private function helperContainerName(string $kind, string $slug): string
+    {
+        return match ($kind) {
+            'pull' => 'stratum-deploy-pull-'.$slug,
+            'up' => 'stratum-deploy-up-'.$slug,
+            default => throw new \InvalidArgumentException("Unknown helper container kind: {$kind}"),
+        };
     }
 
     /**
