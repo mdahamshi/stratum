@@ -423,6 +423,73 @@ class RestoreTestRunner
         $checkRestoreSafety = $child->id === $firstChildId;
 
         if ($child->verification_run_stack_id !== null) {
+            // Compose-capture gate: a stack whose compose definition was never
+            // captured at backup time (capture status failed or absent) cannot
+            // be verified - record it unverifiable with the capture reason
+            // instead of failing the run (extends the task-861 semantics).
+            // Only the real project-inputs service can throw "No manifest
+            // compose entry found", so the gate applies there; mocked inputs
+            // (tests) bypass it and keep their existing flow.
+            if ($this->stackProjectInputs instanceof StackVerificationProjectInputs) {
+                $manifestComposeFiles = $backup->manifest['compose_files'] ?? [];
+
+                $tuple = (new StackProjectResolver)->resolve($unitApplications, $manifestComposeFiles);
+                $subjectProject = $tuple['projectName'];
+                $subjectWorkingDir = $tuple['workingDir'];
+
+                $scopedComposeFiles = (new ManifestComposeScope)->scope($manifestComposeFiles, $subjectProject, $subjectWorkingDir);
+
+                if ($scopedComposeFiles === []) {
+                    $failedReason = null;
+
+                    foreach ($manifestComposeFiles as $entry) {
+                        if (! is_array($entry)) {
+                            continue;
+                        }
+
+                        $entryProject = $entry['project'] ?? null;
+                        if ($entryProject === null) {
+                            $entryProject = '';
+                        }
+                        if ((string) $entryProject !== $subjectProject) {
+                            continue;
+                        }
+
+                        $entryWorkingDir = $entry['working_dir'] ?? null;
+                        if ($entryWorkingDir === null) {
+                            $entryWorkingDir = '';
+                        }
+                        $entryWorkingDir = (string) $entryWorkingDir;
+
+                        if ($subjectWorkingDir !== '' && $entryWorkingDir !== $subjectWorkingDir) {
+                            continue;
+                        }
+
+                        if (($entry['status'] ?? 'ok') !== 'failed') {
+                            continue;
+                        }
+
+                        $reason = $entry['reason'] ?? null;
+                        if (is_string($reason) && $reason !== '') {
+                            $failedReason = $reason;
+                            break;
+                        }
+                    }
+
+                    $remedy = 'The compose source is not on disk at backup time (for example Coolify Docker-Compose resource deployments keep it in Coolify\'s database) - verify this unit by deploying it with its compose files present on disk, or exclude it from verification.';
+
+                    $reason = 'Stack compose files were not captured for project '.$subjectProject.' working dir '.$subjectWorkingDir;
+
+                    if ($failedReason !== null) {
+                        $reason .= ' ('.$failedReason.')';
+                    }
+
+                    $reason .= ' '.$remedy;
+
+                    return $this->markUnitUnverifiable($run, $child, [['path' => $subjectWorkingDir, 'reason' => $reason]]);
+                }
+            }
+
             return $this->verifyStack($run, $child, $server, $backup, $snapshotPaths, $checkRestoreSafety);
         }
 
