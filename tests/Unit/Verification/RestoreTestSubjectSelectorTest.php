@@ -18,6 +18,25 @@ beforeEach(function (): void {
     $this->server = Server::factory()->create();
 });
 
+function ownedFixture(Server $server): Application
+{
+    return Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'img-owned',
+        'container_name' => 'stratum-restore-test-fallback',
+        'compose_project' => null,
+    ]);
+}
+
+function normalFixture(Server $server): Application
+{
+    return Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'img-normal',
+        'container_name' => 'normal-app',
+        'compose_project' => null,
+    ]);
+}
 it('returns every PERSISTENT application in largest-item order', function (): void {
     $appA = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-a']);
     $appB = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-b']);
@@ -539,19 +558,9 @@ it('excludes a Stratum-owned standalone application from selectUnits', function 
 });
 
 it('skips a Stratum-owned application in the selectUnits fallback', function (): void {
-    $ownedApp = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'image' => 'img-owned',
-        'container_name' => 'stratum-restore-test-fallback',
-        'compose_project' => null,
-    ]);
+    $ownedApp = ownedFixture($this->server);
 
-    $normalApp = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'image' => 'img-normal',
-        'container_name' => 'normal-app',
-        'compose_project' => null,
-    ]);
+    $normalApp = normalFixture($this->server);
 
     $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
 
@@ -623,19 +632,9 @@ it('excludes a Stratum-owned application from select', function (): void {
 });
 
 it('excludes an owned image-bearing row in the select() fallback when it precedes a normal row', function (): void {
-    $ownedApp = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'image' => 'img-owned',
-        'container_name' => 'stratum-restore-test-fallback',
-        'compose_project' => null,
-    ]);
+    $ownedApp = ownedFixture($this->server);
 
-    $normalApp = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'image' => 'img-normal',
-        'container_name' => 'normal-app',
-        'compose_project' => null,
-    ]);
+    $normalApp = normalFixture($this->server);
 
     $result = (new RestoreTestSubjectSelector)->select($this->server);
 
@@ -643,12 +642,7 @@ it('excludes an owned image-bearing row in the select() fallback when it precede
 });
 
 it('returns empty from select() fallback when only an owned row exists', function (): void {
-    Application::factory()->create([
-        'server_id' => $this->server->id,
-        'image' => 'img-owned',
-        'container_name' => 'stratum-restore-test-fallback',
-        'compose_project' => null,
-    ]);
+    ownedFixture($this->server);
 
     $result = (new RestoreTestSubjectSelector)->select($this->server);
 

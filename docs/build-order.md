@@ -897,3 +897,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-877 Document build-only service handling in the verification model
 - 2026-11-12 task-881 Pull only missing images in stack verification
 - 2026-11-12 task-878 Deduplicate the owned-row discovery tests
+- 2026-11-12 task-879 One home for the selector-test fixture pair
