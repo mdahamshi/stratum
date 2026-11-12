@@ -4911,9 +4911,14 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // First call: mkdir -p /nonexistent/path/on/target -> fails
+            // test -e (missing) -> source probe (dir) -> mkdir -p (fails) -> RootTree prepare (fails)
             $executor->responses = [
-                new CommandResult(1, '', 'No such file or directory'),
+                new CommandResult(1, '', ''), // test -e: path missing on target
+                new CommandResult(0, "dir\n", ''), // source probe
+                new CommandResult(1, '', 'No such file or directory'), // mkdir -p fails
+                new CommandResult(0, "1000\n", ''), // id -u
+                new CommandResult(0, "1000\n", ''), // id -g
+                new CommandResult(1, '', 'permission denied'), // docker run fails
             ];
             $setup = createSuccessfulDeployer($executor);
             $deployer = $setup['deployer'];
@@ -4958,8 +4963,10 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // mkdir -p creates the (previously absent) path; then read compose file
+            // test -e (missing) -> source probe (dir) -> mkdir -p creates -> read compose file
             $executor->responses = [
+                new CommandResult(1, '', ''),
+                new CommandResult(0, "dir\n", ''),
                 new CommandResult(0, '', ''),
                 new CommandResult(0, 'services:\\n  web:\\n    image: nginx\\n    volumes:\\n      - /data/web-content:/var/www/html\\n', ''),
             ];
@@ -5018,8 +5025,10 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $executor = new DeployRecordingExecutor;
             $autoPath = '/mnt/deploy/excluded-sources/'.$bindStorage->id;
-            // mkdir -p on the auto path; then read compose file
+            // test -e (missing) -> source probe (dir) -> mkdir -p on the auto path; then read compose file
             $executor->responses = [
+                new CommandResult(1, '', ''),
+                new CommandResult(0, "dir\n", ''),
                 new CommandResult(0, '', ''),
                 new CommandResult(0, 'services:\\n  web:\\n    image: nginx\\n    volumes:\\n      - /data/web-content:/var/www/html\\n', ''),
             ];
@@ -5069,11 +5078,12 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // First call: mkdir -p /mnt/external/data/web-content -> succeeds
-            // Second call: read compose file
+            // test -e (missing) -> source probe (dir) -> mkdir -p (succeeds) -> read compose file
             $executor->responses = [
-                new CommandResult(0, '', ''),
-                new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n", ''),
+                new CommandResult(1, '', ''), // test -e
+                new CommandResult(0, "dir\n", ''), // source probe
+                new CommandResult(0, '', ''), // mkdir -p
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n", ''), // compose
             ];
             $setup = createSuccessfulDeployer($executor);
             $deployer = $setup['deployer'];
@@ -5251,11 +5261,13 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $compose = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n";
 
-            // Main executor: mkdir -p on the provided path, then cat the restored compose file
+            // Main executor: test -e -> source probe -> mkdir -p on the provided path, then cat the restored compose file
             $executor = new DeployRecordingExecutor;
             $executor->responses = [
-                new CommandResult(0, '', ''),
-                new CommandResult(0, $compose, ''),
+                new CommandResult(1, '', ''), // test -e
+                new CommandResult(0, "dir\n", ''), // source probe
+                new CommandResult(0, '', ''), // mkdir -p
+                new CommandResult(0, $compose, ''), // cat compose
             ];
 
             // Bundle executor records the staging commands (mkdir, cat, printf, bind moves)
@@ -5323,6 +5335,221 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $mvCommands = $commands->filter(fn ($cmd) => str_contains($cmd, 'mv '.$providedQuoted))->values();
             expect($mvCommands)->toHaveCount(1);
             expect($mvCommands[0])->toContain('mv '.$providedQuoted.' '.$providedQuoted);
+        });
+
+        it('(a) file bind existing on target resolves without mkdir or RootTree', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/etc/localtime',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(0, '', ''), // test -e: exists
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''), // compose
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p '.ShellQuote::quote('/etc/localtime'))))->toHaveCount(0);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, '--entrypoint sh') && str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
+        });
+
+        it('(b) file bind missing on target with source probe file yields unresolved containing the excluded mount is a file', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/file',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "file\n", ''), // source probe
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain('the excluded mount is a file');
+        });
+
+        it('(c) directory mount missing, source probe dir, mkdir fails, RootTree prepare succeeds resolves', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dir',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "dir\n", ''), // source probe
+                new CommandResult(1, '', 'Permission denied'), // mkdir -p fails
+                new CommandResult(0, "1000\n", ''), // id -u
+                new CommandResult(0, "1000\n", ''), // id -g
+                new CommandResult(0, '', ''), // docker run succeeds
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''), // compose
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p '.ShellQuote::quote('/target/missing/dir'))))->toHaveCount(1);
+            $rootTreePrepares = collect($executor->executed)->filter(fn ($c) => str_contains($c['command'], '--entrypoint sh') && str_contains($c['command'], '/target/missing/dir'))->values();
+            expect($rootTreePrepares)->toHaveCount(1);
+        });
+
+        it('(d) directory mount, mkdir fails and RootTree prepare returns false yields composed boundary-fallback reason', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dir2',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $mkdirStderr = "mkdir: cannot create directory '/target/missing/dir2': Permission denied";
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "missing\n", ''), // source probe
+                new CommandResult(1, '', $mkdirStderr), // mkdir -p fails
+                new CommandResult(0, "1000\n", ''), // id -u
+                new CommandResult(0, "1000\n", ''), // id -g
+                new CommandResult(1, '', 'permission denied'), // docker run fails
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain(
+                'cannot create /target/missing/dir2: mkdir failed ('.$mkdirStderr.'); boundary prep (root container) also failed'
+            );
+            // The plain mkdir's stderr must survive into the deployment error so the
+            // dropped-stderr regression cannot return.
+            expect($deployment->error)->toContain($mkdirStderr);
+        });
+
+        it('(e) source probe missing follows the directory branch', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dir3',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "missing\n", ''), // source probe
+                new CommandResult(0, '', ''), // mkdir -p succeeds
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''), // compose
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
         });
     });
 

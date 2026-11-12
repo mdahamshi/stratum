@@ -916,3 +916,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-896 Hide regenerable deploy-source inputs and hint persistent ones on the migrate wizard
 - 2026-11-12 task-897 Render migrate-page diagnostics wrapping instead of truncating
 - 2026-11-12 task-899 One home for the deploy-source semantics (REGENERATABLE and DERIVED auto-resolve)
+- 2026-11-12 task-903 Resolve excluded mounts with exists-or-create truth: file binds and RootTree boundary prep

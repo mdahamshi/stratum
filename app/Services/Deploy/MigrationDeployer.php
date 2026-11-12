@@ -2,6 +2,7 @@
 
 namespace App\Services\Deploy;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Data\Deploy\UnresolvedExcludedMount;
 use App\Enums\DeploymentPhase;
@@ -13,6 +14,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Shared\ComposeInputResolver;
+use App\Services\Shared\RootTree;
 use App\Support\ShellQuote;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
@@ -311,23 +313,58 @@ class MigrationDeployer
                 $path = $deploySourcePath;
             }
 
-            // Create the resolved path on the target server (mkdir -p)
+            // Resolve the path with exists-or-create truth (task-903):
+            // Step 1: an existing path of ANY type (directory, file, socket) resolves.
             $quotedPath = ShellQuote::quote($path);
-            $result = $this->executor->execute($target, "mkdir -p {$quotedPath}");
+            $existsResult = $this->executor->execute($target, "test -e {$quotedPath}");
+            if ($existsResult->successful()) {
+                $resolved[$item->storage_item_id] = $path;
 
-            if ($result->failed()) {
-                $error = trim($result->stderr) !== '' ? trim($result->stderr) : trim($result->stdout);
+                continue;
+            }
+
+            // Step 2: path missing on target — probe the mount's type on the SOURCE server.
+            $quotedHostPath = ShellQuote::quote($hostPath);
+            $probeResult = $this->executor->execute(
+                $restore->backup->server,
+                "if test -d {$quotedHostPath}; then echo dir; elif test -e {$quotedHostPath}; then echo file; else echo missing; fi"
+            );
+            $sourceType = trim($probeResult->stdout);
+
+            // Step 4: file mount (source answers 'file') blocks truthfully.
+            if ($sourceType === 'file') {
                 $unresolved[] = new UnresolvedExcludedMount(
                     application: $applicationName,
                     mountPath: $mountPath,
                     hostPath: $hostPath,
-                    reason: "cannot create {$path}: {$error}",
+                    reason: "the excluded mount is a file ({$hostPath}) and the path does not exist on the target — place the file there",
                 );
 
                 continue;
             }
 
-            $resolved[$item->storage_item_id] = $path;
+            // Step 3: directory mount (source answers 'dir' or 'missing') — create.
+            $mkdirResult = $this->executor->execute($target, "mkdir -p {$quotedPath}");
+            if ($mkdirResult->successful()) {
+                $resolved[$item->storage_item_id] = $path;
+
+                continue;
+            }
+
+            // Plain mkdir denied — try sanctioned root-container boundary prep.
+            $rootTree = new RootTree($this->executor);
+            if ($rootTree->prepare($target, $path)) {
+                $resolved[$item->storage_item_id] = $path;
+
+                continue;
+            }
+
+            $unresolved[] = new UnresolvedExcludedMount(
+                application: $applicationName,
+                mountPath: $mountPath,
+                hostPath: $hostPath,
+                reason: $this->boundaryFallbackFailureReason($path, $mkdirResult),
+            );
         }
 
         if ($unresolved !== []) {
@@ -337,6 +374,25 @@ class MigrationDeployer
         }
 
         return $resolved;
+    }
+
+    /**
+     * Compose the unresolved reason for a directory mount whose plain `mkdir -p`
+     * failed and whose root-container boundary prep also failed.
+     *
+     * Asserts only observed facts: the mkdir failure detail (its stderr, or its
+     * exit code when stderr is empty) and that boundary prep failed. It never
+     * asserts a cause (e.g. permission denied) the code did not observe.
+     */
+    private function boundaryFallbackFailureReason(string $path, CommandResult $mkdirResult): string
+    {
+        $detail = trim($mkdirResult->stderr);
+
+        if ($detail === '') {
+            $detail = "exit code {$mkdirResult->exitCode}";
+        }
+
+        return "cannot create {$path}: mkdir failed ({$detail}); boundary prep (root container) also failed";
     }
 
     /**
