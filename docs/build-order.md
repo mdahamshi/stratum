@@ -923,3 +923,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-904 Unanswerable source probes block truthfully
 - 2026-11-12 task-905 Contain transport failures in excluded-mount resolution
 - 2026-11-12 task-906 The history card polls from the moment a migration is confirmed
+- 2026-11-12 task-917 Make the destination-kit repository assertion order-deterministic
