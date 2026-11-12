@@ -933,3 +933,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-910 Complete the deploy-source predicate test coverage
 - 2026-11-13 task-911 Harden the resolution-sequence tests
 - 2026-11-13 task-912 Announce running-migration progress to assistive tech
+- 2026-11-13 task-913 Gate the per-completed-row poll while a migration runs

@@ -1437,7 +1437,7 @@ new #[Title('Migrate')] class extends Component {
                                 @endif
 
                                 {{-- Deployment block --}}
-                                <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" wire:poll.5s>
+                                <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" @if (!$this->hasRunningMigration) wire:poll.5s @endif data-test="deployment-block">
                                     @php
                                         $deployments = $restore->deployments;
                                         $labels = $this->composeProjectLabelsFor($restore);

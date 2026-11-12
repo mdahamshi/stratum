@@ -2551,3 +2551,46 @@ test('a queued migration row keeps wire:poll on the container', function (): voi
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeTrue('expected wire:poll.5s on queued migration container');
 });
+
+/**
+ * Test: while a migration runs, a completed row's deployment block does NOT carry wire:poll.5s.
+ */
+test('completed row deployment block does not carry wire:poll while a migration runs', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    $completedRestore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $completedRestore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SUCCEEDED,
+        'phase' => DeploymentPhase::START,
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $block = $xpath->query('//div[@data-test="deployment-row"]/ancestor::div[contains(@class, "border-t")][1]')->item(0);
+    expect($block)->not->toBeNull('completed row deployment block not found');
+    expect($block->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s on completed row deployment block while a migration runs');
+});
