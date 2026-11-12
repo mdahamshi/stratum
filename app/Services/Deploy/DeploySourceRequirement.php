@@ -2,6 +2,7 @@
 
 namespace App\Services\Deploy;
 
+use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Models\BackupPlan;
@@ -21,6 +22,13 @@ use Illuminate\Support\Collection;
  *   status counts as staged); only entries with status 'failed' are excluded.
  * - The item is one the planner applies (database volumes skipped by
  *   includeDatabaseVolumes for labelled projects excluded)
+ *
+ * Auto-resolve union: items whose classification data_nature is REGENERATABLE
+ * or DERIVED are auto-resolvable (the deploy creates an empty system directory
+ * and the app rebuilds it) and do NOT require a user-provided deploy source.
+ * PERSISTENT, UNRESOLVED, NOT_BACKABLE, a null classification, and a missing
+ * classification row all require a user source (a null/missing classification
+ * is treated as persistent per the task-895 convention).
  */
 final class DeploySourceRequirement
 {
@@ -118,5 +126,26 @@ final class DeploySourceRequirement
 
             return true;
         })->values();
+    }
+
+    /**
+     * Whether a plan item requires a user-provided deploy source path.
+     *
+     * Auto-resolvable (no user source needed): data_nature REGENERATABLE or
+     * DERIVED — the deploy creates an empty system directory and the app
+     * rebuilds it. All other natures (PERSISTENT, UNRESOLVED, NOT_BACKABLE)
+     * require a user source. A null classification or a missing classification
+     * row is treated as persistent (task-895 convention) and therefore
+     * requires a user source.
+     */
+    public function requiresUserDeploySource(BackupPlanItem $item): bool
+    {
+        $classification = $item->classification;
+
+        if ($classification === null) {
+            return true;
+        }
+
+        return ! in_array($classification->data_nature, [DataNature::REGENERATABLE, DataNature::DERIVED], true);
     }
 }

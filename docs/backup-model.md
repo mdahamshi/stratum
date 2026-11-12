@@ -335,7 +335,7 @@ When a migration restore opts into deployment (`deploy_after_restore = true`), m
 
 **Block on missing or uncreatable source.** At deploy time (`MigrationDeployer::resolveExcludedSourcePaths()`), for every plan item that requires a deploy source:
 
-- Regenerable excluded mounts (classification `data_nature` = `REGENERATABLE`) need no deploy source: they are auto-resolved to `<deployRoot>/excluded-sources/<storage_item_id>`, a fresh system-owned empty directory under the deploy root (`deploy_source_path` is ignored even when a stale value is persisted).
+- Regenerable and derived excluded mounts (classification `data_nature` = `REGENERATABLE` or `DERIVED`) need no deploy source: both are rebuildable by design (classification-model.md §0.1), so they are auto-resolved to `<deployRoot>/excluded-sources/<storage_item_id>`, a fresh system-owned empty directory under the deploy root (`deploy_source_path` is ignored even when a stale value is persisted). Persistent and unclassified (null/missing classification) mounts keep the user-path requirement.
 - If a persistent item's `deploy_source_path` is not set (null or empty), the deployment is blocked.
 - For every required item (persistent with a provided path, regenerable with the auto path), the path is created on the target with `mkdir -p` over `ServerExecutor`; if creation fails, the deployment is blocked.
 

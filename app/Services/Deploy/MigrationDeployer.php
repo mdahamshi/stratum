@@ -4,7 +4,6 @@ namespace App\Services\Deploy;
 
 use App\Contracts\ServerExecutor;
 use App\Data\Deploy\UnresolvedExcludedMount;
-use App\Enums\DataNature;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
@@ -288,13 +287,12 @@ class MigrationDeployer
             $mountPath = $storageItem->mount_path;
             $hostPath = $storageItem->host_path;
 
-            // REGENERATABLE items auto-resolve to a system-owned empty directory under
+            // Items that do not require a user deploy source (REGENERATABLE or
+            // DERIVED) auto-resolve to a system-owned empty directory under
             // the deploy root; deploy_source_path is ignored even when stale.
-            $classification = $item->classification;
-            $isRegenerable = $classification !== null
-                && $classification->data_nature === DataNature::REGENERATABLE;
+            $requiresUserSource = (new DeploySourceRequirement)->requiresUserDeploySource($item);
 
-            if ($isRegenerable) {
+            if (! $requiresUserSource) {
                 $path = $deployRoot.'/excluded-sources/'.$item->storage_item_id;
             } else {
                 $deploySourcePath = $item->deploy_source_path;

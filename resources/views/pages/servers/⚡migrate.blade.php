@@ -3,7 +3,6 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
-use App\Enums\DataNature;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\Policy;
@@ -339,7 +338,7 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function unresolvedDeploySources(): Collection
     {
-        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => $item->classification?->data_nature !== DataNature::REGENERATABLE && empty($this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))))->values();
+        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => new DeploySourceRequirement()->requiresUserDeploySource($item) && empty($this->effectiveDeploySourcePath($item)))->values();
     }
 
     /**
@@ -405,10 +404,28 @@ new #[Title('Migrate')] class extends Component {
     private function seedDeploySourcePaths(): void
     {
         foreach ($this->deploySourceItems as $item) {
+            if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
+                continue;
+            }
             if (!array_key_exists($item->id, $this->deploySourcePaths)) {
-                $this->deploySourcePaths[$item->id] = $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '');
+                $this->deploySourcePaths[$item->id] = $this->effectiveDeploySourcePath($item);
             }
         }
+    }
+
+    /**
+     * Effective deploy source path for a plan item: empty string when no
+     * user deploy source is required (REGENERATABLE or DERIVED); otherwise
+     * the user-typed/persisted value, falling back to the storage item host
+     * path, then empty string.
+     */
+    private function effectiveDeploySourcePath(BackupPlanItem $item): string
+    {
+        if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
+            return '';
+        }
+
+        return $this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''));
     }
 
     /**
@@ -586,13 +603,13 @@ new #[Title('Migrate')] class extends Component {
         // string) for every item the user hasn't edited, then re-check: a
         // typed path or a storage host_path resolves the source item.
         foreach ($this->deploySourceItems as $item) {
-            // REGENERATABLE items auto-resolve to a system-created path and
-            // need no persisted deploy source path — skip them here.
-            if ($item->classification?->data_nature === DataNature::REGENERATABLE) {
+            // Items that need no user deploy source (REGENERATABLE or DERIVED)
+            // auto-resolve to a system-created path — skip them here.
+            if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
                 continue;
             }
 
-            $effective = $this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''));
+            $effective = $this->effectiveDeploySourcePath($item);
 
             if ($item->deploy_source_path !== $effective) {
                 $item->update(['deploy_source_path' => $effective]);
@@ -883,10 +900,10 @@ new #[Title('Migrate')] class extends Component {
                                                 @endif
                                             </flux:table.cell>
                                             <flux:table.cell>
-                                                @if ($this->deploySourceItems->contains('id', $item->id) && $item->classification?->data_nature !== \App\Enums\DataNature::REGENERATABLE)
+                                                @if ($this->deploySourceItems->contains('id', $item->id) && new DeploySourceRequirement()->requiresUserDeploySource($item))
                                                     {{-- Deploy source input for SKIP/EXCLUDE items that require a deploy source --}}
                                                     <flux:field>
-                                                        <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
+                                                        <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->effectiveDeploySourcePath($item)" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
                                                     </flux:field>
                                                 @elseif (in_array($item->policy, [Policy::SKIP, Policy::EXCLUDE]) && !$item->included)
                                                     {{-- SKIP/EXCLUDE items that don't require a deploy source --}}
@@ -997,7 +1014,7 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:table.columns>
                                 <flux:table.rows>
                                     @foreach ($this->deploySourceItems as $item)
-                                        @if ($item->classification?->data_nature === \App\Enums\DataNature::REGENERATABLE)
+                                        @if (!new DeploySourceRequirement()->requiresUserDeploySource($item))
                                             @continue
                                         @endif
                                         <flux:table.row :key="$item->id">
@@ -1010,7 +1027,7 @@ new #[Title('Migrate')] class extends Component {
                                             </flux:table.cell>
                                             <flux:table.cell>
                                                 <flux:field>
-                                                    <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
+                                                    <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->effectiveDeploySourcePath($item)" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
                                                 </flux:field>
                                             </flux:table.cell>
                                         </flux:table.row>
