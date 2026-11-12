@@ -901,3 +901,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-880 Own the helper container naming literals
 - 2026-11-12 task-882 Record stack units with failed compose capture as unverifiable
 - 2026-11-12 task-883 Pin built-image fidelity in stack verification
+- 2026-11-12 task-884 Home the failed-capture reason lookup on ManifestComposeScope

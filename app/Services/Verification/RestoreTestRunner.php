@@ -441,41 +441,7 @@ class RestoreTestRunner
                 $scopedComposeFiles = (new ManifestComposeScope)->scope($manifestComposeFiles, $subjectProject, $subjectWorkingDir);
 
                 if ($scopedComposeFiles === []) {
-                    $failedReason = null;
-
-                    foreach ($manifestComposeFiles as $entry) {
-                        if (! is_array($entry)) {
-                            continue;
-                        }
-
-                        $entryProject = $entry['project'] ?? null;
-                        if ($entryProject === null) {
-                            $entryProject = '';
-                        }
-                        if ((string) $entryProject !== $subjectProject) {
-                            continue;
-                        }
-
-                        $entryWorkingDir = $entry['working_dir'] ?? null;
-                        if ($entryWorkingDir === null) {
-                            $entryWorkingDir = '';
-                        }
-                        $entryWorkingDir = (string) $entryWorkingDir;
-
-                        if ($subjectWorkingDir !== '' && $entryWorkingDir !== $subjectWorkingDir) {
-                            continue;
-                        }
-
-                        if (($entry['status'] ?? 'ok') !== 'failed') {
-                            continue;
-                        }
-
-                        $reason = $entry['reason'] ?? null;
-                        if (is_string($reason) && $reason !== '') {
-                            $failedReason = $reason;
-                            break;
-                        }
-                    }
+                    $failedReason = (new ManifestComposeScope)->failedCaptureReason($manifestComposeFiles, $subjectProject, $subjectWorkingDir);
 
                     $remedy = 'The compose source is not on disk at backup time (for example Coolify Docker-Compose resource deployments keep it in Coolify\'s database) - verify this unit by deploying it with its compose files present on disk, or exclude it from verification.';
 
