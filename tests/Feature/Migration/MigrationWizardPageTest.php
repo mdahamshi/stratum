@@ -4,6 +4,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\DeploymentStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
@@ -16,6 +17,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -2068,4 +2070,239 @@ test('deploy source input value attribute is the storage item host_path (regress
 
     expect($matches)->not->toBeEmpty();
     expect($matches[0])->toContain('value="/mnt/web-data"');
+});
+
+test('regenerable deploy-source requirement renders no input row (persistent only)', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $persistentStorage = StorageItem::factory()->forApplication($app, 'Web Data', '/var/www/html')
+        ->create([
+            'host_path' => '/opt/web/data',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $regenerableStorage = StorageItem::factory()->forApplication($app, 'Cache Data', '/var/cache/app')
+        ->create([
+            'host_path' => '/opt/web/cache',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $persistentClassification = Classification::factory()->create([
+        'storage_item_id' => $persistentStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+    ]);
+
+    $regenerableClassification = Classification::factory()->create([
+        'storage_item_id' => $regenerableStorage->id,
+        'data_nature' => DataNature::REGENERATABLE,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $persistentStorage->id,
+        'classification_id' => $persistentClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $regenerableStorage->id,
+        'classification_id' => $regenerableClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="deploy-source-'.$persistentStorage->id.'"', escape: false)
+        ->assertDontSee('data-test="deploy-source-'.$regenerableStorage->id.'"', escape: false)
+        ->assertSee(__('The path points to where the excluded persistent data lives on the target; missing paths are created there.'));
+});
+
+test('regenerable deploy-source requirement with stale persisted path renders no input row', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $regenerableStorage = StorageItem::factory()->forApplication($app, 'Cache Data', '/var/cache/app')
+        ->create([
+            'host_path' => '/opt/web/cache',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $regenerableClassification = Classification::factory()->create([
+        'storage_item_id' => $regenerableStorage->id,
+        'data_nature' => DataNature::REGENERATABLE,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $regenerableStorage->id,
+        'classification_id' => $regenerableClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => '/var/lib/docker/volumes/cache/_data',
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee('data-test="deploy-source-'.$regenerableStorage->id.'"', escape: false);
+});
+
+/**
+ * Test: REGENERATABLE deploy-source requirement with no deploy_source_path and no host_path
+ * is NOT counted as unresolved — confirmMigration with deployAfterRestore passes.
+ */
+test('regenerable deploy-source requirement with no paths is never unresolved and does not block confirm', function (): void {
+    Queue::fake();
+
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $regenerableStorage = StorageItem::factory()->forApplication($app, 'Cache Data', '/var/cache/app')
+        ->create([
+            'host_path' => null,
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $regenerableClassification = Classification::factory()->create([
+        'storage_item_id' => $regenerableStorage->id,
+        'data_nature' => DataNature::REGENERATABLE,
+    ]);
+
+    $regenerableItem = BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $regenerableStorage->id,
+        'classification_id' => $regenerableClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    // Also create a persistent item WITH a valid path so the plan is otherwise valid
+    $persistentStorage = StorageItem::factory()->forApplication($app, 'Web Data', '/var/www/html')
+        ->create([
+            'host_path' => '/opt/web/data',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $persistentClassification = Classification::factory()->create([
+        'storage_item_id' => $persistentStorage->id,
+        'data_nature' => DataNature::PERSISTENT,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $persistentStorage->id,
+        'classification_id' => $persistentClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => '/opt/web/data',
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true);
+
+    // The REGENERATABLE item should NOT be in unresolvedDeploySources
+    $unresolved = $component->get('unresolvedDeploySources');
+    expect($unresolved->contains('id', $regenerableItem->id))->toBeFalse()
+        ->and($unresolved->contains('id', $persistentStorage->id))->toBeFalse();
+
+    // confirmMigration should succeed (no 'Deploy source paths required' toast)
+    $component->call('confirmMigration');
+
+    $component->assertNotDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && str_contains($params['slots']['text'] ?? '', 'Deploy source paths required');
+    });
+
+    Queue::assertPushed(RunMigrationJob::class);
 });

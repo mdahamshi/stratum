@@ -8,5 +8,6 @@
     "Volumes": "Volumes",
     "Dumps": "Dumps",
     "Images": "Images",
-    "Start": "Start"
+    "Start": "Start",
+    "The path points to where the excluded persistent data lives on the target; missing paths are created there.": "The path points to where the excluded persistent data lives on the target; missing paths are created there."
 }

@@ -3,6 +3,7 @@
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\Policy;
@@ -15,12 +16,14 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\BackupRepository;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
 use App\Services\Deploy\DeploySourceRequirement;
+use App\Services\Deploy\ManifestComposeFile;
 use App\Services\Restore\ComposeBundleBuilder;
 use App\Support\ByteSize;
 use Illuminate\Support\Collection;
@@ -255,7 +258,7 @@ new #[Title('Migrate')] class extends Component {
             return false;
         }
 
-        $repository = \App\Models\BackupRepository::where('server_id', $this->server->id)->where('backup_destination_id', $destination->id)->first();
+        $repository = BackupRepository::where('server_id', $this->server->id)->where('backup_destination_id', $destination->id)->first();
 
         if ($repository === null) {
             return false;
@@ -315,16 +318,10 @@ new #[Title('Migrate')] class extends Component {
         }
 
         // Convert array to ManifestComposeFile objects for type safety
-        $manifestComposeFiles = collect($manifestComposeFiles)
-            ->map(fn (array $file) => new \App\Services\Deploy\ManifestComposeFile(
-                project: $file['project'] ?? null,
-                status: $file['status'] ?? null,
-                workingDir: $file['working_dir'] ?? null,
-                files: $file['files'] ?? null,
-            ))
-            ->all();
+        $manifestComposeFiles = collect($manifestComposeFiles)->map(fn(array $file) => new ManifestComposeFile(project: $file['project'] ?? null, status: $file['status'] ?? null, workingDir: $file['working_dir'] ?? null, files: $file['files'] ?? null))->all();
 
         $requirement = new DeploySourceRequirement();
+
         return $requirement->get($plan, $manifestComposeFiles);
     }
 
@@ -334,14 +331,15 @@ new #[Title('Migrate')] class extends Component {
      * with the persisted values so a typed path counts before the server
      * round trip that persists it.
      *
+     * REGENERATABLE items auto-resolve to a system-created path and need no
+     * user-provided deploy source path — they are excluded from unresolved.
+     *
      * @return Collection<int, BackupPlanItem>
      */
     #[Computed]
     public function unresolvedDeploySources(): Collection
     {
-        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => empty(
-            $this->deploySourcePaths[$item->id] ?? $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '')
-        ))->values();
+        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => $item->classification?->data_nature !== DataNature::REGENERATABLE && empty($this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))))->values();
     }
 
     /**
@@ -407,7 +405,7 @@ new #[Title('Migrate')] class extends Component {
     private function seedDeploySourcePaths(): void
     {
         foreach ($this->deploySourceItems as $item) {
-            if (! array_key_exists($item->id, $this->deploySourcePaths)) {
+            if (!array_key_exists($item->id, $this->deploySourcePaths)) {
                 $this->deploySourcePaths[$item->id] = $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '');
             }
         }
@@ -420,7 +418,7 @@ new #[Title('Migrate')] class extends Component {
     {
         $this->authorize('update', $this->server);
 
-        $item = BackupPlanItem::query()->whereKey($key)->whereHas('plan', fn ($q) => $q->where('server_id', $this->server->id))->first();
+        $item = BackupPlanItem::query()->whereKey($key)->whereHas('plan', fn($q) => $q->where('server_id', $this->server->id))->first();
 
         if (!$item instanceof BackupPlanItem) {
             Flux::toast(variant: 'danger', text: __('Invalid deploy source path'));
@@ -458,6 +456,7 @@ new #[Title('Migrate')] class extends Component {
 
         if ($inFlightDeployment) {
             Flux::toast(variant: 'danger', text: 'Deployment already running');
+
             return;
         }
 
@@ -522,6 +521,7 @@ new #[Title('Migrate')] class extends Component {
             }
 
             Flux::toast(variant: 'danger', text: 'Deployment retry failed: ' . $e->getMessage());
+
             return;
         }
 
@@ -586,7 +586,13 @@ new #[Title('Migrate')] class extends Component {
         // string) for every item the user hasn't edited, then re-check: a
         // typed path or a storage host_path resolves the source item.
         foreach ($this->deploySourceItems as $item) {
-            $effective = $this->deploySourcePaths[$item->id] ?? $item->deploy_source_path ?? ($item->storageItem?->host_path ?? '');
+            // REGENERATABLE items auto-resolve to a system-created path and
+            // need no persisted deploy source path — skip them here.
+            if ($item->classification?->data_nature === DataNature::REGENERATABLE) {
+                continue;
+            }
+
+            $effective = $this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''));
 
             if ($item->deploy_source_path !== $effective) {
                 $item->update(['deploy_source_path' => $effective]);
@@ -595,9 +601,9 @@ new #[Title('Migrate')] class extends Component {
 
         // Check for unresolved deploy sources when deployAfterRestore is true
         if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty()) {
-            $unresolvedNames = $this->unresolvedDeploySources->map(fn($item) => ($item->storageItem?->name ?? $item->mount_path ?? 'Unknown').' ('.$item->mount_path.')')->join(', ');
-            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Unresolved deploy sources: '.$unresolvedNames, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
-            Flux::toast(variant: 'danger', text: 'Deploy source paths required for: '.$unresolvedNames);
+            $unresolvedNames = $this->unresolvedDeploySources->map(fn($item) => ($item->storageItem?->name ?? ($item->mount_path ?? 'Unknown')) . ' (' . $item->mount_path . ')')->join(', ');
+            $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Unresolved deploy sources: ' . $unresolvedNames, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
+            Flux::toast(variant: 'danger', text: 'Deploy source paths required for: ' . $unresolvedNames);
 
             return;
         }
@@ -843,6 +849,9 @@ new #[Title('Migrate')] class extends Component {
                 @if ($this->excludedItems->isNotEmpty())
                     <div class="mt-4">
                         <flux:heading level="4" class="mb-2">{{ __('Not copied — excluded') }}</flux:heading>
+                        <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
+                            {{ __('The path points to where the excluded persistent data lives on the target; missing paths are created there.') }}
+                        </flux:text>
                         <flux:callout variant="info" icon="information-circle" class="mb-3">
                             <flux:callout.text class="text-sm">
                                 {{ __('Never copied — excluded data is not moved') }}
@@ -874,7 +883,7 @@ new #[Title('Migrate')] class extends Component {
                                                 @endif
                                             </flux:table.cell>
                                             <flux:table.cell>
-                                                @if ($this->deploySourceItems->contains('id', $item->id))
+                                                @if ($this->deploySourceItems->contains('id', $item->id) && $item->classification?->data_nature !== \App\Enums\DataNature::REGENERATABLE)
                                                     {{-- Deploy source input for SKIP/EXCLUDE items that require a deploy source --}}
                                                     <flux:field>
                                                         <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->deploySourcePaths[$item->id] ?? ($item->deploy_source_path ?? ($item->storageItem?->host_path ?? ''))" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
@@ -971,6 +980,9 @@ new #[Title('Migrate')] class extends Component {
                 @if ($this->deploySourceItems->isNotEmpty())
                     <div class="mt-6">
                         <flux:heading level="4" class="mb-2">{{ __('Deploy source paths') }}</flux:heading>
+                        <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
+                            {{ __('The path points to where the excluded persistent data lives on the target; missing paths are created there.') }}
+                        </flux:text>
                         <flux:callout variant="info" icon="information-circle" class="mb-3">
                             <flux:callout.text class="text-sm">
                                 {{ __('These excluded volumes need a source path on the target host for deployment.') }}
@@ -985,6 +997,9 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:table.columns>
                                 <flux:table.rows>
                                     @foreach ($this->deploySourceItems as $item)
+                                        @if ($item->classification?->data_nature === \App\Enums\DataNature::REGENERATABLE)
+                                            @continue
+                                        @endif
                                         <flux:table.row :key="$item->id">
                                             <flux:table.cell class="font-mono text-sm">{{ $item->mount_path ?? '—' }}
                                             </flux:table.cell>
@@ -1052,7 +1067,7 @@ new #[Title('Migrate')] class extends Component {
                                     <ul class="mt-2 list-disc list-inside space-y-1">
                                         @foreach ($this->unresolvedDeploySources as $item)
                                             <li>
-                                                <strong>{{ $item->storageItem?->name ?? $item->mount_path ?? 'Unknown' }}</strong>
+                                                <strong>{{ $item->storageItem?->name ?? ($item->mount_path ?? 'Unknown') }}</strong>
                                                 ({{ $item->mount_path ?? '—' }})
                                             </li>
                                         @endforeach
