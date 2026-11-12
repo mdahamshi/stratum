@@ -1043,14 +1043,6 @@ new #[Title('Migrate')] class extends Component {
                 {{-- Deploy after restore toggle and unresolved sources: reachable while blocked --}}
                 @if ($this->selectedTarget !== null)
                     <div class="mt-4 space-y-4">
-                        @if ($this->managedBy() !== null)
-                            <flux:callout variant="warning" icon="exclamation-triangle" data-test="callout-managed-orchestrator">
-                                <flux:callout.text class="text-sm">
-                                    {{ "This server's stacks are managed by {$this->managedBy()}. Stratum will deliver the data but not start the stack unless you tick the box." }}
-                                </flux:callout.text>
-                            </flux:callout>
-                        @endif
-
                         {{-- Unresolved deploy sources callout --}}
                         @if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty())
                             <flux:callout variant="danger" icon="exclamation-triangle" data-test="callout-unresolved-deploy-sources">
@@ -1070,10 +1062,13 @@ new #[Title('Migrate')] class extends Component {
                         @endif
 
                         <flux:field>
-                            <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore">
-                                {{ __('Start the stack on the target after the restore') }}
-                            </flux:checkbox>
+                            <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore" :label="__('Start stacks after the data lands')" />
                         </flux:field>
+                        @if ($this->managedBy() !== null)
+                            <p class="text-sm text-zinc-500 dark:text-zinc-400" data-test="callout-managed-orchestrator">
+                                {{ "This server's stacks are managed by {$this->managedBy()}. Stratum will deliver the data but not start the stack unless you tick the box." }}
+                            </p>
+                        @endif
                     </div>
                 @endif
             </flux:card>

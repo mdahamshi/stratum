@@ -1087,6 +1087,25 @@ test('recent migrations deploy path renders block truncate', function (): void {
     );
 });
 
+test('migrate deploy checkbox carries adjacent label and renders managed sentence as hint', function (): void {
+    Application::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Coolify App',
+        'image' => 'coolify/coolify:latest',
+        'metadata' => [
+            'labels' => [
+                'coolify.resource' => 'true',
+            ],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('Start stacks after the data lands')
+        ->assertSee("This server's stacks are managed by Coolify. Stratum will deliver the data but not start the stack unless you tick the box.");
+});
+
 test('backup compose summary renders stack label and not raw project', function (): void {
     $snapshotId = str_repeat('b', 64);
 
