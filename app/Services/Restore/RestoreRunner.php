@@ -440,7 +440,7 @@ class RestoreRunner
         } catch (\Throwable $e) {
             // Same scrubbed tail the FAILED row stores, so the audit row and
             // the restore row can never disagree about what went wrong.
-            $error = ResticJsonParser::tailErrorOutput($e->getMessage());
+            $error = ResticJsonParser::failureReason($e->getMessage());
 
             $failedAt = now();
             $restore->update([

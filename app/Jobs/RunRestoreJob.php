@@ -87,7 +87,7 @@ class RunRestoreJob implements ShouldQueue
             $restore->fresh()->update([
                 'status' => RestoreStatus::FAILED,
                 'completed_at' => now(),
-                'error' => $restore->fresh()->error ?? ResticJsonParser::tailErrorOutput($e->getMessage()),
+                'error' => $restore->fresh()->error ?? ResticJsonParser::failureReason($e->getMessage()),
             ]);
 
             Log::error('Restore run failed', [

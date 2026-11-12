@@ -337,4 +337,86 @@ class ResticJsonParser
 
         return '...'.substr($redacted, -$maxBytes);
     }
+
+    /**
+     * Compose a stored restore/migration failure error that LEADS with the
+     * human-readable failure reason instead of restic's high-frequency status
+     * JSON flood.
+     *
+     * restic's status lines are exactly the JSON objects carrying
+     * message_type === "status" that ResticJsonParser already classifies; every
+     * other non-empty output line is treated as a human-readable reason. The
+     * last contiguous run of such non-status lines is taken as the reason (so
+     * earlier noise such as startup lines is dropped and the actual failure
+     * reason leads). The reason is followed by the redacted raw tail produced
+     * by tailErrorOutput() as evidence.
+     *
+     * When the output contains no non-status, non-empty line at all, the reason
+     * states that truthfully: "restic exited without an error message (output
+     * was status lines only)".
+     *
+     * @param  string  $output  Raw output (stdout/stderr or an exception message)
+     * @param  int  $maxKb  Maximum kilobytes for the trailing evidence tail (default 4KB)
+     */
+    public static function failureReason(string $output, int $maxKb = 4): string
+    {
+        $lines = preg_split('/\r?\n/', $output) ?: [];
+
+        // Find the last contiguous run of non-status, non-empty lines.
+        $reasonLines = [];
+        $i = count($lines) - 1;
+
+        // Skip trailing empty lines.
+        while ($i >= 0 && trim((string) $lines[$i]) === '') {
+            $i--;
+        }
+
+        // If the tail is a status run, walk back to the preceding non-status run.
+        if ($i >= 0 && self::isStatusLine((string) $lines[$i])) {
+            while ($i >= 0 && (trim((string) $lines[$i]) === '' || self::isStatusLine((string) $lines[$i]))) {
+                $i--;
+            }
+        }
+
+        while ($i >= 0) {
+            $line = (string) $lines[$i];
+            if (trim($line) === '' || self::isStatusLine($line)) {
+                break;
+            }
+            array_unshift($reasonLines, trim($line));
+            $i--;
+        }
+
+        if ($reasonLines === []) {
+            $reason = 'restic exited without an error message (output was status lines only)';
+        } else {
+            $reason = implode("\n", array_map(
+                static fn (string $line): string => CommandRedactor::redact($line),
+                $reasonLines,
+            ));
+        }
+
+        $tail = self::tailErrorOutput($output, $maxKb);
+
+        if ($tail === '' || $tail === $reason) {
+            return $reason;
+        }
+
+        return $reason."\n\n".$tail;
+    }
+
+    /**
+     * Whether a single output line is a restic status JSON object.
+     */
+    private static function isStatusLine(string $line): bool
+    {
+        $line = trim($line);
+        if ($line === '') {
+            return false;
+        }
+
+        $data = json_decode($line, true);
+
+        return is_array($data) && (($data['message_type'] ?? '') === 'status');
+    }
 }

@@ -220,7 +220,7 @@ class RunMigrationJob implements ShouldQueue
         } catch (\Throwable $e) {
             // If a Restore row was created, mark it FAILED
             if (isset($restore)) {
-                $errorMessage = ResticJsonParser::tailErrorOutput($e->getMessage());
+                $errorMessage = ResticJsonParser::failureReason($e->getMessage());
 
                 $restore->fresh()->update([
                     'status' => RestoreStatus::FAILED,

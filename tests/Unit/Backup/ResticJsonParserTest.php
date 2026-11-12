@@ -265,6 +265,48 @@ JSON;
         $this->assertStringContainsString('restic/restic backup --json /srv/data', $result);
     }
 
+    public function test_failure_reason_leads_with_reason_line_outside_tail_window(): void
+    {
+        $errorLine = 'Fatal: unable to write to /target: no space left on device';
+        $statusLine = '{"message_type":"status","percent_done":0.5,"bytes_done":512,"total_bytes":1024,"files_done":1,"total_files":2}';
+
+        $lines = [$errorLine];
+        // Enough status lines to push the error line outside a 4 KB tail window.
+        for ($i = 0; $i < 200; $i++) {
+            $lines[] = $statusLine.str_repeat('x', 20);
+        }
+        $output = implode("\n", $lines);
+
+        $result = ResticJsonParser::failureReason($output);
+
+        $this->assertStringStartsWith($errorLine, $result);
+
+        // The redacted raw tail is still present as evidence.
+        $this->assertStringContainsString('...', $result);
+    }
+
+    public function test_failure_reason_no_non_status_lines(): void
+    {
+        $statusLine = '{"message_type":"status","percent_done":0.5,"bytes_done":512,"total_bytes":1024,"files_done":1,"total_files":2}';
+        $output = implode("\n", array_fill(0, 10, $statusLine));
+
+        $result = ResticJsonParser::failureReason($output);
+
+        $this->assertStringStartsWith('restic exited without an error message (output was status lines only)', $result);
+    }
+
+    public function test_failure_reason_redacts_credentials_in_reason(): void
+    {
+        $errorLine = "Fatal: backup failed -e RESTIC_PASSWORD='hunter2'";
+        $statusLine = '{"message_type":"status","percent_done":0.5}';
+        $output = $errorLine."\n".implode("\n", array_fill(0, 5, $statusLine));
+
+        $result = ResticJsonParser::failureReason($output);
+
+        $this->assertStringStartsWith('Fatal: backup failed', $result);
+        $this->assertStringNotContainsString('hunter2', $result);
+    }
+
     public function test_parse_forget_output_from_real_restic_json_document(): void
     {
         // restic forget --json prints a SINGLE JSON document (array of
