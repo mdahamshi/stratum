@@ -10,6 +10,7 @@ use App\Exceptions\RestoreTestStageException;
 use App\Models\Server;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\ComposeStackLauncher;
+use App\Support\ShellQuote;
 use Illuminate\Support\Facades\Config;
 
 /**
@@ -50,6 +51,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
      *     volumes: list<mixed>,
      *     databases: list<mixed>,
      *     verification?: bool,
+     *     services?: list<array<string, mixed>>,
      * }  $project
      * @return array{status: VerificationRunStatus, health_check: string, rto_seconds: int, services: array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>, error: ?string, failure_class: ?RestoreTestFailureClass, failing_service: string|null}
      *
@@ -69,18 +71,36 @@ final class StackRestoreTester implements StackRestoreTesterInterface
         $passed = false;
 
         try {
-            try {
-                $this->launcher->pull($server, $project);
-            } catch (\Throwable $e) {
-                $message = "image pull failed for project {$slug}: ".$e->getMessage();
-                $tail = (string) $this->launcher->lastLogTail();
-                if ($tail !== '') {
-                    $message .= "\n\n".$tail;
+            $missingServices = [];
+            foreach (($project['services'] ?? []) as $service) {
+                $name = $service['name'] ?? null;
+                $image = $service['image'] ?? null;
+                if (! is_string($name) || $name === '') {
+                    continue;
                 }
-                throw new RestoreTestStageException(
-                    RestoreTestFailureClass::ImagePrepare,
-                    new \RuntimeException($message, 0, $e),
-                );
+                if (! is_string($image) || $image === '') {
+                    continue;
+                }
+                $inspectResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image));
+                if ($inspectResult->failed()) {
+                    $missingServices[] = $name;
+                }
+            }
+
+            if ($missingServices !== []) {
+                try {
+                    $this->launcher->pull($server, $project, $missingServices);
+                } catch (\Throwable $e) {
+                    $message = "image pull failed for project {$slug}: ".$e->getMessage();
+                    $tail = (string) $this->launcher->lastLogTail();
+                    if ($tail !== '') {
+                        $message .= "\n\n".$tail;
+                    }
+                    throw new RestoreTestStageException(
+                        RestoreTestFailureClass::ImagePrepare,
+                        new \RuntimeException($message, 0, $e),
+                    );
+                }
             }
 
             try {
@@ -388,6 +408,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
      *     volumes: list<mixed>,
      *     databases: list<mixed>,
      *     verification?: bool,
+     *     services?: list<array<string, mixed>>,
      * }  $project
      * @param  array<string, array{state: ?string, health: ?string, exit: int, exit_code: int}>  $services
      * @return string Combined log tails for all failing services, separated by newlines.

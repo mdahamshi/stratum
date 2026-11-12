@@ -79,13 +79,18 @@ final class ComposeStackLauncher
      *     volumes: list<array{key: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
      * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  list<string>|null  $services  Service names to pull; null pulls all
      *
      * @throws RuntimeException If image pull fails
      */
-    public function pull(Server $target, array $project): void
+    public function pull(Server $target, array $project, ?array $services = null): void
     {
         $containerName = 'stratum-deploy-pull-'.$project['slug'].'-'.uniqid();
-        $pullCmd = $this->compose->build($project, 'pull', true, $containerName);
+        $subcommand = 'pull';
+        if ($services !== null) {
+            $subcommand .= ' '.implode(' ', $services);
+        }
+        $pullCmd = $this->compose->build($project, $subcommand, true, $containerName);
 
         $pollOptions = PollOptions::simple(
             Config::get('deploy.up_timeout_seconds'),

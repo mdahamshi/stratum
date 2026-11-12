@@ -140,12 +140,12 @@ function mockPullAndUp(MockInterface $probe): void
 
     $probe
         ->shouldReceive('runAndPoll')
-        ->twice()
+        ->once()
         ->andReturn($pollResult);
 
     $probe
         ->shouldReceive('cleanupContainer')
-        ->twice();
+        ->once();
 }
 
 /**
@@ -276,7 +276,11 @@ it('returns FAILED with StackReadiness on timeout', function (): void {
 it('throws ImagePrepare and tears down even when pull fails', function (): void {
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
-    $project = stackTesterProject();
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'nginx:latest'],
+        ],
+    ]);
     $subject = stackTesterSubject();
 
     $pollResult = new ContainerPollResult(
@@ -294,6 +298,10 @@ it('throws ImagePrepare and tears down even when pull fails', function (): void 
     $probe
         ->shouldReceive('cleanupContainer')
         ->once();
+
+    $executor->responses = [
+        new CommandResult(1, '', 'No such image'),
+    ];
 
     $exception = null;
     try {
@@ -314,12 +322,6 @@ it('throws ComposeUp and tears down when compose up fails', function (): void {
     $project = stackTesterProject();
     $subject = stackTesterSubject();
 
-    $successPoll = new ContainerPollResult(
-        timed_out: false,
-        exit_code: 0,
-        health_status: 'exited',
-        state: ['running' => false, 'exit_code' => 0, 'health' => null],
-    );
     $failedPoll = new ContainerPollResult(
         timed_out: false,
         exit_code: 1,
@@ -330,15 +332,11 @@ it('throws ComposeUp and tears down when compose up fails', function (): void {
     $probe
         ->shouldReceive('runAndPoll')
         ->once()
-        ->andReturn($successPoll);
-    $probe
-        ->shouldReceive('runAndPoll')
-        ->once()
         ->andReturn($failedPoll);
 
     $probe
         ->shouldReceive('cleanupContainer')
-        ->twice();
+        ->once();
 
     $exception = null;
     try {
@@ -613,7 +611,11 @@ it('returns FAILED with unhealthy when a service is unhealthy until the deadline
 it('includes launcher log tail in ImagePrepare exception when non-empty', function (): void {
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
-    $project = stackTesterProject();
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'nginx:latest'],
+        ],
+    ]);
     $subject = stackTesterSubject();
 
     $pollResult = new ContainerPollResult(
@@ -632,6 +634,9 @@ it('includes launcher log tail in ImagePrepare exception when non-empty', functi
         ->shouldReceive('cleanupContainer')
         ->once();
 
+    $executor->responses = [
+        new CommandResult(1, '', 'No such image'),
+    ];
     $executor->logResponses = [
         new CommandResult(0, "pull failure tail line\n", ''),
     ];
@@ -652,7 +657,11 @@ it('includes launcher log tail in ImagePrepare exception when non-empty', functi
 it('keeps generic message in ImagePrepare exception when launcher tail is empty', function (): void {
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();
-    $project = stackTesterProject();
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'nginx:latest'],
+        ],
+    ]);
     $subject = stackTesterSubject();
 
     $pollResult = new ContainerPollResult(
@@ -670,6 +679,10 @@ it('keeps generic message in ImagePrepare exception when launcher tail is empty'
     $probe
         ->shouldReceive('cleanupContainer')
         ->once();
+
+    $executor->responses = [
+        new CommandResult(1, '', 'No such image'),
+    ];
 
     $exception = null;
     try {
@@ -689,12 +702,6 @@ it('includes launcher log tail in ComposeUp exception when non-empty', function 
     $project = stackTesterProject();
     $subject = stackTesterSubject();
 
-    $successPoll = new ContainerPollResult(
-        timed_out: false,
-        exit_code: 0,
-        health_status: 'exited',
-        state: ['running' => false, 'exit_code' => 0, 'health' => null],
-    );
     $failedPoll = new ContainerPollResult(
         timed_out: false,
         exit_code: 1,
@@ -705,15 +712,11 @@ it('includes launcher log tail in ComposeUp exception when non-empty', function 
     $probe
         ->shouldReceive('runAndPoll')
         ->once()
-        ->andReturn($successPoll);
-    $probe
-        ->shouldReceive('runAndPoll')
-        ->once()
         ->andReturn($failedPoll);
 
     $probe
         ->shouldReceive('cleanupContainer')
-        ->twice();
+        ->once();
 
     $executor->logResponses = [
         new CommandResult(0, "up failure tail line\n", ''),
@@ -738,12 +741,6 @@ it('keeps generic message in ComposeUp exception when launcher tail is empty', f
     $project = stackTesterProject();
     $subject = stackTesterSubject();
 
-    $successPoll = new ContainerPollResult(
-        timed_out: false,
-        exit_code: 0,
-        health_status: 'exited',
-        state: ['running' => false, 'exit_code' => 0, 'health' => null],
-    );
     $failedPoll = new ContainerPollResult(
         timed_out: false,
         exit_code: 1,
@@ -754,15 +751,11 @@ it('keeps generic message in ComposeUp exception when launcher tail is empty', f
     $probe
         ->shouldReceive('runAndPoll')
         ->once()
-        ->andReturn($successPoll);
-    $probe
-        ->shouldReceive('runAndPoll')
-        ->once()
         ->andReturn($failedPoll);
 
     $probe
         ->shouldReceive('cleanupContainer')
-        ->twice();
+        ->once();
 
     $exception = null;
     try {
@@ -774,4 +767,102 @@ it('keeps generic message in ComposeUp exception when launcher tail is empty', f
     expect($exception)->toBeInstanceOf(RestoreTestStageException::class)
         ->and($exception->failureClass)->toBe(RestoreTestFailureClass::ComposeUp)
         ->and($exception->getMessage())->toContain('compose up failed for project');
+});
+
+it('skips pull when every service image exists locally', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'nginx:latest'],
+            ['name' => 'db', 'image' => 'postgres:15'],
+        ],
+    ]);
+    $subject = stackTesterSubject();
+
+    $pollResult = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 0,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 0, 'health' => null],
+    );
+
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->once()
+        ->andReturn($pollResult);
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->once();
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'healthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, '[]', ''),
+        new CommandResult(0, '[]', ''),
+        new CommandResult(0, $psJson, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED);
+
+    $pullCommands = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], ' pull')));
+    expect($pullCommands)->toBeEmpty();
+});
+
+it('pulls only the missing service image', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'nginx:latest'],
+            ['name' => 'db', 'image' => 'postgres:15'],
+        ],
+    ]);
+    $subject = stackTesterSubject();
+
+    $pollResult = new ContainerPollResult(
+        timed_out: false,
+        exit_code: 0,
+        health_status: 'exited',
+        state: ['running' => false, 'exit_code' => 0, 'health' => null],
+    );
+
+    $captured = [];
+    $probe
+        ->shouldReceive('runAndPoll')
+        ->twice()
+        ->with(
+            Mockery::any(),
+            Mockery::any(),
+            Mockery::on(function ($cmd) use (&$captured) {
+                $captured[] = $cmd;
+
+                return true;
+            }),
+            Mockery::any()
+        )
+        ->andReturn($pollResult);
+    $probe
+        ->shouldReceive('cleanupContainer')
+        ->twice();
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'healthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, '[]', ''),
+        new CommandResult(1, '', 'No such image'),
+        new CommandResult(0, $psJson, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED);
+
+    expect($captured)->toHaveCount(2);
+    expect($captured[0])->toContain(' pull db');
+    expect($captured[0])->not->toContain(' pull web');
 });
