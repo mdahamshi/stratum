@@ -424,6 +424,35 @@ test('recent migrations render with status and target name', function (): void {
         ->assertSee('/var/tmp/stratum/restores/1/1');
 });
 
+test('recent migration row renders source->target, progress, and link for running restore', function (): void {
+    $existingBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $existingBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => 50,
+        'progress_bytes_done' => 1024,
+        'progress_total_bytes' => 2048,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'started_at' => now()->subMinutes(1),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->assertSee('Source Server -> Target Server', escape: false)
+        ->assertSee('50%')
+        ->assertSee('1 KB')
+        ->assertSee('2 KB')
+        ->assertSee(route('restores.create', ['restore' => $restore->id]));
+});
+
 test('target select with searchable and data-test attribute', function (): void {
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 

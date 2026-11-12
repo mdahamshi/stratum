@@ -374,7 +374,7 @@ new #[Title('Migrate')] class extends Component {
     {
         $restores = Restore::where('server_id', $this->server->id)
             ->whereNotNull('target_server_id')
-            ->with(['targetServer', 'backup', 'deployments'])
+            ->with(['server', 'targetServer', 'backup', 'deployments'])
             ->orderByDesc('id')
             ->limit(10)
             ->get();
@@ -387,7 +387,7 @@ new #[Title('Migrate')] class extends Component {
                     ->whereKey($deployment->restore_id)
                     ->where('server_id', $this->server->id)
                     ->whereNotNull('target_server_id')
-                    ->with(['targetServer', 'backup', 'deployments'])
+                    ->with(['server', 'targetServer', 'backup', 'deployments'])
                     ->first();
 
                 if ($deepLinked instanceof Restore && !$restores->contains('id', $deepLinked->id)) {
@@ -1081,12 +1081,25 @@ new #[Title('Migrate')] class extends Component {
                 @forelse ($this->recentMigrations as $restore)
                     <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">
-                            <div class="flex items-center gap-2">
-                                <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
-                                <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
-                                    {{ $restore->status->label() }}
-                                </flux:badge>
-                            </div>
+                            <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
+                                    <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
+                                    <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
+                                        {{ $restore->status->label() }}
+                                    </flux:badge>
+                                </div>
+                                @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
+                                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                        @if ($restore->progress_percent !== null)
+                                            {{ round($restore->progress_percent) }}%
+                                            · {{ \App\Support\ByteSize::from($restore->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($restore->progress_total_bytes)->toNullableHuman() }}
+                                        @else
+                                            {{ \App\Support\ByteSize::from($restore->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($restore->progress_total_bytes)->toNullableHuman() }}
+                                        @endif
+                                    </div>
+                                @endif
+                            </a>
                             @php
                                 // Project deployments = all deployments excluding __deployment__ sentinel
                                 $projectDeployments = $restore->deployments->reject(fn($d) => $d->project === '__deployment__');

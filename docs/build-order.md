@@ -911,3 +911,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-891 Reject failed capture entries when computing deploy-source requirements
 - 2026-11-12 task-892 Prepare deploy bundle directories through RootTree
 - 2026-11-12 task-893 Give the migrate deploy checkbox an adjacent label and demote the sentence to a hint
+- 2026-11-12 task-894 Give the recent-migrations row details and a link to the restore
