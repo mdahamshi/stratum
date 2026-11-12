@@ -5146,6 +5146,9 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             // Bundle executor records the staging commands (mkdir, cat, printf, bind moves)
             $bundleExecutor = new DeployRecordingExecutor;
             $bundleExecutor->responses = [
+                new CommandResult(0, "1000\n", ''),
+                new CommandResult(0, "1000\n", ''),
+                new CommandResult(0, '', ''),
                 new CommandResult(0, '', ''),
                 new CommandResult(0, $compose, ''),
             ];

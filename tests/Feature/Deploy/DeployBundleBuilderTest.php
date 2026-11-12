@@ -69,6 +69,24 @@ function buildProject(array $overrides = []): array
  */
 function setupCommonMocks(MockInterface $executor, Server $server, array $project, ?string $firstFileYaml = null): void
 {
+    $executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), 'id -u')
+        ->andReturn(new CommandResult(0, "1000\n", ''));
+    $executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), 'id -g')
+        ->andReturn(new CommandResult(0, "1000\n", ''));
+    $executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+            return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+        }))
+        ->andReturn(new CommandResult(0, '', ''));
+
     $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
     $executor
         ->shouldReceive('execute')
@@ -190,6 +208,24 @@ describe('DeployBundleBuilder::stage', function (): void {
         ]);
 
         $composeWriteCmd = null;
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
             ->shouldReceive('execute')
@@ -315,6 +351,24 @@ describe('DeployBundleBuilder::stage', function (): void {
 
         $capturedCommand = null;
 
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
             ->shouldReceive('execute')
@@ -416,6 +470,24 @@ describe('DeployBundleBuilder::stage', function (): void {
 
         $overrideWriteCallCount = 0;
 
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
             ->shouldReceive('execute')
@@ -479,6 +551,24 @@ describe('DeployBundleBuilder::stage', function (): void {
             'volumes' => [],
         ]);
 
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
             ->shouldReceive('execute')
@@ -496,6 +586,24 @@ describe('DeployBundleBuilder::stage', function (): void {
             'binds' => [],
             'volumes' => [],
         ]);
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
 
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         // Simulate stderr from a failed docker run command that includes -e credentials
@@ -526,6 +634,24 @@ describe('DeployBundleBuilder::stage', function (): void {
             'volumes' => [],
         ]);
 
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
             ->shouldReceive('execute')
@@ -554,6 +680,24 @@ describe('DeployBundleBuilder::stage', function (): void {
             'binds' => [],
             'volumes' => [],
         ]);
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -u')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), 'id -g')
+            ->andReturn(new CommandResult(0, "1000\n", ''));
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
 
         $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
         $this->executor
@@ -738,5 +882,117 @@ describe('DeployComposeRewriter::rewrite', function (): void {
         $yaml = "services:\n  web:\n    volumes:\n      - conf/nginx.conf:/etc/nginx/nginx.conf\n";
         expect(fn () => $rewriter->rewrite($yaml, '/path/to/docker-compose.yml'))
             ->toThrow(RuntimeException::class, 'unmatched relative bind source "conf/nginx.conf" for project');
+    });
+});
+
+describe('DeployBundleBuilder::stage prepareAll integration', function (): void {
+    it('(a) records a root-container prepare invocation covering bundle paths before its own mkdir -p', function (): void {
+        $server = mockServer();
+        $project = buildProject();
+
+        $commands = [];
+        $this->executor
+            ->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands) {
+                $commands[] = $cmd;
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $this->builder->stage($server, $project);
+
+        $prepareIndex = null;
+        $mkdirIndex = null;
+        foreach ($commands as $i => $cmd) {
+            if ($prepareIndex === null && str_contains($cmd, 'docker run') && str_contains($cmd, 'chown')) {
+                $prepareIndex = $i;
+            }
+            if ($mkdirIndex === null && str_starts_with(trim($cmd), 'mkdir -p') && str_contains($cmd, ShellQuote::quote($project['compose_dir']))) {
+                $mkdirIndex = $i;
+            }
+        }
+
+        expect($prepareIndex)->not->toBeNull();
+        expect($mkdirIndex)->not->toBeNull();
+        expect($prepareIndex)->toBeLessThan($mkdirIndex);
+
+        $prepareCmd = $commands[$prepareIndex];
+        expect($prepareCmd)->toContain('docker run');
+        expect($prepareCmd)->toContain('mkdir -p');
+        expect($prepareCmd)->toContain('chown');
+        expect($prepareCmd)->toContain(ShellQuote::quote($project['compose_dir']));
+        expect($prepareCmd)->toContain(ShellQuote::quote($project['deploy_path'].'/volumes'));
+        foreach ($project['binds'] as $bind) {
+            expect($prepareCmd)->toContain(ShellQuote::quote(dirname($bind['destination'])));
+        }
+        foreach ($project['volumes'] as $volume) {
+            expect($prepareCmd)->toContain(ShellQuote::quote(dirname($volume['destination'])));
+        }
+    });
+
+    it('(b) prepareAll failure does not throw from stage when later commands succeed', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'binds' => [],
+            'volumes' => [],
+        ]);
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_contains($cmd, 'docker run') && str_contains($cmd, 'chown')) {
+                    return new CommandResult(1, '', 'permission denied');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        // Should not throw despite prepareAll failing.
+        $this->builder->stage($server, $project);
+        expect(true)->toBeTrue();
+    });
+
+    it('(b2) prepareAll failure still surfaces a later mkdir failure', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'binds' => [],
+            'volumes' => [],
+        ]);
+
+        $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use ($mkdirCmd) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_contains($cmd, 'docker run') && str_contains($cmd, 'chown')) {
+                    return new CommandResult(1, '', 'permission denied');
+                }
+                if ($cmd === $mkdirCmd) {
+                    return new CommandResult(1, '', 'mkdir: cannot create directory: Permission denied');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        expect(fn () => $this->builder->stage($server, $project))
+            ->toThrow(RuntimeException::class, 'deploy bundle stage failed for project test-project');
     });
 });

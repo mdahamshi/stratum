@@ -6,6 +6,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
+use App\Services\Shared\RootTree;
 use App\Support\ShellQuote;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
@@ -19,6 +20,8 @@ use Symfony\Component\Yaml\Yaml;
 class DeployBundleBuilder
 {
     public function __construct(private readonly ServerExecutor $executor) {}
+
+    private ?RootTree $rootTree = null;
 
     private string $projectName = '';
 
@@ -48,6 +51,21 @@ class DeployBundleBuilder
         $composeDir = $project['compose_dir'];
         $deployPath = $project['deploy_path'];
         $volumesDir = $deployPath.'/volumes';
+
+        // 0. Prepare the deploy root boundary through RootTree (root-written tree
+        //    protocol): compose_dir, volumes dir, every bind destination dirname,
+        //    and every volume destination dirname. Best-effort; the stage's own
+        //    mkdir -p below remains as an idempotent no-op and still surfaces
+        //    the original error if preparation failed.
+        $pathsToPrepare = [$composeDir, $volumesDir];
+        foreach ($project['binds'] as $bind) {
+            $pathsToPrepare[] = dirname($bind['destination']);
+        }
+        foreach ($project['volumes'] as $volume) {
+            $pathsToPrepare[] = dirname($volume['destination']);
+        }
+        $this->rootTree ??= new RootTree($this->executor);
+        $this->rootTree->prepareAll($target, $pathsToPrepare);
 
         // 1. Create directories
         $this->executeChecked($target, 'mkdir -p '.ShellQuote::quote($composeDir).' '.ShellQuote::quote($volumesDir));

@@ -80,6 +80,140 @@ final class RootTree
     }
 
     /**
+     * Prepare a batch of root-written tree paths in one root-container
+     * invocation.
+     *
+     * Deploy-tree protocol: the deploy root boundary is root-owned, so every
+     * directory level the stage needs to write into must be prepared through
+     * RootTree before the stage's own (SSH-user) commands run. This method
+     * takes one `id -u` / `id -g` pair, then a SINGLE root-container
+     * invocation that bind-mounts the common ancestor of the given paths and,
+     * inside it, runs `mkdir -p` for every path plus a NON-RECURSIVE `chown`
+     * of every deduplicated directory level from the mount point down to each
+     * path, so the SSH user can write files and directories at every level.
+     * Never `chown -R`. Best-effort: returns false and logs
+     * `root tree prepare failed` on refused/invalid paths, non-zero exit, or
+     * throwable; never throws.
+     *
+     * @param  array<int, mixed>  $paths
+     */
+    public function prepareAll(Server $server, array $paths): bool
+    {
+        $normalized = [];
+
+        foreach ($paths as $path) {
+            if (! is_string($path)) {
+                return false;
+            }
+
+            $p = rtrim($path, '/');
+
+            if ($p === '' || $p === '/') {
+                return false;
+            }
+
+            if (! str_starts_with($p, '/')) {
+                return false;
+            }
+
+            foreach (explode('/', $p) as $segment) {
+                if ($segment === '.' || $segment === '..') {
+                    return false;
+                }
+            }
+
+            $normalized[] = $p;
+        }
+
+        if ($normalized === []) {
+            return true;
+        }
+
+        try {
+            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+
+            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
+                return false;
+            }
+
+            // Deepest common ancestor of all paths (mount point).
+            $partsList = array_map(
+                fn (string $p): array => array_values(array_filter(explode('/', trim($p, '/')), fn (string $s): bool => $s !== '')),
+                $normalized
+            );
+
+            $common = [];
+            $minLen = min(array_map('count', $partsList));
+
+            for ($i = 0; $i < $minLen; $i++) {
+                $segment = $partsList[0][$i];
+
+                foreach ($partsList as $parts) {
+                    if ($parts[$i] !== $segment) {
+                        continue 2;
+                    }
+                }
+
+                $common[] = $segment;
+            }
+
+            $ancestor = '/'.implode('/', $common);
+
+            if ($ancestor === '/') {
+                return false;
+            }
+
+            // Deduplicated directory levels from the mount point down to each path.
+            $levels = [];
+            $seen = [];
+
+            foreach ($normalized as $p) {
+                $relative = ltrim(substr($p, strlen($ancestor)), '/');
+                $current = $ancestor;
+
+                if (! isset($seen[$current])) {
+                    $seen[$current] = true;
+                    $levels[] = $current;
+                }
+
+                if ($relative !== '') {
+                    foreach (explode('/', $relative) as $segment) {
+                        $current .= '/'.$segment;
+
+                        if (! isset($seen[$current])) {
+                            $seen[$current] = true;
+                            $levels[] = $current;
+                        }
+                    }
+                }
+            }
+
+            $quotedPaths = implode(' ', array_map([ShellQuote::class, 'quote'], $normalized));
+            $quotedLevels = implode(' ', array_map([ShellQuote::class, 'quote'], $levels));
+            $quotedAncestor = ShellQuote::quote($ancestor);
+            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
+
+            $inner = "mkdir -p {$quotedPaths} && chown {$uid}:{$gid} {$quotedLevels}";
+            $command = "docker run --rm -v {$quotedAncestor}:{$quotedAncestor} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
+
+            $result = $this->executor->execute($server, $command);
+
+            if (! $result->successful()) {
+                Log::warning('root tree prepare failed', ['paths' => $normalized]);
+
+                return false;
+            }
+
+            return true;
+        } catch (\Throwable) {
+            Log::warning('root tree prepare failed', ['paths' => $normalized]);
+
+            return false;
+        }
+    }
+
+    /**
      * Remove a root-written tree.
      *
      * Returns whether the root-container removal succeeded; refuses empty/root
