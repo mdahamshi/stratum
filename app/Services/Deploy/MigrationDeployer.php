@@ -141,6 +141,29 @@ class MigrationDeployer
             Deployment::where('restore_id', $restore->getKey())
                 ->where('project', '__deployment__')
                 ->delete();
+        } elseif (! empty($plan['projects'])) {
+            // No project succeeded: record a whole-run failure so the aggregate
+            // failure is visible (sentinel row + restore.error), while leaving the
+            // restore status COMPLETED (the data restore itself succeeded).
+            $failedCount = 0;
+            $firstFailureMessage = '';
+            foreach ($plan['projects'] as $project) {
+                $deployment = Deployment::where('restore_id', $restore->getKey())
+                    ->where('project', $project['project'])
+                    ->first();
+                if ($deployment !== null && $deployment->status === DeploymentStatus::FAILED) {
+                    $failedCount++;
+                    if ($firstFailureMessage === '') {
+                        $firstFailureMessage = (string) $deployment->error;
+                    }
+                }
+            }
+
+            $totalProjects = count($plan['projects']);
+            $summary = "Stack deployment failed for {$failedCount} of {$totalProjects} projects: {$firstFailureMessage}";
+
+            $this->recordWholeRunFailure($restore, $summary);
+            $restore->update(['error' => $summary]);
         }
     }
 

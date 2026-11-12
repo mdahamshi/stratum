@@ -4388,6 +4388,35 @@ describe('MigrationDeployer::deploy - __deployment__ sentinel lifecycle', functi
         expect($projectDeployment)->not->toBeNull();
         expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
     });
+
+    it('a deploy where every project fails sets Restore.error with the summary and creates the __deployment__ sentinel row', function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+
+        $executor = new DeployRecordingExecutor;
+        setupComposeResponses($executor);
+        $deployer = createDeployerWithFailingPull($executor);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $restore->refresh();
+        expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+        expect($restore->error)->not->toBeNull();
+        expect($restore->error)->toContain('Stack deployment failed for 1 of 1 projects');
+
+        $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($projectDeployment)->not->toBeNull();
+        expect($projectDeployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($restore->error)->toContain((string) $projectDeployment->error);
+
+        $sentinel = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($sentinel)->not->toBeNull();
+        expect($sentinel->status)->toBe(DeploymentStatus::FAILED);
+    });
 });
 
 /**
@@ -4851,7 +4880,9 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $deployment = Deployment::where('restore_id', $restore->getKey())
                 ->where('project', '__deployment__')
                 ->first();
-            expect($deployment)->toBeNull(); // No failed deployment for this
+            // The project itself fails (no completed db dump), so the all-projects-failed
+            // aggregate now records a __deployment__ sentinel row.
+            expect($deployment)->not->toBeNull();
         });
 
         it('excluded bind with provided path that fails test -e on target blocks deploy', function (): void {

@@ -73,6 +73,7 @@ class RunFeed
                 DB::raw('CAST(NULL AS text) as verification_kind'),
                 DB::raw('CAST(NULL AS text) as deployment_project'),
                 DB::raw('CAST(NULL AS bigint) as deployment_restore_id'),
+                DB::raw('CAST(NULL AS text) as error'),
             ]);
 
         $restore = DB::table('restores as r')
@@ -94,6 +95,7 @@ class RunFeed
                 DB::raw('CAST(NULL AS text) as verification_kind'),
                 DB::raw('CAST(NULL AS text) as deployment_project'),
                 DB::raw('CAST(NULL AS bigint) as deployment_restore_id'),
+                'r.error as error',
             ]);
 
         $verification = DB::table('verification_runs as v')
@@ -115,6 +117,7 @@ class RunFeed
                 'v.kind as verification_kind',
                 DB::raw('CAST(NULL AS text) as deployment_project'),
                 DB::raw('CAST(NULL AS bigint) as deployment_restore_id'),
+                DB::raw('CAST(NULL AS text) as error'),
             ]);
 
         $deployment = DB::table('deployments as dep')
@@ -139,6 +142,7 @@ class RunFeed
                 DB::raw('CAST(NULL AS text) as verification_kind'),
                 'dep.project as deployment_project',
                 'r.id as deployment_restore_id',
+                DB::raw('CAST(NULL AS text) as error'),
             ]);
 
         return $backup
@@ -168,6 +172,9 @@ class RunFeed
             case RunType::RESTORE:
                 $title = __('Restore #:id', ['id' => $row['id']]);
                 $context = (string) $row['target_path'];
+                if (! empty($row['error'])) {
+                    $context = trim($context.' '.(string) $row['error']);
+                }
                 break;
             case RunType::VERIFICATION:
                 $title = VerificationRunKind::from($row['verification_kind'])->label();

@@ -21,6 +21,26 @@ test('guests are redirected to login when visiting activity', function (): void 
     $this->get(route('activity.index'))->assertRedirect(route('login'));
 });
 
+test('a restore row carrying an error renders the error text in its feed entry', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $targetServer = Server::factory()->create(['user_id' => $user->id]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $targetServer->id,
+        'status' => RestoreStatus::COMPLETED,
+        'started_at' => now()->subMinutes(5),
+        'error' => 'Stack deployment failed for 2 of 2 projects: boom',
+    ]);
+
+    $this->actingAs($user);
+
+    $this->get(route('activity.index'))
+        ->assertOk()
+        ->assertSee('Stack deployment failed for 2 of 2 projects: boom');
+});
+
 test('owner sees all four run types with deep-link urls', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
