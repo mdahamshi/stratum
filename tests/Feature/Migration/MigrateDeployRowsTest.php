@@ -2218,3 +2218,148 @@ test('deployment belonging to another server is ignored and renders no marker', 
         ->assertSet('deploymentId', null)
         ->assertDontSeeHtml('deployment-highlight-');
 });
+
+/**
+ * Test (a): a whole-run failure whose sentinel error is 400 chars renders the tail
+ * of the message with no truncation artifact, and the error element carries the
+ * wrapping class set.
+ */
+test('whole-run sentinel error of 400 chars renders in full with wrapping classes', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $error = str_repeat('a', 340).'TAIL60_'.str_repeat('b', 53);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => '__deployment__',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => null,
+        'error' => $error,
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $tail = substr($error, -60);
+    $component->assertSee($tail);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $found = false;
+    foreach ($xpath->query('//p') as $p) {
+        if (str_contains($p->textContent, $tail)) {
+            $class = $p->getAttribute('class');
+            expect($class)->toContain('whitespace-pre-wrap')
+                ->and($class)->toContain('overflow-y-auto')
+                ->and($class)->not->toContain('truncate');
+            $found = true;
+        }
+    }
+    expect($found)->toBeTrue('sentinel error element not found');
+});
+
+/**
+ * Test (b): a project deployment error of 250 chars renders in full with the same
+ * wrapping class assertions.
+ */
+test('project deployment error of 250 chars renders in full with wrapping classes', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $error = str_repeat('c', 190).'TAIL60_'.str_repeat('d', 53);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::FAILED,
+        'phase' => DeploymentPhase::VOLUMES,
+        'error' => $error,
+        'started_at' => now()->subHour(),
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $tail = substr($error, -60);
+    $component->assertSee($tail);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $found = false;
+    foreach ($xpath->query('//p') as $p) {
+        if (str_contains($p->textContent, $tail)) {
+            $class = $p->getAttribute('class');
+            expect($class)->toContain('whitespace-pre-wrap')
+                ->and($class)->toContain('overflow-y-auto')
+                ->and($class)->not->toContain('truncate');
+            $found = true;
+        }
+    }
+    expect($found)->toBeTrue('project deployment error element not found');
+});
+
+/**
+ * Test (c): a FAILED restore error of 300+ chars renders in full without truncate.
+ */
+test('failed restore error of 300+ chars renders in full without truncate', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $error = str_repeat('e', 240).'TAIL60_'.str_repeat('f', 53);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::FAILED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'error' => $error,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $tail = substr($error, -60);
+    $component->assertSee($tail);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $found = false;
+    foreach ($xpath->query('//p') as $p) {
+        if (str_contains($p->textContent, $tail)) {
+            $class = $p->getAttribute('class');
+            expect($class)->toContain('whitespace-pre-wrap')
+                ->and($class)->toContain('overflow-y-auto')
+                ->and($class)->not->toContain('truncate');
+            $found = true;
+        }
+    }
+    expect($found)->toBeTrue('restore error element not found');
+});

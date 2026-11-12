@@ -914,3 +914,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-894 Give the recent-migrations row details and a link to the restore
 - 2026-11-12 task-895 Create missing excluded-mount target paths instead of blocking
 - 2026-11-12 task-896 Hide regenerable deploy-source inputs and hint persistent ones on the migrate wizard
+- 2026-11-12 task-897 Render migrate-page diagnostics wrapping instead of truncating

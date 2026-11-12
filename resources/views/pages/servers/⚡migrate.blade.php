@@ -1197,8 +1197,8 @@ new #[Title('Migrate')] class extends Component {
                                                     {{ __('Deployment failed') }}
                                                 </flux:text>
                                                 @if ($sentinelError)
-                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 truncate mt-1">
-                                                        {{ Str::limit($sentinelError, 300) }}
+                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 mt-1 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
+                                                        {{ $sentinelError }}
                                                     </flux:text>
                                                 @endif
                                             </div>
@@ -1233,8 +1233,8 @@ new #[Title('Migrate')] class extends Component {
                                                     </flux:text>
                                                 @endif
                                                 @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)
-                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 truncate">
-                                                        {{ Str::limit($deployment->error, 200) }}
+                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
+                                                        {{ $deployment->error }}
                                                     </flux:text>
                                                 @endif
                                             </div>
@@ -1249,7 +1249,7 @@ new #[Title('Migrate')] class extends Component {
                                 </div>
                             @endif
                             @if ($restore->status === RestoreStatus::FAILED && $restore->error)
-                                <flux:text size="sm" class="block truncate text-red-600 dark:text-red-400">
+                                <flux:text size="sm" class="block text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
                                     {{ $restore->error }}
                                 </flux:text>
                             @endif
