@@ -138,6 +138,22 @@ describe('ComposeStackLauncher::assertNotRunning', function (): void {
         expect($this->executor->executed)->toHaveCount(1);
         expect($this->executor->executed[0]['command'])->toBe($psCmd);
     });
+
+    it('throws RuntimeException with compose error text when ps -q exits non-zero', function (): void {
+        $server = mockServerForLauncher();
+        $project = buildLauncherProject();
+
+        $this->executor->responses = [
+            new CommandResult(1, '', 'compose file "/path/docker-compose.yml" is invalid: no such file or directory'),
+        ];
+
+        expect(fn () => $this->launcher->assertNotRunning($server, $project))
+            ->toThrow(function (RuntimeException $e): void {
+                expect($e->getMessage())->toStartWith('project stratum-1-test-project:');
+                expect($e->getMessage())->toContain('compose file "/path/docker-compose.yml" is invalid: no such file or directory');
+                expect($e->getMessage())->not->toContain('already has running containers');
+            });
+    });
 });
 
 describe('ComposeStackLauncher::pull', function (): void {

@@ -1213,8 +1213,8 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $downIndex = array_search('down', $callOrder);
         $assertIndex = array_search('assertNotRunning', $callOrder);
         $firstStageIndex = array_search('stage', $callOrder);
-        expect($downIndex)->toBeLessThan($assertIndex);
-        expect($assertIndex)->toBeLessThan($firstStageIndex);
+        expect($downIndex)->toBeLessThan($firstStageIndex);
+        expect($firstStageIndex)->toBeLessThan($assertIndex);
     });
 
     it('a fresh PENDING row never runs down', function (): void {
@@ -1476,7 +1476,7 @@ describe('MigrationDeployer::deploy - error handling', function (): void {
 
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
-        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
+        expect($deployment->phase)->toBeNull();
         expect($deployment->completed_at)->not->toBeNull();
     });
 
@@ -1896,7 +1896,7 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
 
         $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
-        expect($deployment->phase)->toBe(DeploymentPhase::VOLUMES);
+        expect($deployment->phase)->toBeNull();
 
         // Verify NO down command was issued
         $downCalls = collect($executor->executed)

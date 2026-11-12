@@ -436,9 +436,12 @@ class MigrationDeployer
         $mayHaveStarted = false;
 
         try {
-            // Phase: VOLUMES - stage the bundle
-            // Run assertNotRunning BEFORE marking RUNNING/started_at
-            // If this fails (foreign stack), started_at remains null and retry won't run down
+            // Phase: VOLUMES - stage the bundle first, so assertNotRunning runs
+            // against the staged compose/.env/override files.
+            $this->bundle->stage($target, $project);
+
+            // Run assertNotRunning AFTER staging. If this fails (foreign stack),
+            // started_at remains null and retry won't run down.
             $this->launcher->assertNotRunning($target, $project);
 
             // Now mark as RUNNING with started_at (inside the same try so guard failure leaves started_at null)
@@ -451,8 +454,6 @@ class MigrationDeployer
                 'error' => $preservedError,
                 'log_tail' => null,
             ]);
-
-            $this->bundle->stage($target, $project);
 
             // Phase: IMAGES - pull images (fail-early before any container starts)
             $deployment->update(['phase' => DeploymentPhase::IMAGES]);

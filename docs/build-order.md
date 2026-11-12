@@ -906,3 +906,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-886 Quote the image-inspect format arg in stack verification
 - 2026-11-12 task-887 Pin the built-image-missing branch in stack verification
 - 2026-11-12 task-888 Keep remote stderr out of the executor's stdout
+- 2026-11-12 task-889 Stage the bundle before the not-running guard and make guard failures truthful

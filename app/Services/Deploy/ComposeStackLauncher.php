@@ -37,8 +37,10 @@ final class ComposeStackLauncher
      * Assert no containers are running for the project.
      *
      * Runs `docker compose ps -q` non-detached with a 60s timeout.
-     * Non-empty trimmed stdout throws RuntimeException.
-     * Stopped containers (empty stdout) are allowed.
+     * Exit 0 with non-empty trimmed stdout throws RuntimeException (running containers).
+     * Exit 0 with empty/whitespace stdout passes (stopped containers allowed).
+     * Non-zero exit throws RuntimeException carrying the compose error text
+     * (stderr, falling back to stdout).
      *
      * @param  array{
      *     slug: string,
@@ -50,12 +52,19 @@ final class ComposeStackLauncher
      *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
      * }  $project  One element of DeploymentPlanner::build()['projects']
      *
-     * @throws RuntimeException If the project already has running containers
+     * @throws RuntimeException If the project already has running containers (exit 0, non-empty stdout)
+     * @throws RuntimeException If the compose ps command fails (non-zero exit); message carries the compose error text
      */
     public function assertNotRunning(Server $target, array $project): void
     {
         $psCmd = $this->compose->build($project, 'ps -q');
         $result = $this->executor->execute($target, $psCmd, 60);
+
+        if ($result->exitCode !== 0) {
+            $errorText = trim($result->stderr) !== '' ? $result->stderr : $result->stdout;
+
+            throw new RuntimeException("project {$project['slug']}: ".trim($errorText));
+        }
 
         if (trim($result->stdout) !== '') {
             throw new RuntimeException("project {$project['slug']} already has running containers");
