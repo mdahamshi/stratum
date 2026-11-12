@@ -11,6 +11,7 @@ use App\Enums\RestoreTestSubjectKind;
 use App\Enums\Tier;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\BuiltImageFidelityException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlanItem;
@@ -618,4 +619,124 @@ it('does not mark a stack with a verified compose entry and proceeds through the
 
     expect($stack->status)->not->toBe(VerificationRunApplicationStatus::UNVERIFIABLE)
         ->and($stack->status)->toBe(VerificationRunApplicationStatus::PASSED);
+});
+
+it('records a stack whose built image no longer matches as unverifiable', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $standaloneApplication, $run] = createRestoreTestFixtures();
+
+    $project = 'verified-stack';
+    $workingDir = '/opt/verified-stack';
+
+    $stackApplication = composeCaptureStackApplication($server, $project, $workingDir);
+
+    $backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => $project,
+                    'working_dir' => $workingDir,
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml'],
+                    'status' => 'verified',
+                ],
+            ],
+            'images' => [
+                [
+                    'compose_project' => $project,
+                    'compose_working_dir' => $workingDir,
+                    'compose_service' => 'web',
+                    'image' => 'myapp-web:latest',
+                    'image_id' => 'sha256:'.str_repeat('a', 64),
+                ],
+            ],
+        ],
+    ]);
+
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->once()
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Stack,
+                key: $project."\0".$workingDir,
+                displayName: 'Verified Stack',
+                applications: collect([$stackApplication]),
+                size: 1024,
+            ),
+        ]));
+
+    $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
+    $fakeProjectBuilder->shouldReceive('build')->once()->andReturn([
+        'slug' => 'stratum-verify-'.$server->getKey().'-'.$run->getKey().'-'.$project,
+        'deploy_path' => '/tmp/deploy',
+        'compose_dir' => '/tmp/compose',
+        'services' => [['name' => 'web', 'image' => 'myapp-web:latest', 'engine' => null]],
+        'volumes' => [],
+        'databases' => [],
+        'env' => null,
+    ]);
+
+    $fakeDatabaseBooter = Mockery::mock(StackDatabaseBooterInterface::class);
+    $fakeDatabaseBooter->shouldReceive('boot')->zeroOrMoreTimes()->andReturn(null);
+
+    $fakeRestoreTester = Mockery::mock(StackRestoreTesterInterface::class);
+    $fakeRestoreTester->shouldReceive('run')->once()->andThrow(new BuiltImageFidelityException(
+        'Built image myapp-web:latest on the source host no longer matches this backup (backup-time image id sha256:'.str_repeat('a', 64).') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.'
+    ));
+
+    $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
+    $fakeProjectInputs->shouldReceive('build')->once()->andReturn([
+        'composeYaml' => ['/tmp/compose.yml' => 'version: "3"'],
+        'bindMap' => [],
+        'images' => ['web' => 'myapp-web:latest'],
+        'volumes' => [],
+        'envPath' => null,
+        'databases' => [],
+        'projectName' => $project,
+        'workingDir' => $workingDir,
+    ]);
+
+    $executed = [];
+    $executor = jobCannedRestoreTestExecutor($server, $executed, [
+        'snapshot_paths' => ['/srv/'.$project.'-data'],
+    ]);
+    [$rootTree] = recordingRootTree($executor);
+
+    $runner = new RestoreTestRunner(
+        executor: $executor,
+        resticRepository: new ResticRepository,
+        resticWrapper: new ResticWrapper($executor),
+        safetyChecker: new RestoreSafetyChecker,
+        scratchSweeper: new ScratchRetentionSweeper($executor, $rootTree),
+        retention: new RestoreTreeRetention($executor, $rootTree),
+        audit: app(AuditLogger::class),
+        scoreCalculator: makeCalculator(),
+        subjectSelector: $mockSelector,
+        rootTree: $rootTree,
+        stackProjectBuilder: $fakeProjectBuilder,
+        stackDatabaseBooter: $fakeDatabaseBooter,
+        stackRestoreTester: $fakeRestoreTester,
+        stackProjectInputs: $fakeProjectInputs,
+    );
+
+    $runner->prepare($run);
+
+    $stack = VerificationRunStack::where('verification_run_id', $run->id)->sole();
+
+    expect($runner->verifyNext($run))->toBeFalse();
+
+    $stack->refresh();
+
+    expect($stack->status)->toBe(VerificationRunApplicationStatus::UNVERIFIABLE)
+        ->and($stack->error)->toContain('no longer matches this backup');
+
+    $composeCommands = array_values(array_filter(
+        $executed,
+        fn (string $command): bool => str_contains($command, 'docker compose'),
+    ));
+    expect($composeCommands)->toBe([]);
 });

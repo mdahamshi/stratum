@@ -5683,6 +5683,44 @@ JSON,
         ->and($app->image_digest)->toBe('nginx@sha256:abcdef123456');
 });
 
+it('manifest image entries carry image_id from the parsed containers', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $app = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'myproject-app-1',
+        'compose_project' => 'myproject',
+        'compose_working_dir' => '/home/user/myproject',
+        'compose_service' => 'app',
+        'image' => 'nginx:old',
+        'image_digest' => null,
+    ]);
+
+    $imageId = 'sha256:'.str_repeat('b', 64);
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<JSON
+{"Id":"a1b2c3d4e5f6","Name":"/myproject-app-1","Image":"{$imageId}","Config":{"Hostname":"myproject-app-1","Image":"nginx:alpine","Labels":{"com.docker.compose.service":"app","com.docker.compose.project":"myproject","com.docker.compose.project.working_dir":"/home/user/myproject"},"Env":[]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'image_inspect' => "{$imageId} [\"nginx@sha256:abcdef123456\"]\n",
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525}',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    expect($backup->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->manifest['images'])->toHaveCount(1)
+        ->and($backup->manifest['images'][0]['image_id'])->toBe($imageId);
+});
+
 it('inspect failure writes empty images array, failed capture status, and backup completes', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();

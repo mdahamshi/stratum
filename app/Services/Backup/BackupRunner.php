@@ -626,7 +626,7 @@ class BackupRunner
      * Best-effort, never-throw: any failure is logged and returned with
      * status 'failed' — a failed capture must never fail a backup.
      *
-     * @return array{status: 'ok'|'failed', reason: string|null, containers: list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>}
+     * @return array{status: 'ok'|'failed', reason: string|null, containers: list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null, image_id: string|null}>}
      */
     private function refreshCapturedRuntimeEnvs(Server $server): array
     {
@@ -667,6 +667,7 @@ class BackupRunner
                     'container_name' => $container['container_name'],
                     'image' => $container['image'],
                     'image_digest' => $container['image_digest'],
+                    'image_id' => $container['image_id'] ?? null,
                     'compose_project' => $labels['com.docker.compose.project'] ?? null,
                     'compose_working_dir' => $labels['com.docker.compose.project.working_dir'] ?? null,
                     'compose_service' => $labels['com.docker.compose.service'] ?? null,

@@ -21,14 +21,15 @@ use Illuminate\Support\Collection;
  * - compose_service (string|null)
  * - image (string): image reference from docker inspect (Config.Image)
  * - image_digest (string|null): first RepoDigests entry from docker inspect
+ * - image_id (string|null): container inspect's sha256 Image field
  */
 final class BackupImageReferences
 {
-    /** @var list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}> */
+    /** @var list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null, image_id: string|null}> */
     private array $entries;
 
     /**
-     * @param  list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>  $entries
+     * @param  list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null, image_id: string|null}>  $entries
      */
     private function __construct(array $entries)
     {
@@ -38,9 +39,9 @@ final class BackupImageReferences
     /**
      * Capture image references from parsed container data and match to Applications.
      *
-     * @param  list<array{container_name: string, image: string, image_digest: string|null, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null}>  $containers
+     * @param  list<array<string, mixed>>  $containers
      * @param  Collection<int, Application>  $applications
-     * @return list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>
+     * @return list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null, image_id: string|null}>
      */
     public static function capture(array $containers, Collection $applications): array
     {
@@ -65,6 +66,9 @@ final class BackupImageReferences
                 'compose_service' => $container['compose_service'],
                 'image' => $container['image'],
                 'image_digest' => $container['image_digest'],
+                'image_id' => (array_key_exists('image_id', $container) && is_string($container['image_id']) && $container['image_id'] !== '')
+                    ? $container['image_id']
+                    : null,
             ];
         }
 
@@ -84,7 +88,7 @@ final class BackupImageReferences
     /**
      * Create instance from captured entries array.
      *
-     * @param  list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null}>  $entries
+     * @param  list<array{application_id: int|null, container_name: string, compose_project: string|null, compose_working_dir: string|null, compose_service: string|null, image: string, image_digest: string|null, image_id: string|null}>  $entries
      */
     public static function fromEntries(array $entries): self
     {
@@ -237,6 +241,36 @@ final class BackupImageReferences
 
             if ($digest !== null && $digest !== '' && $service !== null && $service !== '') {
                 $result[$service] = $digest;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Get compose_service => image_id for entries matching project/working dir.
+     *
+     * Skips entries with empty or null image ids.
+     *
+     * @return array<string, string>
+     */
+    public function serviceImageIds(?string $project, ?string $workingDir): array
+    {
+        $result = [];
+
+        foreach ($this->entries as $entry) {
+            $matchProject = $project === null || $entry['compose_project'] === $project;
+            $matchWorkingDir = $workingDir === null || $entry['compose_working_dir'] === $workingDir;
+
+            if (! $matchProject || ! $matchWorkingDir) {
+                continue;
+            }
+
+            $imageId = $entry['image_id'] ?? null;
+            $service = $entry['compose_service'];
+
+            if (is_string($imageId) && $imageId !== '' && $service !== null && $service !== '') {
+                $result[$service] = $imageId;
             }
         }
 

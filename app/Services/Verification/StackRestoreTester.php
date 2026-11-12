@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Contracts\StackRestoreTesterInterface;
 use App\Enums\RestoreTestFailureClass;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\BuiltImageFidelityException;
 use App\Exceptions\RestoreTestStageException;
 use App\Models\Server;
 use App\Services\Deploy\ComposeCommandBuilder;
@@ -81,7 +82,40 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 if (! is_string($image) || $image === '') {
                     continue;
                 }
+
+                // Resolve the backup-time image id for this service (locally built
+                // images only). Looked up from the manifest image entries by
+                // compose_service, passed in via the project or the service entry.
+                $backupImageId = $this->backupImageIdFor($project, $service, $name);
+
                 $inspectResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image));
+                $isBuiltImage = ! str_contains($image, '@sha256:');
+
+                if ($isBuiltImage) {
+                    if ($inspectResult->failed()) {
+                        // Missing locally built image -> unverifiable, not pulled.
+                        throw new BuiltImageFidelityException(
+                            "Built image {$image} on the source host no longer matches this backup (backup-time image id ".($backupImageId ?? 'unknown').') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.'
+                        );
+                    }
+
+                    // Resolve the host image's id.
+                    $idResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image).' --format {{.Id}}');
+                    $hostImageId = $idResult->failed() ? null : trim($idResult->stdout);
+
+                    if ($backupImageId === null
+                        || $hostImageId === null
+                        || $hostImageId === ''
+                        || $hostImageId !== $backupImageId) {
+                        throw new BuiltImageFidelityException(
+                            "Built image {$image} on the source host no longer matches this backup (backup-time image id ".($backupImageId ?? 'unknown').') - the image was rebuilt or removed since the backup; push the image to a registry to make restores verifiable.'
+                        );
+                    }
+
+                    // Exact backup-time bytes: keep the reference, do not pull.
+                    continue;
+                }
+
                 if ($inspectResult->failed()) {
                     $missingServices[] = $name;
                 }
@@ -319,6 +353,30 @@ final class StackRestoreTester implements StackRestoreTesterInterface
         }
 
         return array_values(array_unique($services));
+    }
+
+    /**
+     * Resolve the backup-time image id for a service from the project payload.
+     *
+     * @param  array<string, mixed>  $project
+     * @param  array<string, mixed>  $service
+     */
+    private function backupImageIdFor(array $project, array $service, string $name): ?string
+    {
+        $serviceImageId = $service['image_id'] ?? null;
+        if (is_string($serviceImageId) && $serviceImageId !== '') {
+            return $serviceImageId;
+        }
+
+        $projectImageIds = $project['image_ids'] ?? null;
+        if (is_array($projectImageIds)) {
+            $imageId = $projectImageIds[$name] ?? null;
+            if (is_string($imageId) && $imageId !== '') {
+                return $imageId;
+            }
+        }
+
+        return null;
     }
 
     /**

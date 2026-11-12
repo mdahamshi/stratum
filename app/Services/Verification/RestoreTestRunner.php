@@ -19,6 +19,7 @@ use App\Enums\RestoreTreeKind;
 use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\BuiltImageFidelityException;
 use App\Exceptions\ConnectionException;
 use App\Exceptions\RestoreTestStageException;
 use App\Exceptions\TimeoutException;
@@ -774,7 +775,23 @@ class RestoreTestRunner
 
             $this->stackDatabaseBooter->boot($server, $project, $volumeRestoredPerService);
 
-            $result = $this->stackRestoreTester->run($server, $project, $subject);
+            $backupImageIds = BackupImageReferences::fromBackup($backup)->serviceImageIds($subjectProject, $subjectWorkingDir);
+            $project['image_ids'] = $backupImageIds;
+            foreach ($project['services'] as $index => $service) {
+                $serviceName = $service['name'];
+                if (isset($backupImageIds[$serviceName])) {
+                    $project['services'][$index]['image_id'] = $backupImageIds[$serviceName];
+                }
+            }
+
+            try {
+                $result = $this->stackRestoreTester->run($server, $project, $subject);
+            } catch (BuiltImageFidelityException $e) {
+                return $this->markUnitUnverifiable($run, $child, [[
+                    'path' => $subjectWorkingDir,
+                    'reason' => $e->getMessage(),
+                ]]);
+            }
 
             $passed = $result['status'] === VerificationRunStatus::PASSED;
 

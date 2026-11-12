@@ -57,6 +57,7 @@ The failure taxonomy has two tracks:
 
 Build-only one-shot services (compose services with a build section and no image) map to the conventional <project>-<service> image when it exists on the source host (confirmed at verification staging via a read-only docker image inspect); when it does not, the service is excluded from the scratch stack with a logged reason and the remaining services boot without it.
 The stack pull stage inspects each service image on the source host and pulls only the missing ones, so locally built images are never pulled from a registry.
+Locally built images are verified against the backup-time image id recorded in the manifest; when the host image no longer matches it (rebuilt or pruned), the unit is recorded unverifiable with that reason - push built images to a registry to make restores verifiable.
 A stack whose compose definition was not captured at backup time (capture status failed - for example Coolify Docker-Compose resource deployments keep the source in Coolify's database) is recorded unverifiable with the capture reason, like an excluded persistent path.
 
 Each service in the run is assigned exactly one failure class from the applicable track (or no class if the run passes). The class is derived at the seam that failed, stored per service as `verification_run_apps.failure_class`, and summarized on the run. The `verification` class is reserved because the standalone scratch container runs with `--network none` and there is no data-assertion step, so 'app responds but data is invalid' is not detectable yet.

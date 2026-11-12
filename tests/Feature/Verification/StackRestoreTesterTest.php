@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\RestoreTestFailureClass;
 use App\Enums\RestoreTestSubjectKind;
 use App\Enums\VerificationRunStatus;
+use App\Exceptions\BuiltImageFidelityException;
 use App\Exceptions\RestoreTestStageException;
 use App\Models\Application;
 use App\Models\Server;
@@ -278,7 +279,7 @@ it('throws ImagePrepare and tears down even when pull fails', function (): void 
     $server = stackTesterServer();
     $project = stackTesterProject([
         'services' => [
-            ['name' => 'web', 'image' => 'nginx:latest'],
+            ['name' => 'web', 'image' => 'nginx:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
         ],
     ]);
     $subject = stackTesterSubject();
@@ -613,7 +614,7 @@ it('includes launcher log tail in ImagePrepare exception when non-empty', functi
     $server = stackTesterServer();
     $project = stackTesterProject([
         'services' => [
-            ['name' => 'web', 'image' => 'nginx:latest'],
+            ['name' => 'web', 'image' => 'nginx:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
         ],
     ]);
     $subject = stackTesterSubject();
@@ -659,7 +660,7 @@ it('keeps generic message in ImagePrepare exception when launcher tail is empty'
     $server = stackTesterServer();
     $project = stackTesterProject([
         'services' => [
-            ['name' => 'web', 'image' => 'nginx:latest'],
+            ['name' => 'web', 'image' => 'nginx:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
         ],
     ]);
     $subject = stackTesterSubject();
@@ -774,8 +775,8 @@ it('skips pull when every service image exists locally', function (): void {
     $server = stackTesterServer();
     $project = stackTesterProject([
         'services' => [
-            ['name' => 'web', 'image' => 'nginx:latest'],
-            ['name' => 'db', 'image' => 'postgres:15'],
+            ['name' => 'web', 'image' => 'nginx:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
+            ['name' => 'db', 'image' => 'postgres:15@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'],
         ],
     ]);
     $subject = stackTesterSubject();
@@ -817,8 +818,8 @@ it('pulls only the missing service image', function (): void {
     $server = stackTesterServer();
     $project = stackTesterProject([
         'services' => [
-            ['name' => 'web', 'image' => 'nginx:latest'],
-            ['name' => 'db', 'image' => 'postgres:15'],
+            ['name' => 'web', 'image' => 'nginx:latest@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
+            ['name' => 'db', 'image' => 'postgres:15@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'],
         ],
     ]);
     $subject = stackTesterSubject();
@@ -865,4 +866,65 @@ it('pulls only the missing service image', function (): void {
     expect($captured)->toHaveCount(2);
     expect($captured[0])->toContain(' pull db');
     expect($captured[0])->not->toContain(' pull web');
+});
+
+it('runs when a built image exists and its id matches the manifest image_id', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $imageId = 'sha256:'.str_repeat('a', 64);
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'myapp-web:latest', 'image_id' => $imageId],
+        ],
+    ]);
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'healthy', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, '', ''),
+        new CommandResult(0, $imageId."\n", ''),
+        new CommandResult(0, $psJson, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED);
+});
+
+it('throws BuiltImageFidelityException when a built image id differs', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $backupId = 'sha256:'.str_repeat('a', 64);
+    $hostId = 'sha256:'.str_repeat('b', 64);
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'myapp-web:latest', 'image_id' => $backupId],
+        ],
+    ]);
+    $subject = stackTesterSubject();
+
+    $executor->responses = [
+        new CommandResult(0, '', ''),
+        new CommandResult(0, $hostId."\n", ''),
+    ];
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (BuiltImageFidelityException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(BuiltImageFidelityException::class)
+        ->and($exception->getMessage())->toContain('no longer matches this backup')
+        ->and($exception->getMessage())->toContain($backupId);
+
+    expect(downCalls($executor->executed))->toBe(1);
+
+    $upCommands = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], ' up')));
+    expect($upCommands)->toBeEmpty();
 });
