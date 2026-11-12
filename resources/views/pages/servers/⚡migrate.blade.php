@@ -1310,10 +1310,10 @@ new #[Title('Migrate')] class extends Component {
                         @endif
 
                         <flux:field>
-                            <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore" :label="__('Start stacks after the data lands')" />
+                            <flux:checkbox wire:model="deployAfterRestore" data-test="deploy-after-restore" aria-describedby="managed-orchestrator-hint" :label="__('Start stacks after the data lands')" />
                         </flux:field>
                         @if ($this->managedBy() !== null)
-                            <p class="text-sm text-zinc-500 dark:text-zinc-400" data-test="callout-managed-orchestrator">
+                            <p id="managed-orchestrator-hint" class="text-sm text-zinc-500 dark:text-zinc-400" data-test="callout-managed-orchestrator">
                                 {{ __('This server\'s stacks are managed by :orchestrator. Storvanta will deliver the data but not start the stack unless you tick the box.', ['orchestrator' => $this->managedBy()]) }}
                             </p>
                         @endif

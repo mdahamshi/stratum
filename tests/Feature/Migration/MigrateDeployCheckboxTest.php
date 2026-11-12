@@ -866,3 +866,26 @@ test('deploy after restore can be turned off while blocked by unresolved deploy 
             && $job->deployAfterRestore === false;
     });
 });
+
+/**
+ * Test: managed orchestrator hint is associated with the checkbox via aria-describedby
+ */
+test('managed orchestrator hint is associated with the deploy checkbox via aria-describedby', function (): void {
+    Application::factory()->create([
+        'server_id' => $this->source->id,
+        'name' => 'Coolify App',
+        'image' => 'coolify/coolify:latest',
+        'metadata' => [
+            'labels' => [
+                'coolify.resource' => 'true',
+            ],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $html = $component->html();
+
+    expect($html)->toMatch('/aria-describedby="[^"]*managed-orchestrator-hint[^"]*"/');
+});
