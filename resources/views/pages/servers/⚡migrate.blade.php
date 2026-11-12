@@ -1210,7 +1210,7 @@ new #[Title('Migrate')] class extends Component {
                 </div>
 
                 {{-- Deploy source inputs for SKIP/EXCLUDE items from backup's plan --}}
-                @if ($this->deploySourceItems->isNotEmpty())
+                @if ($this->deploySourceItems->contains(fn($item) => $this->deploySourceRequirement()->requiresUserDeploySource($item)))
                     <div class="mt-6">
                         <flux:heading level="4" class="mb-2">{{ __('Deploy source paths') }}</flux:heading>
                         <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
