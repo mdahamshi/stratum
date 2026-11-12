@@ -16,7 +16,9 @@ use Illuminate\Support\Collection;
  * - Policy is SKIP or EXCLUDE
  * - Mount type is BIND or VOLUME (TMPFS excluded)
  * - The owning application's project has a staged compose entry in the backup manifest
- *   (backup-excluded applications excluded)
+ *   (backup-excluded applications excluded). Manifest capture status vocabulary:
+ *   an entry counts as staged when its status is 'verified' or missing (missing
+ *   status counts as staged); only entries with status 'failed' are excluded.
  * - The item is one the planner applies (database volumes skipped by
  *   includeDatabaseVolumes for labelled projects excluded)
  */
@@ -47,9 +49,11 @@ final class DeploySourceRequirement
             return collect();
         }
 
-        // Build a set of compose_project values that have a valid (non-failed) manifest entry
+        // Build a set of compose_project values that have a valid (non-failed) manifest entry.
+        // Manifest capture status vocabulary: 'verified' (or missing, which counts as
+        // staged) means the entry was captured; only 'failed' entries are excluded.
         $stagedProjects = collect($manifestComposeFiles)
-            ->where('status', 'ok')
+            ->filter(fn ($entry) => (data_get($entry, 'status') ?? 'ok') !== 'failed')
             ->pluck('project')
             ->filter(fn ($p) => $p !== null && $p !== '' && $p !== 'unknown')
             ->unique()
