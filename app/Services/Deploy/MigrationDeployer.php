@@ -41,6 +41,8 @@ class MigrationDeployer
         private readonly ComposeInputResolver $composeInputResolver,
     ) {}
 
+    private ?RootTree $rootTree = null;
+
     /**
      * Deploy a completed restore to the target server.
      *
@@ -387,8 +389,8 @@ class MigrationDeployer
             }
 
             // Plain mkdir denied — try sanctioned root-container boundary prep.
-            $rootTree = new RootTree($this->executor);
-            if ($rootTree->prepare($target, $path)) {
+            $this->rootTree ??= new RootTree($this->executor);
+            if ($this->rootTree->prepare($target, $path)) {
                 $resolved[$item->storage_item_id] = $path;
 
                 continue;

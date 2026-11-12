@@ -928,3 +928,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-919 State the restore failure reason in words, not a status-line flood
 - 2026-11-13 task-920 Free up space: user-gated cleanup of old restore trees
 - 2026-11-13 task-907 Hoist the deploy-source service and eager-load classifications
+- 2026-11-13 task-908 Construct RootTree once per deployer instance
