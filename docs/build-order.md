@@ -919,3 +919,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-903 Resolve excluded mounts with exists-or-create truth: file binds and RootTree boundary prep
 - 2026-11-12 task-900 Public brand and i18n for the managed sentence
 - 2026-11-12 task-901 Live running-row progress on the migrate page
+- 2026-11-12 task-902 Make the persistent-resolution assertion discriminate

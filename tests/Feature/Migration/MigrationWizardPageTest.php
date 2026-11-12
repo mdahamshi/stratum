@@ -2257,7 +2257,7 @@ test('regenerable deploy-source requirement with no paths is never unresolved an
         'data_nature' => DataNature::PERSISTENT,
     ]);
 
-    BackupPlanItem::factory()->create([
+    $persistentItem = BackupPlanItem::factory()->create([
         'plan_id' => $this->plan->id,
         'storage_item_id' => $persistentStorage->id,
         'classification_id' => $persistentClassification->id,
@@ -2294,7 +2294,7 @@ test('regenerable deploy-source requirement with no paths is never unresolved an
     // The REGENERATABLE item should NOT be in unresolvedDeploySources
     $unresolved = $component->get('unresolvedDeploySources');
     expect($unresolved->contains('id', $regenerableItem->id))->toBeFalse()
-        ->and($unresolved->contains('id', $persistentStorage->id))->toBeFalse();
+        ->and($unresolved->contains('id', $persistentItem->id))->toBeFalse();
 
     // confirmMigration should succeed (no 'Deploy source paths required' toast)
     $component->call('confirmMigration');
