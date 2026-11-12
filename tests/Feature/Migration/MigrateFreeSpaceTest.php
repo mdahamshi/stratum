@@ -1,0 +1,148 @@
+<?php
+
+use App\Contracts\CommandResult;
+use App\Contracts\ServerExecutor;
+use App\Enums\AuditResult;
+use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
+use App\Enums\ServerConnectionStatus;
+use App\Models\Backup;
+use App\Models\Restore;
+use App\Models\Server;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function (): void {
+    $this->user = User::factory()->create();
+
+    $this->source = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Source Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $this->target = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Target Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $this->actingAs($this->user);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturn(new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1"));
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+
+    app()->instance(ServerExecutor::class, $recording);
+
+    $this->recording = $recording;
+});
+
+test('listing renders completed restore trees with host sizes', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee("#{$restore->id}")
+        ->assertSee("#{$backup->id}")
+        ->assertSee('/var/tmp/stratum/restores/1/1')
+        ->assertSee('1 KB');
+});
+
+test('a confirmed delete issues the sanctioned removal commands and writes an audit row', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toHaveCount(1);
+    expect($this->recording->rootTreeCalls[0]['method'])->toBe('remove');
+    expect($this->recording->rootTreeCalls[0]['path'])->toBe('/var/tmp/stratum/restores/1/1');
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'result' => AuditResult::SUCCESS->value,
+        'resource_id' => $restore->id,
+    ]);
+});
+
+test('a QUEUED restore tree never appears as deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee("free-space-delete-{$restore->id}", escape: false);
+});
+
+test('a RUNNING restore tree never appears as deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee("free-space-delete-{$restore->id}", escape: false);
+});
+
+test('an unauthorized user is forbidden', function (): void {
+    $otherUser = User::factory()->create();
+
+    $this->actingAs($otherUser);
+
+    $this->get(route('servers.migrate', $this->source))->assertForbidden();
+});

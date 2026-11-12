@@ -18,13 +18,17 @@ use App\Models\BackupPlanItem;
 use App\Models\BackupRepository;
 use App\Models\Deployment;
 use App\Models\Restore;
+use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
 use App\Services\Deploy\DeploySourceRequirement;
 use App\Services\Deploy\ManifestComposeFile;
 use App\Services\Restore\ComposeBundleBuilder;
+use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
+use App\Support\ShellQuote;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -45,6 +49,10 @@ new #[Title('Migrate')] class extends Component {
     public ?int $targetServerId = null;
 
     public bool $showConfirmModal = false;
+
+    public bool $showFreeSpaceModal = false;
+
+    public ?int $deletingRestoreId = null;
 
     public string $sourceMode = 'fresh';
 
@@ -128,6 +136,97 @@ new #[Title('Migrate')] class extends Component {
         }
 
         return $this->targetServers->firstWhere('id', $this->targetServerId);
+    }
+
+    /**
+     * COMPLETED restore trees on the currently selected target server, eligible
+     * for user-gated cleanup. Read-only listing; QUEUED/RUNNING restores are
+     * never included.
+     *
+     * @return Collection<int, Restore>
+     */
+    #[Computed]
+    public function completedRestoresOnTarget(): Collection
+    {
+        if ($this->selectedTarget === null) {
+            return collect();
+        }
+
+        return Restore::query()->executingOn($this->selectedTarget)->where('status', RestoreStatus::COMPLETED)->with('backup')->orderByDesc('id')->get();
+    }
+
+    /**
+     * On-host size (bytes) of every COMPLETED restore tree on the selected
+     * target, probed with exactly one `du -sb` exec per render. Keyed by
+     * restore id; null means the path no longer exists on the host (already
+     * removed) or could not be sized.
+     *
+     * @return array<int, ?int>
+     */
+    #[Computed]
+    public function restoreTreeSizes(): array
+    {
+        if ($this->selectedTarget === null) {
+            return [];
+        }
+
+        $pathsById = [];
+
+        foreach ($this->completedRestoresOnTarget as $restore) {
+            $path = $restore->target_path;
+
+            if (is_string($path) && $path !== '') {
+                $pathsById[$restore->id] = $path;
+            }
+        }
+
+        if ($pathsById === []) {
+            return [];
+        }
+
+        $sizes = array_fill_keys(array_keys($pathsById), null);
+
+        $executor = app(ServerExecutor::class);
+
+        try {
+            $command = 'du -sb ' . ShellQuote::paths(array_values($pathsById)) . ' 2>/dev/null';
+
+            $result = $executor->execute($this->selectedTarget, $command);
+
+            foreach (explode("\n", $result->stdout) as $line) {
+                $line = trim($line);
+
+                if ($line === '') {
+                    continue;
+                }
+
+                $parts = preg_split('/\s+/', $line, 2);
+
+                if (count($parts) < 2) {
+                    continue;
+                }
+
+                [$bytes, $path] = $parts;
+
+                if (!is_numeric($bytes)) {
+                    continue;
+                }
+
+                $path = trim($path);
+
+                foreach ($pathsById as $id => $candidate) {
+                    if ($candidate === $path) {
+                        $sizes[$id] = (int) $bytes;
+
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // Sizes stay null for every tree.
+        }
+
+        return $sizes;
     }
 
     /**
@@ -282,6 +381,68 @@ new #[Title('Migrate')] class extends Component {
         return Restore::executingOn($this->selectedTarget)
             ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
             ->exists();
+    }
+
+    public function confirmDeleteRestoreTree(int $restoreId): void
+    {
+        $this->deletingRestoreId = $restoreId;
+        $this->showFreeSpaceModal = true;
+    }
+
+    public function closeFreeSpaceModal(): void
+    {
+        $this->showFreeSpaceModal = false;
+        $this->deletingRestoreId = null;
+    }
+
+    public function deleteRestoreTree(int $restoreId, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $target = $this->selectedTarget;
+
+        if ($target === null) {
+            return;
+        }
+
+        $restore = Restore::query()->whereKey($restoreId)->first();
+
+        if (!$restore instanceof Restore) {
+            return;
+        }
+
+        // Only COMPLETED restore trees are ever deletable.
+        if ($restore->status !== RestoreStatus::COMPLETED) {
+            return;
+        }
+
+        // The restore must actually execute on the selected target.
+        $executesOnTarget = $restore->target_server_id === $target->id || ($restore->target_server_id === null && $restore->server_id === $target->id);
+
+        if (!$executesOnTarget) {
+            return;
+        }
+
+        $path = $restore->target_path;
+
+        $retention = app(RestoreTreeRetention::class);
+        $removed = false;
+
+        if (is_string($path) && $path !== '') {
+            $removed = $retention->remove($target, $path);
+        }
+
+        $audit->record(AuditAction::RESTORE_RUN, AuditResult::SUCCESS, Restore::class, $restore->id, "Restore #{$restore->id}", [
+            'target_server_id' => $target->id,
+            'target_path' => $path,
+            'removed' => $removed,
+            'action' => 'free_up_space',
+        ]);
+
+        Flux::toast(variant: 'success', text: __('Restore tree removed.'));
+
+        $this->showFreeSpaceModal = false;
+        $this->deletingRestoreId = null;
     }
 
     /**
@@ -1149,6 +1310,64 @@ new #[Title('Migrate')] class extends Component {
             </flux:card>
         @endif
 
+        {{-- Free up space: user-gated cleanup of completed restore trees on the target --}}
+        @if ($this->selectedTarget !== null)
+            <flux:card>
+                <div class="flex items-center justify-between">
+                    <flux:heading size="sm">{{ __('Free up space') }}</flux:heading>
+                </div>
+                <flux:text size="sm" class="mt-2 text-zinc-500 dark:text-zinc-400">
+                    {{ __('Completed restore trees on :target. Removing one frees disk space; the restore record is kept.', ['target' => $this->selectedTarget->name]) }}
+                </flux:text>
+
+                @if ($this->completedRestoresOnTarget->isEmpty())
+                    <flux:text size="sm" class="mt-3 text-zinc-500 dark:text-zinc-400">
+                        {{ __('No completed restore trees on this target.') }}
+                    </flux:text>
+                @else
+                    <div class="mt-4 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                        <flux:table class="min-w-[40rem] lg:min-w-full">
+                            <flux:table.columns>
+                                <flux:table.column>{{ __('Restore') }}</flux:table.column>
+                                <flux:table.column>{{ __('Backup') }}</flux:table.column>
+                                <flux:table.column>{{ __('Target path') }}</flux:table.column>
+                                <flux:table.column align="end">{{ __('Size on host') }}</flux:table.column>
+                                <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                            </flux:table.columns>
+                            <flux:table.rows>
+                                @foreach ($this->completedRestoresOnTarget as $restoreTree)
+                                    <flux:table.row :key="$restoreTree->id">
+                                        <flux:table.cell>#{{ $restoreTree->id }}</flux:table.cell>
+                                        <flux:table.cell>#{{ $restoreTree->backup_id }}</flux:table.cell>
+                                        <flux:table.cell class="min-w-0">
+                                            <span class="block whitespace-pre-wrap break-words font-mono text-sm">
+                                                {{ $restoreTree->target_path ?? '—' }}
+                                            </span>
+                                        </flux:table.cell>
+                                        <flux:table.cell align="end">
+                                            @php
+                                                $treeSize = $this->restoreTreeSizes[$restoreTree->id] ?? null;
+                                            @endphp
+                                            @if ($treeSize !== null)
+                                                {{ \App\Support\ByteSize::from($treeSize)->toNullableHuman() }}
+                                            @else
+                                                <span class="text-zinc-400">{{ __('already removed') }}</span>
+                                            @endif
+                                        </flux:table.cell>
+                                        <flux:table.cell align="end">
+                                            <flux:button variant="danger" size="sm" icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
+                                                {{ __('Delete') }}
+                                            </flux:button>
+                                        </flux:table.cell>
+                                    </flux:table.row>
+                                @endforeach
+                            </flux:table.rows>
+                        </flux:table>
+                    </div>
+                @endif
+            </flux:card>
+        @endif
+
         {{-- Recent migrations --}}
         <flux:card>
             <flux:heading size="sm">{{ __('Recent migrations') }}</flux:heading>
@@ -1385,6 +1604,33 @@ new #[Title('Migrate')] class extends Component {
                         </flux:button>
                     </div>
                 @endif
+            </div>
+        </flux:modal>
+
+        {{-- Free up space confirmation modal --}}
+        <flux:modal name="free-space-confirm" wire:model="showFreeSpaceModal" @close="closeFreeSpaceModal" class="max-w-lg">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Remove this restore tree?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('This permanently deletes the restored data on the target host. The restore record is kept for history.') }}
+                    </flux:subheading>
+                </div>
+
+                @if ($this->deletingRestoreId !== null)
+                    <flux:text size="sm" class="font-mono break-all">
+                        {{ $this->completedRestoresOnTarget->firstWhere('id', $this->deletingRestoreId)?->target_path ?? '—' }}
+                    </flux:text>
+                @endif
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:button variant="filled" wire:click="closeFreeSpaceModal">{{ __('Cancel') }}</flux:button>
+                    @if ($this->deletingRestoreId !== null)
+                        <flux:button variant="danger" wire:click="deleteRestoreTree({{ $this->deletingRestoreId }})" data-test="confirm-free-space-delete">
+                            {{ __('Delete') }}
+                        </flux:button>
+                    @endif
+                </div>
             </div>
         </flux:modal>
     </div>

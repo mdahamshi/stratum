@@ -926,3 +926,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-917 Make the destination-kit repository assertion order-deterministic
 - 2026-11-13 task-918 Refuse a restore that cannot fit: pre-flight disk-space gate
 - 2026-11-13 task-919 State the restore failure reason in words, not a status-line flood
+- 2026-11-13 task-920 Free up space: user-gated cleanup of old restore trees

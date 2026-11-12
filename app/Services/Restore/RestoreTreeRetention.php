@@ -101,4 +101,33 @@ final class RestoreTreeRetention
     {
         return (int) Config::get('restore.scratch_failed_retention_days', 7);
     }
+
+    /**
+     * Remove a tree at the user's explicit request, bypassing the retention
+     * policy. Used by the "Free up space" affordance for COMPLETED restore
+     * trees, which the policy otherwise keeps forever. Goes through the same
+     * sanctioned RootTree removal path as every other teardown.
+     */
+    public function remove(Server $server, string $path): bool
+    {
+        $path = rtrim($path, '/');
+
+        if ($path === '' || $path === '/') {
+            return false;
+        }
+
+        try {
+            $removed = $this->rootTree->remove($server, $path);
+
+            if (! $removed) {
+                Log::warning('restore tree removal failed', ['path' => $path, 'kind' => 'user_requested']);
+            }
+
+            return $removed;
+        } catch (\Throwable) {
+            Log::warning('restore tree removal failed', ['path' => $path, 'kind' => 'user_requested']);
+
+            return false;
+        }
+    }
 }
