@@ -928,3 +928,35 @@ it('throws BuiltImageFidelityException when a built image id differs', function 
     $upCommands = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], ' up')));
     expect($upCommands)->toBeEmpty();
 });
+
+it('throws BuiltImageFidelityException when a built image is missing', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $backupId = 'sha256:'.str_repeat('a', 64);
+    $project = stackTesterProject([
+        'services' => [
+            ['name' => 'web', 'image' => 'myapp-web:latest', 'image_id' => $backupId],
+        ],
+    ]);
+    $subject = stackTesterSubject();
+
+    $executor->responses = [
+        new CommandResult(1, '', 'No such image'),
+    ];
+
+    $exception = null;
+    try {
+        $tester->run($server, $project, $subject);
+    } catch (BuiltImageFidelityException $e) {
+        $exception = $e;
+    }
+
+    expect($exception)->toBeInstanceOf(BuiltImageFidelityException::class)
+        ->and($exception->getMessage())->toContain('no longer matches this backup')
+        ->and($exception->getMessage())->toContain($backupId);
+
+    expect(downCalls($executor->executed))->toBe(1);
+
+    $upCommands = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], ' up')));
+    expect($upCommands)->toBeEmpty();
+});
