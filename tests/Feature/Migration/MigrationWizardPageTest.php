@@ -1134,7 +1134,7 @@ test('migrate deploy checkbox carries adjacent label and renders managed sentenc
         ->set('targetServerId', $this->target->id);
 
     $component->assertSee('Start stacks after the data lands')
-        ->assertSee("This server's stacks are managed by Coolify. Stratum will deliver the data but not start the stack unless you tick the box.");
+        ->assertSee("This server's stacks are managed by Coolify. Storvanta will deliver the data but not start the stack unless you tick the box.");
 });
 
 test('backup compose summary renders stack label and not raw project', function (): void {

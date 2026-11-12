@@ -149,7 +149,7 @@ test('source with coolify label renders checkbox unchecked and callout with Cool
 
     // Callout should be rendered with exact text
     $component->assertSee('data-test="callout-managed-orchestrator"', escape: false);
-    $component->assertSee("This server's stacks are managed by Coolify. Stratum will deliver the data but not start the stack unless you tick the box.");
+    $component->assertSee("This server's stacks are managed by Coolify. Storvanta will deliver the data but not start the stack unless you tick the box.");
 });
 
 /**
@@ -176,7 +176,7 @@ test('source with dokploy label renders checkbox unchecked and callout with Dokp
 
     // Callout should be rendered with exact text
     $component->assertSee('data-test="callout-managed-orchestrator"', escape: false);
-    $component->assertSee("This server's stacks are managed by Dokploy. Stratum will deliver the data but not start the stack unless you tick the box.");
+    $component->assertSee("This server's stacks are managed by Dokploy. Storvanta will deliver the data but not start the stack unless you tick the box.");
 });
 
 /**

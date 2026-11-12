@@ -9,5 +9,6 @@
     "Dumps": "Dumps",
     "Images": "Images",
     "Start": "Start",
-    "The path points to where the excluded persistent data lives on the target; missing paths are created there.": "The path points to where the excluded persistent data lives on the target; missing paths are created there."
+    "The path points to where the excluded persistent data lives on the target; missing paths are created there.": "The path points to where the excluded persistent data lives on the target; missing paths are created there.",
+    "This server's stacks are managed by :orchestrator. Storvanta will deliver the data but not start the stack unless you tick the box.": "This server's stacks are managed by :orchestrator. Storvanta will deliver the data but not start the stack unless you tick the box."
 }

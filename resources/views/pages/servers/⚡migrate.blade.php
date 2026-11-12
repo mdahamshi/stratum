@@ -1098,7 +1098,7 @@ new #[Title('Migrate')] class extends Component {
                         </flux:field>
                         @if ($this->managedBy() !== null)
                             <p class="text-sm text-zinc-500 dark:text-zinc-400" data-test="callout-managed-orchestrator">
-                                {{ "This server's stacks are managed by {$this->managedBy()}. Stratum will deliver the data but not start the stack unless you tick the box." }}
+                                {{ __('This server\'s stacks are managed by :orchestrator. Storvanta will deliver the data but not start the stack unless you tick the box.', ['orchestrator' => $this->managedBy()]) }}
                             </p>
                         @endif
                     </div>
