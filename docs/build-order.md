@@ -936,3 +936,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-913 Gate the per-completed-row poll while a migration runs
 - 2026-11-13 task-914 Gate the backup-mode deploy-source section on items that need a user path
 - 2026-11-13 task-915 Associate the managed sentence with the checkbox
+- 2026-11-13 task-916 Key the migration history rows

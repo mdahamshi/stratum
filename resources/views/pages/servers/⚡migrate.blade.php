@@ -1385,7 +1385,7 @@ new #[Title('Migrate')] class extends Component {
             <flux:heading size="sm">{{ __('Recent migrations') }}</flux:heading>
             <div class="mt-3" @if ($this->hasRunningMigration || $this->awaitingMigrationSince !== null) wire:poll.5s="refreshMigrationHistory" @endif data-test="migration-history">
                 @forelse ($this->recentMigrations as $restore)
-                    <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
+                    <div wire:key="migration-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">
                             <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
                                 <div class="flex items-center gap-2">
