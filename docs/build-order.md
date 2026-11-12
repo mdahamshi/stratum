@@ -921,3 +921,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-12 task-901 Live running-row progress on the migrate page
 - 2026-11-12 task-902 Make the persistent-resolution assertion discriminate
 - 2026-11-12 task-904 Unanswerable source probes block truthfully
+- 2026-11-12 task-905 Contain transport failures in excluded-mount resolution

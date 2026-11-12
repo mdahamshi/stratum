@@ -84,7 +84,7 @@ class MigrationDeployer
         $excludedSourcePaths = [];
         try {
             $excludedSourcePaths = $this->resolveExcludedSourcePaths($restore, $target, $deployRoot);
-        } catch (DeploymentExcludedMountsUnresolvedException $e) {
+        } catch (Throwable $e) {
             $this->recordWholeRunFailure($restore, $e->getMessage());
 
             return;

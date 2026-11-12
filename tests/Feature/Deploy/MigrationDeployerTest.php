@@ -79,6 +79,27 @@ class DeployRecordingExecutor implements ServerExecutor
 }
 
 /**
+ * Recording executor whose first execute() throws a ConnectionException,
+ * to exercise transport-failure containment in excluded-mount resolution.
+ */
+class TransportThrowingDeployRecordingExecutor extends DeployRecordingExecutor
+{
+    public int $throwOnCall = 1;
+
+    private int $callCount = 0;
+
+    public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+    {
+        $this->callCount++;
+        if ($this->callCount === $this->throwOnCall) {
+            throw new ConnectionException('SSH connection lost during test -e');
+        }
+
+        return parent::execute($server, $command, $timeoutSeconds);
+    }
+}
+
+/**
  * Fake SSH connection that throws phpseclib exceptions on exec()
  * to exercise the real redaction seam in SshConnection::exec().
  */
@@ -5628,6 +5649,46 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
             expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
+        });
+
+        it('resolution transport failure on test -e is contained and records sentinel with transport message', function (): void {
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/transport',
+            ]);
+
+            $executor = new TransportThrowingDeployRecordingExecutor;
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+
+            // deploy() must return normally (no exception escapes)
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+            expect($deployment->phase)->toBeNull();
+            expect($deployment->error)->toContain('SSH connection lost during test -e');
         });
     });
 
