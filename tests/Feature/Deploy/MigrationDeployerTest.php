@@ -3,17 +3,20 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\RestoreStatus;
+use App\Enums\Tier;
 use App\Exceptions\ConnectionException;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\Classification;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -4885,7 +4888,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($deployment)->not->toBeNull();
         });
 
-        it('excluded bind with provided path that fails test -e on target blocks deploy', function (): void {
+        it('excluded bind with provided path that fails mkdir on target blocks deploy', function (): void {
             // Create a bind storage item
             $bindStorage = StorageItem::factory()->create([
                 'server_id' => $this->sourceServer->id,
@@ -4895,7 +4898,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
                 'mount_type' => MountType::BIND,
             ]);
 
-            // Create backup plan item with EXCLUDE policy and deploy_source_path that does NOT exist on target
+            // Create backup plan item with EXCLUDE policy and deploy_source_path that cannot be created on target
             $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
             $this->backup->update(['plan_id' => $plan->id]);
 
@@ -4908,7 +4911,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // First call: test -e /nonexistent/path/on/target -> fails
+            // First call: mkdir -p /nonexistent/path/on/target -> fails
             $executor->responses = [
                 new CommandResult(1, '', 'No such file or directory'),
             ];
@@ -4928,7 +4931,119 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($deployment->error)->toContain('My Web App');
             expect($deployment->error)->toContain('/var/www/html');
             expect($deployment->error)->toContain('/nonexistent/path/on/target');
-            expect($deployment->error)->toContain('does not exist on target');
+            expect($deployment->error)->toContain('cannot create /nonexistent/path/on/target');
+        });
+
+        it('persistent excluded bind with provided path absent on target is created with mkdir -p and proceeds', function (): void {
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            // Create a bind storage item
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/provided/absent/path',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            // mkdir -p creates the (previously absent) path; then read compose file
+            $executor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, 'services:\\n  web:\\n    image: nginx\\n    volumes:\\n      - /data/web-content:/var/www/html\\n', ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // The executor must have received mkdir -p with the quoted provided path
+            $commands = collect($executor->executed)->map(fn ($call) => $call['command']);
+            expect($commands->filter(fn ($cmd) => $cmd === 'mkdir -p '.ShellQuote::quote('/provided/absent/path')))->toHaveCount(1);
+
+            // No unresolved block; deploy proceeds
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', 'web-app')
+                ->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        });
+
+        it('REGENERATABLE excluded mount with null deploy_source_path auto-resolves and proceeds', function (): void {
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            // Create a bind storage item
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $classification = Classification::factory()->create([
+                'storage_item_id' => $bindStorage->id,
+                'data_nature' => DataNature::REGENERATABLE,
+                'tier' => Tier::CONFIDENT,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'classification_id' => $classification->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => null,
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $autoPath = '/mnt/deploy/excluded-sources/'.$bindStorage->id;
+            // mkdir -p on the auto path; then read compose file
+            $executor->responses = [
+                new CommandResult(0, '', ''),
+                new CommandResult(0, 'services:\\n  web:\\n    image: nginx\\n    volumes:\\n      - /data/web-content:/var/www/html\\n', ''),
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            // The executor must have received mkdir -p with the quoted auto path
+            $commands = collect($executor->executed)->map(fn ($call) => $call['command']);
+            expect($commands->filter(fn ($cmd) => $cmd === 'mkdir -p '.ShellQuote::quote($autoPath)))->toHaveCount(1);
+
+            // No unresolved block; deploy proceeds
+            $deployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', '__deployment__')
+                ->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())
+                ->where('project', 'web-app')
+                ->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
         });
 
         it('fully resolved excluded bind proceeds to planner', function (): void {
@@ -4954,7 +5069,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // First call: test -e /mnt/external/data/web-content -> succeeds
+            // First call: mkdir -p /mnt/external/data/web-content -> succeeds
             // Second call: read compose file
             $executor->responses = [
                 new CommandResult(0, '', ''),
@@ -5037,7 +5152,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             ]);
 
             $executor = new DeployRecordingExecutor;
-            // First call: test -e /mnt/external/volumes/db_data -> succeeds
+            // First call: mkdir -p /mnt/external/volumes/db_data -> succeeds
             // Second call: read compose file
             $executor->responses = [
                 new CommandResult(0, '', ''),
@@ -5136,7 +5251,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $compose = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/web-content:/var/www/html\n  db:\n    image: postgres:16-alpine\n    volumes:\n      - /data/web-content:/var/lib/postgresql/data\n";
 
-            // Main executor: test -e on the provided path, then cat the restored compose file
+            // Main executor: mkdir -p on the provided path, then cat the restored compose file
             $executor = new DeployRecordingExecutor;
             $executor->responses = [
                 new CommandResult(0, '', ''),

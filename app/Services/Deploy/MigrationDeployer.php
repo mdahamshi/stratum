@@ -4,6 +4,7 @@ namespace App\Services\Deploy;
 
 use App\Contracts\ServerExecutor;
 use App\Data\Deploy\UnresolvedExcludedMount;
+use App\Enums\DataNature;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
@@ -68,21 +69,21 @@ class MigrationDeployer
             return;
         }
 
-        // Check excluded mounts for required deploy_source_path
-        $excludedSourcePaths = [];
+        // Resolve deploy root (needed before excluded-source resolution for auto paths)
+        $deployRoot = null;
         try {
-            $excludedSourcePaths = $this->resolveExcludedSourcePaths($restore, $target);
-        } catch (DeploymentExcludedMountsUnresolvedException $e) {
+            $deployRoot = $this->resolveDeployRoot($target);
+        } catch (Throwable $e) {
             $this->recordWholeRunFailure($restore, $e->getMessage());
 
             return;
         }
 
-        // Resolve deploy root
-        $deployRoot = null;
+        // Check excluded mounts for required deploy_source_path
+        $excludedSourcePaths = [];
         try {
-            $deployRoot = $this->resolveDeployRoot($target);
-        } catch (Throwable $e) {
+            $excludedSourcePaths = $this->resolveExcludedSourcePaths($restore, $target, $deployRoot);
+        } catch (DeploymentExcludedMountsUnresolvedException $e) {
             $this->recordWholeRunFailure($restore, $e->getMessage());
 
             return;
@@ -248,14 +249,18 @@ class MigrationDeployer
      * Resolve deploy_source_path for excluded mounts that require a deploy source.
      *
      * Uses DeploySourceRequirement to determine which plan items need a deploy source path.
-     * For each such item, validates that deploy_source_path is set and exists on the target server.
-     * Returns an array mapping storage_item_id to the resolved source path.
+     * REGENERATABLE items (classification data_nature = REGENERATABLE) are auto-resolved
+     * to `<deployRoot>/excluded-sources/<storage_item_id>`; a null classification counts as
+     * persistent and is never auto-resolved. For every required item, the resolved path is
+     * created on the target with `mkdir -p` (mkdir success = resolved). Returns an array
+     * mapping storage_item_id to the resolved source path.
      *
+     * @param  string  $deployRoot  Resolved deploy root on the target server
      * @return array<int, string> storage_item_id => source path
      *
      * @throws DeploymentExcludedMountsUnresolvedException
      */
-    private function resolveExcludedSourcePaths(Restore $restore, Server $target): array
+    private function resolveExcludedSourcePaths(Restore $restore, Server $target, string $deployRoot): array
     {
         $plan = $restore->backup->plan;
         if ($plan === null) {
@@ -283,35 +288,48 @@ class MigrationDeployer
             $mountPath = $storageItem->mount_path;
             $hostPath = $storageItem->host_path;
 
-            $deploySourcePath = $item->deploy_source_path;
+            // REGENERATABLE items auto-resolve to a system-owned empty directory under
+            // the deploy root; deploy_source_path is ignored even when stale.
+            $classification = $item->classification;
+            $isRegenerable = $classification !== null
+                && $classification->data_nature === DataNature::REGENERATABLE;
 
-            if ($deploySourcePath === null || $deploySourcePath === '') {
-                $unresolved[] = new UnresolvedExcludedMount(
-                    application: $applicationName,
-                    mountPath: $mountPath,
-                    hostPath: $hostPath,
-                    reason: 'missing source path (deploy_source_path not set)',
-                );
+            if ($isRegenerable) {
+                $path = $deployRoot.'/excluded-sources/'.$item->storage_item_id;
+            } else {
+                $deploySourcePath = $item->deploy_source_path;
 
-                continue;
+                if ($deploySourcePath === null || $deploySourcePath === '') {
+                    $unresolved[] = new UnresolvedExcludedMount(
+                        application: $applicationName,
+                        mountPath: $mountPath,
+                        hostPath: $hostPath,
+                        reason: 'missing source path (deploy_source_path not set)',
+                    );
+
+                    continue;
+                }
+
+                $path = $deploySourcePath;
             }
 
-            // Check if the provided path exists on the target server
-            $quotedPath = ShellQuote::quote($deploySourcePath);
-            $result = $this->executor->execute($target, "test -e {$quotedPath}");
+            // Create the resolved path on the target server (mkdir -p)
+            $quotedPath = ShellQuote::quote($path);
+            $result = $this->executor->execute($target, "mkdir -p {$quotedPath}");
 
             if ($result->failed()) {
+                $error = trim($result->stderr) !== '' ? trim($result->stderr) : trim($result->stdout);
                 $unresolved[] = new UnresolvedExcludedMount(
                     application: $applicationName,
                     mountPath: $mountPath,
                     hostPath: $hostPath,
-                    reason: "provided path does not exist on target: {$deploySourcePath}",
+                    reason: "cannot create {$path}: {$error}",
                 );
 
                 continue;
             }
 
-            $resolved[$item->storage_item_id] = $deploySourcePath;
+            $resolved[$item->storage_item_id] = $path;
         }
 
         if ($unresolved !== []) {

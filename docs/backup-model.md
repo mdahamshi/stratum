@@ -328,17 +328,18 @@ When a migration restore opts into deployment (`deploy_after_restore = true`), m
 
 - Policy is `SKIP` or `EXCLUDE`
 - Mount type is `BIND` or `VOLUME` (TMPFS is excluded)
-- The owning application's compose project has a staged compose entry in the backup manifest with status `ok`
+- The owning application's compose project has a staged compose entry in the backup manifest whose capture status is not `failed` (a missing status counts as staged)
 - The application is not archived (`archived_at` is null)
 - The application is not backup-excluded (`backup_excluded_at` is null)
 - The item is one the planner applies: database volumes (VOLUME mount type on a database application) of **labelled** projects are excluded from the planner (only unlabelled projects include database volumes), so they do **not** require a deploy source.
 
-**Block on missing or absent source.** At deploy time (`MigrationDeployer::resolveExcludedSourcePaths()`), for every plan item that requires a deploy source:
+**Block on missing or uncreatable source.** At deploy time (`MigrationDeployer::resolveExcludedSourcePaths()`), for every plan item that requires a deploy source:
 
-- If `deploy_source_path` is not set (null or empty), the deployment is blocked.
-- If the provided path does not exist on the target server (checked via `test -e` over `ServerExecutor`), the deployment is blocked.
+- Regenerable excluded mounts (classification `data_nature` = `REGENERATABLE`) need no deploy source: they are auto-resolved to `<deployRoot>/excluded-sources/<storage_item_id>`, a fresh system-owned empty directory under the deploy root (`deploy_source_path` is ignored even when a stale value is persisted).
+- If a persistent item's `deploy_source_path` is not set (null or empty), the deployment is blocked.
+- For every required item (persistent with a provided path, regenerable with the auto path), the path is created on the target with `mkdir -p` over `ServerExecutor`; if creation fails, the deployment is blocked.
 
-A block throws `DeploymentExcludedMountsUnresolvedException`, which names every unresolved mount with its application, mount path, host path, and reason (missing source path or path does not exist on target). The deployment does not proceed until all required sources are resolved.
+A block throws `DeploymentExcludedMountsUnresolvedException`, which names every unresolved mount with its application, mount path, host path, and reason (missing source path or `cannot create <path>: <error>`). The deployment does not proceed until all required sources are resolved.
 
 **Live provided path — never staged, moved, or deleted.** When a valid `deploy_source_path` is provided, the deployment planner (`StackProjectPlanBuilder`) mounts it **live** into the deployed stack:
 
