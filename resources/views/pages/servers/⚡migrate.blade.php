@@ -576,7 +576,7 @@ new #[Title('Migrate')] class extends Component {
     #[Computed]
     public function hasRunningMigration(): bool
     {
-        return $this->recentMigrations->contains(fn(Restore $restore): bool => in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING], true));
+        return $this->recentMigrations->contains(fn(Restore $restore): bool => $restore->status->isInFlight());
     }
 
     /**
@@ -1395,7 +1395,7 @@ new #[Title('Migrate')] class extends Component {
                                         {{ $restore->status->label() }}
                                     </flux:badge>
                                 </div>
-                                @if (in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING]))
+                                @if ($restore->status->isInFlight())
                                     <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                                         @if ($restore->progress_percent !== null)
                                             {{ round($restore->progress_percent) }}%

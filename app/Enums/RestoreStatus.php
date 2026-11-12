@@ -28,4 +28,10 @@ enum RestoreStatus: string
             self::FAILED => 'red',
         };
     }
+
+    /** True when the restore is still in flight (queued or running). */
+    public function isInFlight(): bool
+    {
+        return $this === self::QUEUED || $this === self::RUNNING;
+    }
 }
