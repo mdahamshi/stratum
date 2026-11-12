@@ -100,7 +100,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                     }
 
                     // Resolve the host image's id.
-                    $idResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image).' --format {{.Id}}');
+                    $idResult = $this->executor->execute($server, 'docker image inspect '.ShellQuote::quote($image)." --format '{{.Id}}'");
                     $hostImageId = $idResult->failed() ? null : trim($idResult->stdout);
 
                     if ($backupImageId === null
