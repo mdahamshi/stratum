@@ -309,7 +309,7 @@ class MigrationDeployer
             // Items that do not require a user deploy source (REGENERATABLE or
             // DERIVED) auto-resolve to a system-owned empty directory under
             // the deploy root; deploy_source_path is ignored even when stale.
-            $requiresUserSource = (new DeploySourceRequirement)->requiresUserDeploySource($item);
+            $requiresUserSource = $requirement->requiresUserDeploySource($item);
 
             if (! $requiresUserSource) {
                 $path = $deployRoot.'/excluded-sources/'.$item->storage_item_id;

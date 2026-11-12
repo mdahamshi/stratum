@@ -63,6 +63,8 @@ new #[Title('Migrate')] class extends Component {
     /** @var array<int, string> */
     public array $deploySourcePaths = [];
 
+    private ?DeploySourceRequirement $deploySourceRequirementInstance = null;
+
     public ?CarbonImmutable $awaitingMigrationSince = null;
 
     public function mount(Server $server): void
@@ -446,6 +448,14 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
+     * Memoized DeploySourceRequirement instance shared across the component.
+     */
+    private function deploySourceRequirement(): DeploySourceRequirement
+    {
+        return $this->deploySourceRequirementInstance ??= new DeploySourceRequirement();
+    }
+
+    /**
      * Get the plan being used for deployment (latestPlan in fresh mode, backup's plan in backup mode).
      */
     #[Computed]
@@ -483,7 +493,7 @@ new #[Title('Migrate')] class extends Component {
         // Convert array to ManifestComposeFile objects for type safety
         $manifestComposeFiles = collect($manifestComposeFiles)->map(fn(array $file) => new ManifestComposeFile(project: $file['project'] ?? null, status: $file['status'] ?? null, workingDir: $file['working_dir'] ?? null, files: $file['files'] ?? null))->all();
 
-        $requirement = new DeploySourceRequirement();
+        $requirement = $this->deploySourceRequirement();
 
         return $requirement->get($plan, $manifestComposeFiles);
     }
@@ -494,15 +504,15 @@ new #[Title('Migrate')] class extends Component {
      * with the persisted values so a typed path counts before the server
      * round trip that persists it.
      *
-     * REGENERATABLE items auto-resolve to a system-created path and need no
-     * user-provided deploy source path — they are excluded from unresolved.
+     * REGENERATABLE or DERIVED items auto-resolve to a system-created path and
+     * need no user-provided deploy source path — they are excluded from unresolved.
      *
      * @return Collection<int, BackupPlanItem>
      */
     #[Computed]
     public function unresolvedDeploySources(): Collection
     {
-        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => new DeploySourceRequirement()->requiresUserDeploySource($item) && empty($this->effectiveDeploySourcePath($item)))->values();
+        return $this->deploySourceItems->filter(fn(BackupPlanItem $item): bool => $this->deploySourceRequirement()->requiresUserDeploySource($item) && empty($this->effectiveDeploySourcePath($item)))->values();
     }
 
     /**
@@ -600,13 +610,15 @@ new #[Title('Migrate')] class extends Component {
 
     /**
      * Seed deploySourcePaths with the effective default for every deploy source
-     * item (persisted deploy_source_path, else the storage item host_path,
-     * else empty string) without overwriting a value the user already typed.
+     * item that requires a user deploy source (persisted deploy_source_path,
+     * else the storage item host_path, else empty string) without overwriting
+     * a value the user already typed. Items that do not require a user deploy
+     * source (REGENERATABLE or DERIVED) are skipped.
      */
     private function seedDeploySourcePaths(): void
     {
         foreach ($this->deploySourceItems as $item) {
-            if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
+            if (!$this->deploySourceRequirement()->requiresUserDeploySource($item)) {
                 continue;
             }
             if (!array_key_exists($item->id, $this->deploySourcePaths)) {
@@ -623,7 +635,7 @@ new #[Title('Migrate')] class extends Component {
      */
     private function effectiveDeploySourcePath(BackupPlanItem $item): string
     {
-        if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
+        if (!$this->deploySourceRequirement()->requiresUserDeploySource($item)) {
             return '';
         }
 
@@ -807,7 +819,7 @@ new #[Title('Migrate')] class extends Component {
         foreach ($this->deploySourceItems as $item) {
             // Items that need no user deploy source (REGENERATABLE or DERIVED)
             // auto-resolve to a system-created path — skip them here.
-            if (!new DeploySourceRequirement()->requiresUserDeploySource($item)) {
+            if (!$this->deploySourceRequirement()->requiresUserDeploySource($item)) {
                 continue;
             }
 
@@ -1104,7 +1116,7 @@ new #[Title('Migrate')] class extends Component {
                                                 @endif
                                             </flux:table.cell>
                                             <flux:table.cell>
-                                                @if ($this->deploySourceItems->contains('id', $item->id) && new DeploySourceRequirement()->requiresUserDeploySource($item))
+                                                @if ($this->deploySourceItems->contains('id', $item->id) && $this->deploySourceRequirement()->requiresUserDeploySource($item))
                                                     {{-- Deploy source input for SKIP/EXCLUDE items that require a deploy source --}}
                                                     <flux:field>
                                                         <flux:input wire:model.live.debounce.300ms="deploySourcePaths.{{ $item->id }}" :value="$this->effectiveDeploySourcePath($item)" placeholder="{{ $item->storageItem?->host_path ?? __('Enter deploy source path') }}" data-test="deploy-source-{{ $item->storageItem?->id ?? $item->id }}" class="max-w-xs" />
@@ -1218,7 +1230,7 @@ new #[Title('Migrate')] class extends Component {
                                 </flux:table.columns>
                                 <flux:table.rows>
                                     @foreach ($this->deploySourceItems as $item)
-                                        @if (!new DeploySourceRequirement()->requiresUserDeploySource($item))
+                                        @if (!$this->deploySourceRequirement()->requiresUserDeploySource($item))
                                             @continue
                                         @endif
                                         <flux:table.row :key="$item->id">

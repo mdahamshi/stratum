@@ -48,7 +48,7 @@ final class DeploySourceRequirement
 
         // Get all plan items with SKIP or EXCLUDE policy that are not included
         $candidateItems = $plan->items()
-            ->with(['storageItem.application'])
+            ->with(['storageItem.application', 'classification'])
             ->whereIn('policy', [Policy::SKIP, Policy::EXCLUDE])
             ->where('included', false)
             ->get();
