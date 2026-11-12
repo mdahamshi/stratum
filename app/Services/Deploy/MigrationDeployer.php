@@ -250,11 +250,28 @@ class MigrationDeployer
      * Resolve deploy_source_path for excluded mounts that require a deploy source.
      *
      * Uses DeploySourceRequirement to determine which plan items need a deploy source path.
-     * REGENERATABLE items (classification data_nature = REGENERATABLE) are auto-resolved
-     * to `<deployRoot>/excluded-sources/<storage_item_id>`; a null classification counts as
-     * persistent and is never auto-resolved. For every required item, the resolved path is
-     * created on the target with `mkdir -p` (mkdir success = resolved). Returns an array
-     * mapping storage_item_id to the resolved source path.
+     * REGENERATABLE and DERIVED items (classification data_nature = REGENERATABLE or
+     * DERIVED) are auto-resolved to `<deployRoot>/excluded-sources/<storage_item_id>`,
+     * a fresh system-owned empty directory under the deploy root; `deploy_source_path` is
+     * ignored even when a stale value is persisted. Persistent and unclassified (null/
+     * missing classification) mounts keep the user-path requirement.
+     *
+     * Resolution follows exists-or-create truth for every required item:
+     *   1. An existing path of ANY type (directory, file, socket) on the target
+     *      satisfies the requirement with no creation attempted.
+     *   2. A missing path is probed on the SOURCE server to determine whether the
+     *      mount is a directory, a file, or missing. The probe must answer with exactly
+     *      one of 'dir', 'file', or 'missing'; an unanswerable probe (failed command
+     *      or any other stdout) blocks truthfully with no mkdir attempted.
+     *   3. A file mount blocks truthfully (the source probe reported a file; the path
+     *      does not exist on the target — place the file there); auto-creation of a
+     *      file bind is never attempted.
+     *   4. A directory mount (source answers 'dir' or 'missing') is created with plain
+     *      `mkdir -p` over ServerExecutor, falling back to RootTree::prepare()
+     *      (boundary prep through a root container) on permission failure.
+     *   5. The auto-path base is prepared via RootTree.
+     *
+     * Returns an array mapping storage_item_id to the resolved source path.
      *
      * @param  string  $deployRoot  Resolved deploy root on the target server
      * @return array<int, string> storage_item_id => source path
@@ -331,13 +348,31 @@ class MigrationDeployer
             );
             $sourceType = trim($probeResult->stdout);
 
+            // Gate the probe: accept only the observed vocabulary. A failed probe or
+            // any stdout outside {dir, file, missing} is unanswerable and must block
+            // truthfully — never silently fall through to the directory branch.
+            if ($probeResult->failed() || ! in_array($sourceType, ['dir', 'file', 'missing'], true)) {
+                $observed = $sourceType;
+                if ($observed === '') {
+                    $observed = (string) $probeResult->exitCode;
+                }
+                $unresolved[] = new UnresolvedExcludedMount(
+                    application: $applicationName,
+                    mountPath: $mountPath,
+                    hostPath: $hostPath,
+                    reason: "cannot determine the excluded mount type for {$hostPath} (source probe returned: {$observed})",
+                );
+
+                continue;
+            }
+
             // Step 4: file mount (source answers 'file') blocks truthfully.
             if ($sourceType === 'file') {
                 $unresolved[] = new UnresolvedExcludedMount(
                     application: $applicationName,
                     mountPath: $mountPath,
                     hostPath: $hostPath,
-                    reason: "the excluded mount is a file ({$hostPath}) and the path does not exist on the target — place the file there",
+                    reason: "the source probe reported a file for {$hostPath}; the path does not exist on the target — place the file there",
                 );
 
                 continue;

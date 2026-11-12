@@ -5380,7 +5380,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($commands->filter(fn ($cmd) => str_contains($cmd, '--entrypoint sh') && str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
         });
 
-        it('(b) file bind missing on target with source probe file yields unresolved containing the excluded mount is a file', function (): void {
+        it('(b) file bind missing on target with source probe file yields unresolved containing the source probe reported a file', function (): void {
             $bindStorage = StorageItem::factory()->create([
                 'server_id' => $this->sourceServer->id,
                 'application_id' => $this->webApp->id,
@@ -5413,7 +5413,7 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
             expect($deployment)->not->toBeNull();
-            expect($deployment->error)->toContain('the excluded mount is a file');
+            expect($deployment->error)->toContain('the source probe reported a file');
         });
 
         it('(c) directory mount missing, source probe dir, mkdir fails, RootTree prepare succeeds resolves', function (): void {
@@ -5550,6 +5550,84 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
             expect($projectDeployment)->not->toBeNull();
             expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        });
+
+        it('(f) probe returns non-zero with empty stdout yields unresolved containing cannot determine the excluded mount type and no mkdir', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dirf',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(1, '', ''), // source probe: non-zero, empty stdout
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain('cannot determine the excluded mount type');
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
+        });
+
+        it('(g) probe succeeds with garbage stdout yields unresolved containing cannot determine the excluded mount type and no mkdir', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dirg',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "garbage\n", ''), // source probe: success, garbage stdout
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain('cannot determine the excluded mount type');
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
         });
     });
 
