@@ -5435,6 +5435,11 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
             expect($deployment)->not->toBeNull();
             expect($deployment->error)->toContain('the source probe reported a file');
+
+            $sourceProbeCalls = collect($executor->executed)
+                ->filter(fn ($c) => str_contains($c['command'], 'if test -d'));
+            expect($sourceProbeCalls)->toHaveCount(1);
+            expect($sourceProbeCalls->first()['server']->id)->toBe($this->sourceServer->id);
         });
 
         it('(c) directory mount missing, source probe dir, mkdir fails, RootTree prepare succeeds resolves', function (): void {
@@ -5484,6 +5489,11 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p '.ShellQuote::quote('/target/missing/dir'))))->toHaveCount(1);
             $rootTreePrepares = collect($executor->executed)->filter(fn ($c) => str_contains($c['command'], '--entrypoint sh') && str_contains($c['command'], '/target/missing/dir'))->values();
             expect($rootTreePrepares)->toHaveCount(1);
+
+            $sourceProbeCalls = collect($executor->executed)
+                ->filter(fn ($c) => str_contains($c['command'], 'if test -d'));
+            expect($sourceProbeCalls)->toHaveCount(1);
+            expect($sourceProbeCalls->first()['server']->id)->toBe($this->sourceServer->id);
         });
 
         it('(d) directory mount, mkdir fails and RootTree prepare returns false yields composed boundary-fallback reason', function (): void {
@@ -5571,6 +5581,10 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
             expect($projectDeployment)->not->toBeNull();
             expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'if test -d')))->toHaveCount(1);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p '.ShellQuote::quote('/target/missing/dir3'))))->toHaveCount(1);
         });
 
         it('(f) probe returns non-zero with empty stdout yields unresolved containing cannot determine the excluded mount type and no mkdir', function (): void {
@@ -5649,6 +5663,48 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
 
             $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
             expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
+        });
+
+        it('(h) directory mount, mkdir fails with empty stderr and RootTree prepare returns false yields exit-code detail in boundary-fallback reason', function (): void {
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => '/data/web-content',
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/dirh',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, "missing\n", ''), // source probe
+                new CommandResult(1, '', ''), // mkdir -p fails with empty stderr
+                new CommandResult(0, "1000\n", ''), // id -u
+                new CommandResult(0, "1000\n", ''), // id -g
+                new CommandResult(1, '', 'permission denied'), // docker run fails
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain(
+                'cannot create /target/missing/dirh: mkdir failed (exit code 1); boundary prep (root container) also failed'
+            );
         });
 
         it('resolution transport failure on test -e is contained and records sentinel with transport message', function (): void {
