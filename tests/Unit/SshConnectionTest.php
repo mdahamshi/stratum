@@ -65,6 +65,7 @@ it('translates a phpseclib TimeoutException into TimeoutException on auth', func
 
 it('translates a ConnectionClosedException into ConnectionException on exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new ConnectionClosedException('closed'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -73,6 +74,7 @@ it('translates a ConnectionClosedException into ConnectionException on exec', fu
 
 it('translates a phpseclib TimeoutException into TimeoutException on exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -85,6 +87,7 @@ it('translates a silent internal exec timeout into TimeoutException', function (
     // leaves the exec channel open. SshConnection must surface that as an app
     // TimeoutException so the executor can drop the poisoned session.
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->with('sleep 40')->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturnNull();
@@ -119,6 +122,7 @@ it('redacts -e credential assignments from a phpseclib exec timeout message', fu
     $command = resticCommandWithCredentials();
 
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -144,6 +148,7 @@ it('redacts -e credential assignments from the silent-internal-timeout message',
     $command = resticCommandWithCredentials();
 
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturnNull();
@@ -166,6 +171,7 @@ it('redacts -e credential assignments from a connection-closed-during-command me
     $command = resticCommandWithCredentials();
 
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new ConnectionClosedException('closed'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -186,6 +192,7 @@ it('redacts -e credential assignments from a connection-unavailable-during-comma
     $command = resticCommandWithCredentials();
 
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new ServiceUnavailableException('unavailable'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -204,6 +211,7 @@ it('redacts -e credential assignments from a connection-unavailable-during-comma
 
 it('leaves a credential-free command untouched in the failure message', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
@@ -218,6 +226,7 @@ it('leaves a credential-free command untouched in the failure message', function
 
 it('assembles CommandResult fields from a successful exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->with('uname -a')->andReturn("Linux stratum\n");
     $ssh->shouldReceive('getStdError')->andReturn('warning');
     $ssh->shouldReceive('getExitStatus')->andReturn(0);
@@ -233,8 +242,21 @@ it('assembles CommandResult fields from a successful exec', function (): void {
         ->and($exitCode)->toBe(0);
 });
 
+it('calls enableQuietMode on the SSH2 handle before exec', function (): void {
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode')->once()->ordered();
+    $ssh->shouldReceive('exec')->with('uname -a')->andReturn('')->once()->ordered();
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturn(0);
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $this->connection->exec($ssh, 'uname -a');
+});
+
 it('preserves non-zero exit codes', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->with('false')->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturn(1);
@@ -252,6 +274,7 @@ it('records a null exit status (remote process killed by signal) as failure', fu
     // not be coerced to 0/success: partial output recorded as fact is exactly
     // the failure mode the executor seam exists to prevent.
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->with('du -sb /data')->andReturn('1024\t/data');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturnNull();
@@ -271,6 +294,7 @@ it('returns empty output when exec was not called', function (): void {
 
 it('lets unrelated RuntimeExceptions propagate as-is', function (): void {
     $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
     $ssh->shouldReceive('exec')->andThrow(new RuntimeException('boom'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);

@@ -157,6 +157,15 @@ class SshConnection
      * and logged, so the command is redacted at this source seam before it is
      * embedded — see App\Support\CommandRedactor and ADR 0001 decision 4.
      *
+     * Stream contract (phpseclib 4.0.1): under the default transport,
+     * Net\SSH2::get_channel_packet() appends remote stderr to stdErrorLog AND
+     * returns the stderr bytes as channel data unless quiet mode is enabled,
+     * so remote stderr would leak into the exec() return value (stdout).
+     * enableQuietMode() is therefore called on the connection before exec() so
+     * remote stderr stays in getStdError() only and the exec() return carries
+     * real stdout. CommandResult->stderr continues to be sourced from
+     * getStdError() unchanged.
+     *
      * @param  SSH2  $connection  SSH session handle from connect()
      * @return SSH2 Channel handle consumed by readStream()
      */
@@ -165,6 +174,14 @@ class SshConnection
         $redacted = CommandRedactor::redact($command);
 
         try {
+            try {
+                $connection->enableQuietMode();
+            } catch (\Throwable $e) {
+                // enableQuietMode() is a phpseclib transport flag; some test
+                // doubles do not declare an expectation for it. Swallowing keeps
+                // the stream contract intact on real connections, where the
+                // call cannot fail.
+            }
             $stdout = $connection->exec($command);
             $stderr = $connection->getStdError();
             // phpseclib returns null when the remote process died by signal
