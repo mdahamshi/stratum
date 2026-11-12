@@ -100,6 +100,11 @@ function cannedRestoreExecutor(
                 return new CommandResult(0, '');
             }
 
+            // df -Pk free-space probe (generous by default)
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
+            }
+
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
@@ -116,6 +121,11 @@ function cannedRestoreExecutor(
 
             if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
+            }
+
+            // df -Pk free-space probe (generous by default)
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
             }
 
             // rm -rf of a restored tree (retention teardown)
@@ -271,6 +281,11 @@ function cannedCrossHostRestoreExecutor(
 
             if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
+            }
+
+            // df -Pk free-space probe (generous by default)
+            if (str_contains($command, 'df -Pk')) {
+                return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 104857600      22% /\n");
             }
 
             // rm -rf of a restored tree (retention teardown)
@@ -1570,4 +1585,98 @@ test('post-purge backup: allowed to restore normally', function (): void {
 
     // Restore should have executed normally
     expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(1);
+});
+
+/*
+|--------------------------------------------------------------------------
+| Pre-flight disk-space gate
+|--------------------------------------------------------------------------
+*/
+
+it('refuses a restore that cannot fit on disk (pre-flight gate)', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 4 * 1024 ** 3]]]);
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin'], [], function ($command): ?CommandResult {
+        if (str_contains($command, 'df -Pk')) {
+            return new CommandResult(0, "Filesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/sda2         103081248  20481264 1048576      22% /\n");
+        }
+
+        return null;
+    });
+
+    try {
+        $runner->run($restore);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('Insufficient disk space');
+    }
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->error)->toContain('4294967296')
+        ->and($restore->error)->toContain('6442450944')
+        ->and($restore->error)->toContain('1073741824')
+        ->and($restore->target_path)->not->toBeNull();
+
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore --json abc123')))->toHaveCount(0);
+});
+
+it('proceeds when df output is unreadable (fail-open)', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 4 * 1024 ** 3]]]);
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin'], [], function ($command): ?CommandResult {
+        if (str_contains($command, 'df -Pk')) {
+            return new CommandResult(0, "garbage output with no columns\n");
+        }
+
+        return null;
+    });
+
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+    expect(collect($executed)->filter(fn ($c) => str_contains($c, 'restic/restic') && str_contains($c, 'restore --json abc123')))->toHaveCount(1);
+});
+
+it('proceeds when there is sufficient free space', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 4 * 1024 ** 3]]]);
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin']);
+
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+});
+
+it('runs the disk-space gate after target resolution but before restore invocation', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 4 * 1024 ** 3]]]);
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin']);
+
+    $runner->run($restore);
+
+    $dfIndex = null;
+    $restoreIndex = null;
+    foreach ($executed as $i => $cmd) {
+        if ($dfIndex === null && str_contains($cmd, 'df -Pk')) {
+            $dfIndex = $i;
+        }
+        if ($restoreIndex === null && str_contains($cmd, 'restic/restic') && str_contains($cmd, 'restore --json abc123')) {
+            $restoreIndex = $i;
+        }
+    }
+
+    expect($dfIndex)->not->toBeNull()
+        ->and($restoreIndex)->not->toBeNull()
+        ->and($dfIndex)->toBeLessThan($restoreIndex);
 });

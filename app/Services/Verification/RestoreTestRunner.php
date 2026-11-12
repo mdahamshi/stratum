@@ -48,7 +48,7 @@ use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Shared\ComposeInputResolver;
 use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
-use App\Support\OutputLines;
+use App\Support\DfOutputParser;
 use App\Support\ShellQuote;
 use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Collection;
@@ -1281,7 +1281,7 @@ class RestoreTestRunner
         $base = rtrim((string) Config::get('restore.base_dir', '/var/tmp/stratum/restores'), '/');
         $result = $this->executor->execute($server, 'df -Pk '.ShellQuote::quote($base).' 2>/dev/null || df -Pk /');
 
-        $free = $this->parseAvailableBytes($result->stdout);
+        $free = DfOutputParser::parseAvailableBytes($result->stdout);
         $snapshotBytes = (int) ($backup->manifest['snapshot']['total_bytes'] ?? 0);
         $required = max(0, $snapshotBytes)
             + max(0, (int) Config::get('restore.scratch_min_free_bytes', 2 * 1024 * 1024 * 1024));
@@ -1291,30 +1291,6 @@ class RestoreTestRunner
             'free_bytes' => $free,
             'sufficient' => $free === null || $free >= $required,
         ];
-    }
-
-    /**
-     * Parse the Available column of `df -Pk` output (1K blocks) into bytes.
-     *
-     * @return int|null Null when the output carries no usable row.
-     */
-    private function parseAvailableBytes(string $stdout): ?int
-    {
-        $lines = OutputLines::nonEmpty($stdout);
-        $line = end($lines);
-
-        if ($line === false) {
-            return null;
-        }
-
-        // Filesystem 1024-blocks Used Available Capacity Mounted-on
-        $fields = preg_split('/\s+/', $line);
-
-        if ($fields === false || count($fields) < 4 || ! is_numeric($fields[3])) {
-            return null;
-        }
-
-        return ((int) $fields[3]) * 1024;
     }
 
     /**

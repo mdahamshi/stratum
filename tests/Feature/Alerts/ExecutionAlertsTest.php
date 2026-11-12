@@ -100,6 +100,12 @@ function cannedExecutionAlertExecutor(array $snapshotPaths, array &$executed, ar
                 return new CommandResult(0, $config['restore_logs']);
             }
 
+            // Pre-flight disk-space gate: report ample free space so the alert
+            // tests exercise alert behavior, not the gate's refusal path.
+            if (str_starts_with($command, 'df -Pk ')) {
+                return new CommandResult(0, "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 999999999 1 999999998 1% /");
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 

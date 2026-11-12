@@ -72,6 +72,21 @@ return [
     'scratch_min_free_bytes' => env('RESTORE_SCRATCH_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024),
 
     /**
+     * Free bytes required on the restore base dir filesystem on top of the
+     * snapshot size before a restore may write a restored copy.
+     *
+     * A restore is space-hungry: it materialises a copy of the snapshot.
+     * Checking the headroom up front turns "the restore died halfway through
+     * a full disk" into a clear, early failure with the numbers attached.
+     *
+     * LIMITATION (v1): this gate applies to full-snapshot restores only, i.e.
+     * restores whose `include_paths` is null. Path-selected restores
+     * (include_paths !== null) are NOT size-gated, because their written bytes
+     * can be far smaller than the snapshot size.
+     */
+    'min_free_bytes' => env('RESTORE_MIN_FREE_BYTES', 2 * 1024 * 1024 * 1024),
+
+    /**
      * Age in seconds after which StaleInFlightRestoreReaper force-fails a
      * stranded QUEUED or RUNNING restore row. Its OWN knob, so reaping can be
      * tuned without re-tuning a live run's wall-clock ceiling.

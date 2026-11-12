@@ -18,6 +18,8 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticRepositoryBusyException;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Shared\RootTree;
+use App\Support\DfOutputParser;
+use App\Support\ShellQuote;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Config;
 
@@ -39,6 +41,11 @@ use Illuminate\Support\Facades\Config;
  * Auditing: the SUCCESS and FAILURE audit rows are written beside the two
  * status writes that produce them, so one run yields exactly one row — a
  * restore refused by a guard is an outcome too, and is recorded as FAILURE.
+ *
+ * Pre-flight disk-space gate: full-snapshot restores (include_paths === null)
+ * are refused before any tree is written when the target filesystem cannot
+ * hold the snapshot size plus `restore.min_free_bytes` headroom. Path-selected
+ * restores are not size-gated in v1.
  *
  * Explicit-path mode (include_paths):
  * When Restore.include_paths is non-null, it REPLACES the component-preset
@@ -366,6 +373,30 @@ class RestoreRunner
             // --target is ALWAYS buildTargetPath(); user-supplied target_path is never used (P2-13)
             $target = $this->buildTargetPath($restore, $executionServer);
             $restore->update(['target_path' => $target]);
+
+            // Pre-flight disk-space gate: refuse a full-snapshot restore that
+            // cannot fit on the target filesystem before any tree is written.
+            // Path-selected restores (include_paths !== null) are NOT size-gated
+            // in v1 — their written bytes can be far smaller than the snapshot.
+            if ($restore->include_paths === null) {
+                $base = rtrim((string) Config::get('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+                $dfResult = $this->executor->execute($executionServer, 'df -Pk '.ShellQuote::quote($base).' 2>/dev/null || df -Pk /');
+
+                $freeBytes = DfOutputParser::parseAvailableBytes($dfResult->stdout);
+                $snapshotBytes = (int) ($backup->manifest['snapshot']['total_bytes'] ?? 0);
+                $requiredBytes = max(0, $snapshotBytes)
+                    + max(0, (int) Config::get('restore.min_free_bytes', 2 * 1024 * 1024 * 1024));
+
+                if ($freeBytes !== null && $freeBytes < $requiredBytes) {
+                    throw new \RuntimeException(sprintf(
+                        'Insufficient disk space for restore: snapshot %d bytes, required headroom %d bytes, %d bytes free on %s',
+                        $snapshotBytes,
+                        $requiredBytes,
+                        $freeBytes,
+                        $base,
+                    ));
+                }
+            }
 
             // Pass the restore ID for heartbeat updates during polling (P1-7 / 17k)
             /** @var list<string> $includesList */
