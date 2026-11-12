@@ -397,6 +397,15 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
+     * True when any recent migration is QUEUED or RUNNING.
+     */
+    #[Computed]
+    public function hasRunningMigration(): bool
+    {
+        return $this->recentMigrations->contains(fn(Restore $restore): bool => in_array($restore->status, [RestoreStatus::QUEUED, RestoreStatus::RUNNING], true));
+    }
+
+    /**
      * Seed deploySourcePaths with the effective default for every deploy source
      * item (persisted deploy_source_path, else the storage item host_path,
      * else empty string) without overwriting a value the user already typed.
@@ -1109,7 +1118,7 @@ new #[Title('Migrate')] class extends Component {
         {{-- Recent migrations --}}
         <flux:card>
             <flux:heading size="sm">{{ __('Recent migrations') }}</flux:heading>
-            <div class="mt-3" data-test="migration-history">
+            <div class="mt-3" @if ($this->hasRunningMigration) wire:poll.5s @endif data-test="migration-history">
                 @forelse ($this->recentMigrations as $restore)
                     <div class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">

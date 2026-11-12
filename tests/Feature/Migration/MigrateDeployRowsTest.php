@@ -2363,3 +2363,55 @@ test('failed restore error of 300+ chars renders in full without truncate', func
     }
     expect($found)->toBeTrue('restore error element not found');
 });
+
+/**
+ * Test: a page with a RUNNING migration renders the migration-history container with a wire:poll attribute
+ */
+test('a page with a running migration renders the migration history container with wire:poll', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
+    expect($container)->not->toBeNull('migration history container not found');
+    expect($container->hasAttribute('wire:poll.5s'))->toBeTrue('expected wire:poll.5s on running migration container');
+});
+
+/**
+ * Test: a page with no running migration renders the migration-history container without a wire:poll attribute
+ */
+test('a page with no running migration renders the migration history container without wire:poll', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
+    expect($container)->not->toBeNull('migration history container not found');
+    expect($container->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s on non-running container');
+});
