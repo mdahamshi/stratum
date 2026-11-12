@@ -2462,6 +2462,39 @@ test('a running migration row keeps wire:poll on the container', function (): vo
 });
 
 /**
+ * Test: a RUNNING migration row's progress container carries role="status" and aria-live="polite" for assistive tech.
+ */
+test('a running migration row progress container has live region attributes', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => 42.5,
+        'progress_bytes_done' => 1024 * 1024 * 210,
+        'progress_total_bytes' => 1024 * 1024 * 500,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+
+    // Find the progress container div inside the running migration row's link
+    $progressContainer = $xpath->query('//*[@data-test="migration-history"]//a[@data-test="migration-row-link"]//div[@role="status" and @aria-live="polite"]')->item(0);
+
+    expect($progressContainer)->not->toBeNull('progress container with role="status" aria-live="polite" not found in running migration row');
+    expect($progressContainer->getAttribute('role'))->toBe('status');
+    expect($progressContainer->getAttribute('aria-live'))->toBe('polite');
+});
+
+/**
  * Test (c): a terminal row created after the flag timestamp clears awaitingMigrationSince.
  */
 test('a terminal row created after the flag timestamp clears awaitingMigrationSince', function (): void {

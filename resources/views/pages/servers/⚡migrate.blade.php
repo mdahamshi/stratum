@@ -1396,7 +1396,7 @@ new #[Title('Migrate')] class extends Component {
                                     </flux:badge>
                                 </div>
                                 @if ($restore->status->isInFlight())
-                                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400" role="status" aria-live="polite">
                                         @if ($restore->progress_percent !== null)
                                             {{ round($restore->progress_percent) }}%
                                             · {{ \App\Support\ByteSize::from($restore->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($restore->progress_total_bytes)->toNullableHuman() }}
