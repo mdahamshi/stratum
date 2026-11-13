@@ -90,8 +90,7 @@ test('deploy after restore checkbox renders checked by default and dispatches Ru
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
             && $job->backupId !== null
-            && $job->restoreId !== null
-            && $job->deployAfterRestore === true;
+            && $job->restoreId !== null;
     });
 
     // Assert audit log entry carries deploy_after_restore = true
@@ -118,8 +117,7 @@ test('unticking deploy after restore checkbox dispatches RunMigrationJob with fo
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
             && $job->backupId !== null
-            && $job->restoreId !== null
-            && $job->deployAfterRestore === false;
+            && $job->restoreId !== null;
     });
 
     // Assert audit log entry carries deploy_after_restore = false
@@ -211,8 +209,7 @@ test('ticking deploy after restore on managed source dispatches RunMigrationJob 
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
             && $job->backupId !== null
-            && $job->restoreId !== null
-            && $job->deployAfterRestore === true;
+            && $job->restoreId !== null;
     });
 });
 
@@ -420,9 +417,7 @@ test('deploy after restore enabled when all SKIP/EXCLUDE items have deploy_sourc
         return ($params['dataset']['variant'] ?? '') === 'success';
     });
 
-    Queue::assertPushed(RunMigrationJob::class, function ($job) {
-        return $job->deployAfterRestore === true;
-    });
+    Queue::assertPushed(RunMigrationJob::class);
 });
 
 /**
@@ -483,9 +478,7 @@ test('deploy after restore allowed with empty deploy_source_path when deployAfte
         return ($params['dataset']['variant'] ?? '') === 'success';
     });
 
-    Queue::assertPushed(RunMigrationJob::class, function ($job) {
-        return $job->deployAfterRestore === false;
-    });
+    Queue::assertPushed(RunMigrationJob::class);
 });
 
 /**
@@ -866,8 +859,7 @@ test('deploy after restore can be turned off while blocked by unresolved deploy 
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
             && $job->backupId !== null
-            && $job->restoreId !== null
-            && $job->deployAfterRestore === false;
+            && $job->restoreId !== null;
     });
 });
 

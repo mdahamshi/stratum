@@ -58,8 +58,6 @@ class RunMigrationJob implements ShouldQueue
 
     public int $restoreId;
 
-    public bool $deployAfterRestore;
-
     /**
      * Strict shape: confirmMigration is the only dispatcher and always
      * supplies both ids. Both rows (Backup QUEUED + Restore QUEUED) exist
@@ -70,13 +68,11 @@ class RunMigrationJob implements ShouldQueue
         int $targetServerId,
         int $backupId,
         int $restoreId,
-        bool $deployAfterRestore = true,
     ) {
         $this->sourceServerId = $sourceServerId;
         $this->targetServerId = $targetServerId;
         $this->backupId = $backupId;
         $this->restoreId = $restoreId;
-        $this->deployAfterRestore = $deployAfterRestore;
 
         $this->onConnection('redis-long');
         $this->onQueue('backup');

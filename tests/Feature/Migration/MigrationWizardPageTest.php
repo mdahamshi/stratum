@@ -2636,12 +2636,30 @@ test('(a) fresh confirm pre-creates a QUEUED Backup row and a QUEUED Restore row
     expect($backup)->not->toBeNull()
         ->and($restore)->not->toBeNull()
         ->and($restore->server_id)->toBe($this->source->id)
-        ->and($restore->backup_id)->toBe($backup->id);
+        ->and($restore->backup_id)->toBe($backup->id)
+        ->and($restore->deploy_after_restore)->toBeFalse();
 
     Queue::assertPushed(RunMigrationJob::class, function (RunMigrationJob $job) use ($backup, $restore): bool {
         return $job->backupId === $backup->id
             && $job->restoreId === $restore->id;
     });
+});
+
+test('fresh-mode confirm writes deploy_after_restore true when checkbox ticked', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', true)
+        ->call('confirmMigration');
+
+    $restore = Restore::query()
+        ->where('target_server_id', $this->target->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->first();
+
+    expect($restore)->not->toBeNull()
+        ->and($restore->deploy_after_restore)->toBeTrue();
 });
 
 test('(b) the migration job fills the pre-created rows: the backup completes and the restore proceeds', function (): void {
@@ -2682,7 +2700,7 @@ test('(b) the migration job fills the pre-created rows: the backup completes and
             return $queued->fresh();
         });
 
-    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner);
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
     expect($backup->fresh()->status)->toBe(BackupStatus::COMPLETED)
         ->and($backup->fresh()->snapshot_id)->toBe('snap-migration')
@@ -2716,7 +2734,7 @@ test('(b) a failing backup flips the pre-created Backup AND Restore rows FAILED 
         ->once()
         ->andThrow(new RuntimeException('restic exploded'));
 
-    expect(fn () => (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner))
+    expect(fn () => (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner))
         ->toThrow(RuntimeException::class, 'restic exploded');
 
     expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
@@ -2787,10 +2805,38 @@ test('(d) backup-mode confirm creates no new Backup row', function (): void {
         ->where('status', RestoreStatus::QUEUED)
         ->first();
 
-    expect($restore)->not->toBeNull();
+    expect($restore)->not->toBeNull()
+        ->and($restore->deploy_after_restore)->toBeFalse();
 
     Queue::assertPushed(RunMigrationJob::class, function (RunMigrationJob $job) use ($backup, $restore): bool {
         return $job->backupId === $backup->id
             && $job->restoreId === $restore->id;
     });
+});
+
+test('backup-mode confirm writes deploy_after_restore true when checkbox ticked', function (): void {
+    Queue::fake();
+
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-existing',
+    ]);
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', true)
+        ->call('confirmMigration');
+
+    $restore = Restore::query()
+        ->where('backup_id', $backup->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->first();
+
+    expect($restore)->not->toBeNull()
+        ->and($restore->deploy_after_restore)->toBeTrue();
 });

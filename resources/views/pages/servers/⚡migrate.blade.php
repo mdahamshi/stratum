@@ -1131,7 +1131,7 @@ new #[Title('Migrate')] class extends Component {
             }
         }
 
-        RunMigrationJob::dispatch($this->server->id, $target->id, $backup->id, $restore->id, $this->deployAfterRestore);
+        RunMigrationJob::dispatch($this->server->id, $target->id, $backup->id, $restore->id);
 
         $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null, 'deploy_after_restore' => $this->deployAfterRestore]);
 
