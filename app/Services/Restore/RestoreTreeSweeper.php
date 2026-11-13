@@ -3,6 +3,7 @@
 namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Models\Server;
@@ -52,12 +53,21 @@ class RestoreTreeSweeper
                 '/'
             ),
             retentionDaysResolver: fn () => $this->retention->retentionDays(),
-            keepPredicate: fn (Server $s) => array_values(Restore::executingOn($s)
-                ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
-                ->whereNotNull('target_path')
-                ->pluck('target_path')
-                ->map(fn (string $path) => rtrim($path, '/'))
-                ->all()),
+            keepPredicate: fn (Server $s) => array_values(array_merge(
+                Restore::executingOn($s)
+                    ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+                    ->whereNotNull('target_path')
+                    ->pluck('target_path')
+                    ->map(fn (string $path) => rtrim($path, '/'))
+                    ->all(),
+                Restore::executingOn($s)
+                    ->where('status', RestoreStatus::COMPLETED)
+                    ->whereHas('deployments', fn ($query) => $query->where('status', DeploymentStatus::SUCCEEDED))
+                    ->whereNotNull('target_path')
+                    ->pluck('target_path')
+                    ->map(fn (string $path) => rtrim($path, '/'))
+                    ->all(),
+            )),
         );
 
         return $shared->sweep($server);

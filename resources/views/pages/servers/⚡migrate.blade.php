@@ -163,7 +163,13 @@ new #[Title('Migrate')] class extends Component {
             return collect();
         }
 
-        return Restore::query()->executingOn($this->selectedTarget)->where('status', RestoreStatus::COMPLETED)->whereDoesntHave('deployments', fn($query) => $query->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING]))->with('backup')->orderByDesc('id')->get();
+        return Restore::query()
+            ->executingOn($this->selectedTarget)
+            ->where('status', RestoreStatus::COMPLETED)
+            ->whereDoesntHave('deployments', fn($query) => $query->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING]))
+            ->with(['backup', 'deployments'])
+            ->orderByDesc('id')
+            ->get();
     }
 
     /**
@@ -581,6 +587,16 @@ new #[Title('Migrate')] class extends Component {
             ->exists();
 
         if ($hasInFlightDeployment) {
+            return;
+        }
+
+        // A completed restore with a SUCCEEDED deployment is not deletable
+        // either — the deployed stack may still bind from its target tree.
+        $hasSucceededDeployment = $restore->deployments()->where('status', DeploymentStatus::SUCCEEDED)->exists();
+
+        if ($hasSucceededDeployment) {
+            Flux::toast(variant: 'warning', text: __('a deployed stack may still use this tree'));
+
             return;
         }
 
@@ -1662,9 +1678,15 @@ new #[Title('Migrate')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            <x-row-action danger icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
-                                                {{ __('Delete') }}
-                                            </x-row-action>
+                                            @if ($restoreTree->deployments->where('status', DeploymentStatus::SUCCEEDED)->isNotEmpty())
+                                                <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ __('a deployed stack may still use this tree') }}" data-test="free-space-blocked-{{ $restoreTree->id }}">
+                                                    {{ __('a deployed stack may still use this tree') }}
+                                                </span>
+                                            @else
+                                                <x-row-action danger icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
+                                                    {{ __('Delete') }}
+                                                </x-row-action>
+                                            @endif
                                         </flux:table.cell>
                                     </flux:table.row>
                                 @endforeach
