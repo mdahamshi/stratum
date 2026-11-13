@@ -357,6 +357,38 @@ test('confirm refuses when a QUEUED backup competitor already exists for the sou
     ]);
 });
 
+test('confirm reaps a stranded QUEUED backup row past the threshold and dispatches (fresh mode)', function (): void {
+    Queue::fake();
+
+    config([
+        'backup.reap_threshold_seconds' => 1,
+        'backup.max_run_seconds' => 10,
+    ]);
+
+    $repository = backup_repository_for($this->source, $this->destination);
+
+    $stranded = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+    ]);
+    $stranded->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class);
+
+    expect($stranded->fresh()->status)->toBe(BackupStatus::FAILED);
+});
+
 test('confirm blocked by QUEUED restore executing on target', function (): void {
     Queue::fake();
 
@@ -451,6 +483,45 @@ test('confirm blocked by RUNNING restore executing on target', function (): void
         'resource_id' => $this->source->id,
         'result' => AuditResult::SUCCESS->value,
     ]);
+});
+
+test('confirm reaps a stranded RUNNING restore row past the threshold and dispatches', function (): void {
+    Queue::fake();
+
+    config([
+        'restore.reap_threshold_seconds' => 1,
+        'backup.max_run_seconds' => 10,
+    ]);
+
+    $existingBackup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $strandedRestore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $existingBackup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'started_at' => now()->subSeconds(5),
+    ]);
+    $strandedRestore->forceFill(['updated_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'success'
+            && ($params['slots']['text'] ?? '') === 'Migration started — data lands in a fresh folder on the target, source stays untouched';
+    });
+
+    Queue::assertPushed(RunMigrationJob::class);
+
+    expect($strandedRestore->fresh()->status)->toBe(RestoreStatus::FAILED);
 });
 
 test('recent migrations render with status and target name', function (): void {

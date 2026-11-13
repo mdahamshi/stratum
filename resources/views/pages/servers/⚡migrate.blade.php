@@ -959,6 +959,11 @@ new #[Title('Migrate')] class extends Component {
             // the row creation further down both key on it.
             $repository = app(\App\Services\Backup\BackupRepositoryProvisioner::class)->forServerAndDestination($this->server, $destination);
 
+            // Reap orphaned QUEUED/RUNNING backups for this (source, repository)
+            // BEFORE the in-flight guards below — a stranded row would otherwise
+            // refuse the very run that could clear it.
+            app(\App\Services\Backup\StaleInFlightBackupReaper::class)->reap($this->server, $repository);
+
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
                 Flux::toast(variant: 'danger', text: 'A RUNNING backup already exists for this source and its destination');
@@ -1025,6 +1030,13 @@ new #[Title('Migrate')] class extends Component {
 
                 return;
             }
+        }
+
+        // Reap orphaned QUEUED/RUNNING restores on the target BEFORE the guard
+        // below — a stranded row would otherwise refuse the very run that could
+        // clear it (applies to both fresh and backup modes).
+        if ($target !== null) {
+            app(\App\Services\Restore\StaleInFlightRestoreReaper::class)->reap($target);
         }
 
         if ($this->hasActiveRestoreOnTarget) {
