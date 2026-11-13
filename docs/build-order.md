@@ -945,3 +945,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-926 Render the running-migration row through the shared in-flight component
 - 2026-11-13 task-927 Gate the fresh-mode excluded-section hint on items that need a user path
 - 2026-11-13 task-928 The migration's QUEUED rows exist from confirm time; the job fills them
+- 2026-11-13 task-929 Cancel a queued or running migration (backend: status, action, restore-phase abort)

@@ -438,6 +438,15 @@ class RestoreRunner
                 'target_path' => $target,
             ]);
         } catch (\Throwable $e) {
+            $isCanceled = $e instanceof CanceledRestoreException;
+
+            if ($isCanceled) {
+                // A canceled run must stay CANCELED (already flipped by the
+                // operator). Do not overwrite the row, and skip the failure
+                // audit/alert noise.
+                throw $e;
+            }
+
             // Same scrubbed tail the FAILED row stores, so the audit row and
             // the restore row can never disagree about what went wrong.
             $error = ResticJsonParser::failureReason($e->getMessage());

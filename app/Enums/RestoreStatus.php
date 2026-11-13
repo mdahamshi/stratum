@@ -8,6 +8,7 @@ enum RestoreStatus: string
     case RUNNING = 'running';
     case COMPLETED = 'completed';
     case FAILED = 'failed';
+    case CANCELED = 'canceled';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum RestoreStatus: string
             self::RUNNING => __('Running'),
             self::COMPLETED => __('Completed'),
             self::FAILED => __('Failed'),
+            self::CANCELED => __('Canceled'),
         };
     }
 
@@ -26,6 +28,7 @@ enum RestoreStatus: string
             self::RUNNING => 'blue',
             self::COMPLETED => 'teal',
             self::FAILED => 'red',
+            self::CANCELED => 'zinc',
         };
     }
 

@@ -406,6 +406,52 @@ new #[Title('Migrate')] class extends Component {
         $this->deletingRestoreId = null;
     }
 
+    public function cancelMigration(int $restoreId, AuditLogger $audit): void
+    {
+        $this->authorize('update', $this->server);
+
+        $target = $this->selectedTarget;
+
+        $restore = Restore::query()->whereKey($restoreId)->first();
+
+        if (!$restore instanceof Restore) {
+            return;
+        }
+
+        if ($target === null && $restore->targetServer instanceof Server) {
+            $target = $restore->targetServer;
+        }
+
+        if ($target === null) {
+            return;
+        }
+
+        $cancelable = Restore::query()
+            ->executingOn($target)
+            ->whereKey($restoreId)
+            ->whereIn('status', [RestoreStatus::QUEUED, RestoreStatus::RUNNING])
+            ->first();
+
+        if (!$cancelable instanceof Restore) {
+            Flux::toast(text: __('The restore is no longer cancelable'), variant: 'warning');
+
+            return;
+        }
+
+        $cancelable->update([
+            'status' => RestoreStatus::CANCELED,
+            'completed_at' => now(),
+        ]);
+
+        $audit->record(AuditAction::RESTORE_RUN, AuditResult::FAILURE, Restore::class, $cancelable->id, "Restore #{$cancelable->id} canceled by operator", [
+            'server_id' => $cancelable->server_id,
+            'backup_id' => $cancelable->backup_id,
+            'target_server_id' => $target->id,
+        ]);
+
+        Flux::toast(text: __('Migration canceled'), variant: 'success');
+    }
+
     public function deleteRestoreTree(int $restoreId, AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);

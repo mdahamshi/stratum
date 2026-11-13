@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\RestoreStatus;
 use App\Models\Backup;
 use App\Models\Restore;
+use App\Services\Restore\CanceledRestoreException;
 use Closure;
 use Illuminate\Support\Facades\Config;
 
@@ -62,7 +64,19 @@ class PollOptions
         return new self(
             maxRunSeconds: Config::get('backup.max_run_seconds'),
             pollIntervalMs: Config::get('backup.poll_interval_ms'),
-            heartbeat: fn () => Restore::whereKey($restoreId)->update(['updated_at' => now()]),
+            heartbeat: function () use ($restoreId): void {
+                // This closure is shared: ResticWrapper's backup-side polling
+                // passes `restoreId ?? 0` through the same forRestore heartbeat,
+                // so a zero id means a backup poll — skip the cancel check and
+                // heartbeat the row as before.
+                if ($restoreId > 0) {
+                    $restore = Restore::find($restoreId);
+                    if ($restore !== null && $restore->status === RestoreStatus::CANCELED) {
+                        throw new CanceledRestoreException("Restore #{$restoreId} was canceled");
+                    }
+                }
+                Restore::whereKey($restoreId)->update(['updated_at' => now()]);
+            },
             onPoll: $onPoll,
         );
     }

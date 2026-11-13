@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Services\Backup\ResticJsonParser;
+use App\Services\Restore\CanceledRestoreException;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Bus\Queueable;
@@ -81,6 +82,15 @@ class RunRestoreJob implements ShouldQueue
 
         try {
             $runner->run($restore);
+        } catch (CanceledRestoreException $e) {
+            // A canceled run: the row is already terminal CANCELED (flipped by
+            // the operator's cancel action). Do not overwrite it, do not write
+            // error/completed_at, and swallow so the queue sees success.
+            Log::info('Restore canceled by operator', [
+                'restore_id' => $restore->getKey(),
+            ]);
+
+            return;
         } catch (\Throwable $e) {
             // Safety net: RestoreRunner already marks FAILED, but ensure the
             // row is never left RUNNING after a throwable.
