@@ -186,17 +186,7 @@ class DuePlanScheduler
         // request already created a QUEUED/RUNNING row, silently no-op (same as
         // the application-level guard in BackupRunner).
         try {
-            $queued = Backup::create([
-                'server_id' => $server->id,
-                'plan_id' => $plan->id,
-                'repository_id' => $repository->getKey(),
-                'status' => BackupStatus::QUEUED,
-                'trigger' => BackupTrigger::SCHEDULED,
-                'triggered_by' => null,
-                'started_at' => null,
-                'completed_at' => null,
-                'manifest' => null,
-            ]);
+            $queued = Backup::createQueuedRow($server, $plan, $repository, BackupTrigger::SCHEDULED, null);
         } catch (UniqueConstraintViolationException $e) {
             Log::info('CreateBackupJob: skipped - backup already in flight', [
                 'plan_id' => $plan->id,

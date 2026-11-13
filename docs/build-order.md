@@ -953,3 +953,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-934 Canceling a queued migration also resolves its pre-created sibling Backup row
 - 2026-11-13 task-935 Retire the awaitingMigrationSince flag: the history card polls on hasRunningMigration alone
 - 2026-11-13 task-936 Remove RunMigrationJob's unread deployAfterRestore argument and pin the confirm-time row write instead
+- 2026-11-13 task-937 One home for QUEUED-backup-row creation with truthful trigger provenance

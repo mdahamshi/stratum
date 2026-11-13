@@ -4,6 +4,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\DeploymentPhase;
 use App\Enums\DeploymentStatus;
 use App\Enums\Policy;
@@ -1065,16 +1066,7 @@ new #[Title('Migrate')] class extends Component {
         if ($this->sourceMode === 'fresh') {
             try {
                 [$backup, $restore] = DB::transaction(function () use ($latestPlan, $repository, $target): array {
-                    $backup = Backup::create([
-                        'server_id' => $this->server->id,
-                        'plan_id' => $latestPlan->id,
-                        'repository_id' => $repository->id,
-                        'status' => BackupStatus::QUEUED,
-                        'manifest' => [
-                            'db_dumps' => [],
-                            'snapshot' => null,
-                        ],
-                    ]);
+                    $backup = Backup::createQueuedRow($this->server, $latestPlan, $repository, BackupTrigger::MIGRATION, Auth::id());
 
                     $restore = Restore::create([
                         'server_id' => $this->server->id,

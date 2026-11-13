@@ -4,6 +4,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\BackupTrigger;
 use App\Enums\DataNature;
 use App\Enums\DeploymentStatus;
 use App\Enums\MountType;
@@ -2643,6 +2644,37 @@ test('(a) fresh confirm pre-creates a QUEUED Backup row and a QUEUED Restore row
         return $job->backupId === $backup->id
             && $job->restoreId === $restore->id;
     });
+});
+
+test('fresh-mode confirm creates the backup row with the MIGRATION trigger and the acting user', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $backup = Backup::query()
+        ->where('server_id', $this->source->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->first();
+
+    expect($backup)->not->toBeNull()
+        ->and($backup->trigger)->toBe(BackupTrigger::MIGRATION)
+        ->and($backup->triggered_by)->toBe($this->user->id);
+});
+
+test('createQueuedRow owns the canonical QUEUED shape', function (): void {
+    $repository = backup_repository_for($this->source, $this->destination);
+
+    $backup = Backup::createQueuedRow($this->source, $this->plan, $repository, BackupTrigger::SCHEDULED, $this->user->id);
+
+    expect($backup->status)->toBe(BackupStatus::QUEUED)
+        ->and($backup->started_at)->toBeNull()
+        ->and($backup->completed_at)->toBeNull()
+        ->and($backup->trigger)->toBe(BackupTrigger::SCHEDULED)
+        ->and($backup->triggered_by)->toBe($this->user->id)
+        ->and($backup->manifest)->toBe(['db_dumps' => [], 'snapshot' => null]);
 });
 
 test('fresh-mode confirm writes deploy_after_restore true when checkbox ticked', function (): void {

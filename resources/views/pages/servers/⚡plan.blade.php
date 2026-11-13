@@ -366,19 +366,7 @@ new #[Title('Backup plan')] class extends Component {
         // level.
         try {
             $backup = DB::transaction(function () use ($plan, $repository): Backup {
-                return Backup::create([
-                    'server_id' => $plan->server_id,
-                    'plan_id' => $plan->id,
-                    'repository_id' => $repository->getKey(),
-                    'status' => BackupStatus::QUEUED,
-                    'trigger' => BackupTrigger::MANUAL,
-                    'triggered_by' => Auth::id(),
-                    'started_at' => null,
-                    'manifest' => [
-                        'db_dumps' => [],
-                        'snapshot' => null,
-                    ],
-                ]);
+                return Backup::createQueuedRow($plan->server, $plan, $repository, BackupTrigger::MANUAL, Auth::id());
             });
         } catch (UniqueConstraintViolationException $e) {
             $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');

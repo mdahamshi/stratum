@@ -84,6 +84,30 @@ class Backup extends Model
         return $this->hasMany(Restore::class);
     }
 
+    /**
+     * Single canonical creator for a QUEUED backup row.
+     *
+     * Owns the canonical QUEUED shape so the dispatch sites (manual,
+     * scheduled, migration) and any other caller cannot drift apart.
+     */
+    public static function createQueuedRow(Server $server, BackupPlan $plan, BackupRepository $repository, BackupTrigger $trigger, ?int $triggeredBy): self
+    {
+        return self::create([
+            'server_id' => $server->getKey(),
+            'plan_id' => $plan->getKey(),
+            'repository_id' => $repository->getKey(),
+            'status' => BackupStatus::QUEUED,
+            'trigger' => $trigger,
+            'triggered_by' => $triggeredBy,
+            'started_at' => null,
+            'completed_at' => null,
+            'manifest' => [
+                'db_dumps' => [],
+                'snapshot' => null,
+            ],
+        ]);
+    }
+
     public function isInFlight(): bool
     {
         return in_array($this->status, self::IN_FLIGHT_STATUSES, true);
