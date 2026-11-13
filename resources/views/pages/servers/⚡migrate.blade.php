@@ -1662,9 +1662,9 @@ new #[Title('Migrate')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            <flux:button variant="danger" size="sm" icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
+                                            <x-row-action danger icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
                                                 {{ __('Delete') }}
-                                            </flux:button>
+                                            </x-row-action>
                                         </flux:table.cell>
                                     </flux:table.row>
                                 @endforeach
