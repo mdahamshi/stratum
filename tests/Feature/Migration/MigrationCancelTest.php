@@ -1080,3 +1080,114 @@ test('a touched QUEUED restore row survives RunRestoreJob reap and the restore p
 
     expect($restore->status)->toBe(RestoreStatus::COMPLETED);
 });
+
+test('(task-934 i) canceling a QUEUED fresh-mode migration cancels the sibling backup row and frees a subsequent confirm', function (): void {
+    Queue::fake();
+
+    // Free the unique (target_server_id) slot occupied by the beforeEach row.
+    $this->restore->update(['status' => RestoreStatus::CANCELED, 'completed_at' => now()]);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($this->source, $destination);
+    $this->source->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'plan_id' => $plan->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => ['db_dumps' => [], 'snapshot' => null],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('cancelMigration', $restore->id);
+
+    $restore->refresh();
+    $backup->refresh();
+
+    expect($restore->status)->toBe(RestoreStatus::CANCELED)
+        ->and($restore->completed_at)->not->toBeNull()
+        ->and($backup->status)->toBe(BackupStatus::CANCELED)
+        ->and($backup->completed_at)->not->toBeNull()
+        ->and(json_encode($backup->manifest))->toContain('canceled');
+
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => AuditAction::BACKUP_RUN->value,
+        'resource_id' => $backup->id,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
+    // Subsequent fresh-mode confirm must succeed (dispatch, no ghost refusal).
+    Queue::fake();
+    $component2 = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->call('confirmMigration');
+
+    Queue::assertPushed(RunMigrationJob::class);
+    $component2->assertNotDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && str_contains((string) ($params['slots']['text'] ?? ''), 'QUEUED or RUNNING backup already exists');
+    });
+});
+
+test('(task-934 ii) canceling a RUNNING migration does not touch its backup row', function (): void {
+    Queue::fake();
+
+    // Free the unique (target_server_id) slot occupied by the beforeEach row.
+    $this->restore->update(['status' => RestoreStatus::CANCELED, 'completed_at' => now()]);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($this->source, $destination);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::RUNNING,
+        'snapshot_id' => 'snap123',
+        'started_at' => now()->subMinutes(2),
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('cancelMigration', $restore->id);
+
+    $restore->refresh();
+    $backup->refresh();
+
+    expect($restore->status)->toBe(RestoreStatus::CANCELED)
+        ->and($backup->status)->toBe(BackupStatus::RUNNING);
+});

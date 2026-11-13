@@ -950,3 +950,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-931 Cancel button and confirm modal on the migrate page
 - 2026-11-13 task-932 The restore reaper must not kill a live migration's queued row during a long backup
 - 2026-11-13 task-933 Scope the migration cancel action and its modal computed by restore ownership
+- 2026-11-13 task-934 Canceling a queued migration also resolves its pre-created sibling Backup row

@@ -503,6 +503,9 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
+        $restoreWasQueued = $cancelable->status === RestoreStatus::QUEUED;
+        $siblingBackupId = $cancelable->backup_id;
+
         $cancelable->update([
             'status' => RestoreStatus::CANCELED,
             'completed_at' => now(),
@@ -513,6 +516,28 @@ new #[Title('Migrate')] class extends Component {
             'backup_id' => $cancelable->backup_id,
             'target_server_id' => $target->id,
         ]);
+
+        if ($restoreWasQueued && $siblingBackupId !== null) {
+            $siblingBackup = Backup::query()->whereKey($siblingBackupId)->first();
+
+            if ($siblingBackup instanceof Backup && $siblingBackup->status === BackupStatus::QUEUED) {
+                $manifest = $siblingBackup->manifest ?? [];
+                $manifest['canceled_note'] = 'Canceled by operator';
+                $manifest['error'] = 'canceled by operator';
+
+                $siblingBackup->update([
+                    'status' => BackupStatus::CANCELED,
+                    'completed_at' => now(),
+                    'manifest' => $manifest,
+                ]);
+
+                $audit->record(AuditAction::BACKUP_RUN, AuditResult::FAILURE, Backup::class, $siblingBackup->id, "Backup run #{$siblingBackup->id} canceled by operator", [
+                    'server_id' => $siblingBackup->server_id,
+                    'plan_id' => $siblingBackup->plan_id,
+                    'repository_id' => $siblingBackup->repository_id,
+                ]);
+            }
+        }
 
         Flux::toast(text: __('Migration canceled'), variant: 'success');
 
