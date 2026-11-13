@@ -28,7 +28,7 @@ enum RestoreStatus: string
             self::RUNNING => 'blue',
             self::COMPLETED => 'teal',
             self::FAILED => 'red',
-            self::CANCELED => 'zinc',
+            self::CANCELED => 'amber',
         };
     }
 
