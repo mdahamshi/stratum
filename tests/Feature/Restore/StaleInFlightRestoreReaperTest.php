@@ -44,19 +44,19 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
         ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
 });
 
-it('force-fails a QUEUED row whose created_at is older than the threshold', function (): void {
+it('force-fails a QUEUED row whose heartbeat is older than the threshold', function (): void {
     $server = Server::factory()->create();
 
     // A QUEUED row is never adopted, so it has NO started_at — its age must be
-    // read off created_at. Filtering on started_at would silently match nothing
-    // and the row would strand the server forever.
+    // read off the liveness column. Filtering on started_at would silently match
+    // nothing and the row would strand the server forever.
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
         'status' => RestoreStatus::QUEUED,
         'started_at' => null,
         'completed_at' => null,
     ]);
-    $restore->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+    $restore->forceFill(['created_at' => now()->subSeconds(5), 'updated_at' => now()->subSeconds(5)])->saveQuietly();
 
     $reaped = app(StaleInFlightRestoreReaper::class)->reap($server);
 

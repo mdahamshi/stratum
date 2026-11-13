@@ -14,8 +14,10 @@ use App\Services\Reaping\InFlightReaper;
  * case and the null-target `server_id` case. Both arms key the reap threshold on
  * `restore.reap_threshold_seconds`; unset, it FOLLOWS `backup.max_run_seconds` at
  * read time — a restore polls through the backup engine, so that key (not a
- * restore-domain one) is the real budget a live run answers to. The RUNNING arm
- * keys on heartbeat age (`updated_at`); the QUEUED arm on `created_at`.
+ * restore-domain one) is the real budget a live run answers to. Both arms key on
+ * `updated_at`: the RUNNING arm on heartbeat age, the QUEUED arm on liveness —
+ * a live migration keeps its pre-created row queued through the backup phase and
+ * heartbeats it, so creation age must not reap it.
  *
  * Call sites — all must reap BEFORE their guard, because each one gates on
  * the same rows the reaper clears:
@@ -47,6 +49,7 @@ class StaleInFlightRestoreReaper
             errorFieldHoldsJson: false,
             thresholdKey: 'restore.reap_threshold_seconds',
             fallbackKey: 'backup.max_run_seconds',
+            queuedColumn: 'updated_at',
         );
     }
 }

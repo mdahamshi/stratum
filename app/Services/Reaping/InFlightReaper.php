@@ -43,9 +43,13 @@ use Illuminate\Support\Carbon;
  * `null`, which Carbon coerces to 0, collapsing the threshold to `now()` and
  * reaping every in-flight row, a live run's own included.
  *
- * The QUEUED arm always keys on `created_at`: a queued row is never adopted, so
- * it has no heartbeat at all, and `created_at` is how long its job has been
- * missing.
+ * The QUEUED arm keys on a liveness column (`$queuedColumn`): a queued row that
+ * nobody touches keeps `updated_at` ≈ `created_at`, so abandoned-row semantics
+ * hold on the default `created_at`. But a pipeline that deliberately keeps a row
+ * QUEUED for a long stretch (the migration's pre-created restore row during the
+ * backup phase) heartbeats it, and the arm must read liveness, not creation age —
+ * otherwise a live migration's queued row gets reaped mid-backup. Callers that
+ * have no such heartbeat (backup, verification) keep the default `created_at`.
  *
  * Reaped rows are NOT audited: this is a maintenance pass over OTHER runs, not
  * this run's outcome.
@@ -70,6 +74,7 @@ class InFlightReaper
      * @param  bool  $errorFieldHoldsJson  Whether $errorField is a JSON array merged under an `error` key
      * @param  string  $runningNote  The domain's note for a reaped RUNNING row
      * @param  string  $queuedNote  The domain's note for a reaped QUEUED row
+     * @param  string  $queuedColumn  Column the QUEUED arm keys staleness on (liveness)
      * @return EloquentCollection<int, Model> The rows flipped to FAILED, RUNNING arm first then QUEUED arm
      */
     public function reapRows(
@@ -85,6 +90,7 @@ class InFlightReaper
         int $fallbackDefault = 7200,
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
+        string $queuedColumn = 'created_at',
     ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
             config($thresholdKey) ?? config($fallbackKey, $fallbackDefault)
@@ -101,7 +107,7 @@ class InFlightReaper
 
         $staleQueued = $scope()
             ->where('status', $queuedStatus)
-            ->where('created_at', '<', $orphanedThreshold)
+            ->where($queuedColumn, '<', $orphanedThreshold)
             ->get();
 
         foreach ($staleQueued as $row) {
@@ -130,6 +136,7 @@ class InFlightReaper
         int $fallbackDefault = 7200,
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
+        string $queuedColumn = 'created_at',
     ): int {
         return $this->reapRows(
             scope: $scope,
@@ -144,6 +151,7 @@ class InFlightReaper
             fallbackDefault: $fallbackDefault,
             runningNote: $runningNote,
             queuedNote: $queuedNote,
+            queuedColumn: $queuedColumn,
         )->count();
     }
 

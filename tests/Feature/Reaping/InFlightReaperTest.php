@@ -315,3 +315,90 @@ it('falls back to updated_at for completed_at when a RUNNING row has no started_
         ->and($orphan->status)->toBe(VerificationRunStatus::FAILED)
         ->and($orphan->completed_at->getTimestamp())->toBe($heartbeat->getTimestamp());
 });
+
+it('reaps an untouched QUEUED row past the threshold when keying staleness on updated_at', function (): void {
+    $server = Server::factory()->create();
+
+    $untouched = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $queuedAt = now()->subSeconds(5);
+    $untouched->forceFill(['created_at' => $queuedAt, 'updated_at' => $queuedAt])->saveQuietly();
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+        queuedColumn: 'updated_at',
+    );
+
+    expect($reaped)->toBe(1)
+        ->and($untouched->fresh()->status)->toBe(RestoreStatus::FAILED);
+});
+
+it('leaves a touched QUEUED row alone when keying staleness on updated_at', function (): void {
+    $server = Server::factory()->create();
+
+    $touched = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+    $touched->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+    $touched->touch(); // updated_at = now (liveness heartbeat)
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+        queuedColumn: 'updated_at',
+    );
+
+    expect($reaped)->toBe(0)
+        ->and($touched->fresh()->status)->toBe(RestoreStatus::QUEUED);
+});
+
+it('defaults the queued column to created_at so existing callers are pinned', function (): void {
+    $server = Server::factory()->create();
+
+    $row = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+        'updated_at' => now(), // fresh heartbeat, ignored by default
+    ]);
+    $row->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+        // queuedColumn omitted → defaults to created_at
+    );
+
+    expect($reaped)->toBe(1)
+        ->and($row->fresh()->status)->toBe(RestoreStatus::FAILED);
+});

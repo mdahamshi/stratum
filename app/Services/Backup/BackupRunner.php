@@ -131,8 +131,15 @@ class BackupRunner
                 {
                     if ($this->runner->restoreId !== null) {
                         $restore = Restore::find($this->runner->restoreId);
-                        if ($restore !== null && $restore->status !== RestoreStatus::QUEUED) {
-                            throw new CanceledRestoreException("Restore #{$this->runner->restoreId} was canceled");
+                        if ($restore !== null) {
+                            if ($restore->status !== RestoreStatus::QUEUED) {
+                                throw new CanceledRestoreException("Restore #{$this->runner->restoreId} was canceled");
+                            }
+
+                            // Heartbeat the pre-created QUEUED restore row so the
+                            // reaper's liveness arm (updated_at) sees a live
+                            // migration during a long backup phase.
+                            $restore->touch();
                         }
                     }
 

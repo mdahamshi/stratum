@@ -989,3 +989,60 @@ test('the modal copy states the consequence truthfully', function (): void {
     $component->assertSee('Cancel migration?')
         ->assertSee('Canceling stops the migration, keeps the record, and removes any partial copied data.');
 });
+
+test('a touched QUEUED restore row survives RunRestoreJob reap and the restore proceeds', function (): void {
+    $target = Server::factory()->create([
+        'user_id' => $this->user->id,
+        'name' => 'Touched Target',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $repo = app(BackupRepositoryProvisioner::class)->forServerAndDestination($this->source, $destination);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $repo->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $target->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+    ]);
+
+    // Created ~3h ago (past the 7200s reap threshold) but touched recently,
+    // as the cancel-aware backup proxy leaves a live migration's row.
+    $restore->forceFill(['created_at' => now()->subHours(3)])->saveQuietly();
+    $restore->touch();
+
+    $executed = [];
+    [$runnerExecutor] = cannedRestoreExecutorForCancel($target, ['/srv/jellyfin'], $executed);
+
+    [$rootTree, $recording] = recordingRootTree($runnerExecutor);
+
+    $runner = new RestoreRunner(
+        $runnerExecutor,
+        new ResticRepository,
+        new ResticWrapper($runnerExecutor),
+        new RestoreTreeRetention($runnerExecutor, $rootTree),
+        app(AuditLogger::class),
+        new ExecutionAlerts,
+        $rootTree,
+    );
+
+    $reaper = app(StaleInFlightRestoreReaper::class);
+
+    $job = new RunRestoreJob($restore->id);
+    $job->handle($runner, $reaper);
+
+    $restore->refresh();
+
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+});

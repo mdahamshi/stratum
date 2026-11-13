@@ -408,7 +408,7 @@ test('confirmRestore reaps a stale QUEUED restore staged after the modal opened'
     expect($component->get('showConfirmModal'))->toBeTrue();
 
     // A stranded row appears while the modal is open: QUEUED, never picked up,
-    // so its age is read off created_at (5s > the 2s threshold).
+    // so its age is read off updated_at (5s > the 2s threshold).
     $stranded = Restore::factory()->create([
         'server_id' => $this->server->id,
         'backup_id' => $this->backup->id,
@@ -416,7 +416,7 @@ test('confirmRestore reaps a stale QUEUED restore staged after the modal opened'
         'started_at' => null,
         'completed_at' => null,
     ]);
-    $stranded->forceFill(['created_at' => now()->subSeconds(5)])->saveQuietly();
+    $stranded->forceFill(['created_at' => now()->subSeconds(5), 'updated_at' => now()->subSeconds(5)])->saveQuietly();
 
     $component->call('confirmRestore');
 

@@ -948,3 +948,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-929 Cancel a queued or running migration (backend: status, action, restore-phase abort)
 - 2026-11-13 task-930 Cancel a fresh-mode migration during its backup phase
 - 2026-11-13 task-931 Cancel button and confirm modal on the migrate page
+- 2026-11-13 task-932 The restore reaper must not kill a live migration's queued row during a long backup
