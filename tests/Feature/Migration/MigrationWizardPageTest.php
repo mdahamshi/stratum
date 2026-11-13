@@ -11,6 +11,7 @@ use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Jobs\RunMigrationJob;
+use App\Jobs\RunRestoreJob;
 use App\Models\Application;
 use App\Models\AuditLog;
 use App\Models\Backup;
@@ -23,6 +24,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
 use App\Support\ByteSize;
 use Carbon\Carbon;
@@ -248,7 +250,8 @@ test('confirm dispatches RunMigrationJob with Queue::fake, toasts success, and r
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null;
+            && $job->backupId !== null
+            && $job->restoreId !== null;
     });
 
     expect($component->get('targetServerId'))->toBeNull()
@@ -297,6 +300,53 @@ test('confirm blocked by RUNNING backup on source/destination', function (): voi
     ]);
 
     // Assert NO SUCCESS row exists for this failed attempt
+    $this->assertDatabaseMissing('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::SUCCESS->value,
+    ]);
+});
+
+test('confirm refuses when a QUEUED backup competitor already exists for the source and destination and creates no rows', function (): void {
+    Queue::fake();
+
+    // Same (server, destination) repository the provisioner resolves, so the
+    // guard finds it rather than provisioning a second repository.
+    $repository = backup_repository_for($this->source, $this->destination);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+    ]);
+
+    $backupCountBefore = Backup::count();
+    $restoreCountBefore = Restore::count();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A QUEUED or RUNNING backup already exists for this source and destination';
+    });
+
+    Queue::assertNotPushed(RunMigrationJob::class);
+
+    expect(Backup::count())->toBe($backupCountBefore)
+        ->and(Restore::count())->toBe($restoreCountBefore);
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+
     $this->assertDatabaseMissing('audit_logs', [
         'user_id' => $this->user->id,
         'action' => AuditAction::MIGRATION_RUN->value,
@@ -713,7 +763,7 @@ test('backup mode with selected target+backup dispatches RunMigrationJob with so
     expect($log->context['backup_id'] ?? null)->toBe($backup->id);
 });
 
-test('fresh mode still dispatches with backupId null and keeps the existing success toast + audit row', function (): void {
+test('fresh mode dispatches with the pre-created backupId and restoreId and keeps the existing success toast + audit row', function (): void {
     Queue::fake();
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -730,7 +780,8 @@ test('fresh mode still dispatches with backupId null and keeps the existing succ
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null;
+            && $job->backupId !== null
+            && $job->restoreId !== null;
     });
 
     $this->assertDatabaseHas('audit_logs', [
@@ -772,7 +823,14 @@ test('in backup mode a RUNNING backup row does not refuse the migration, while a
     });
     Queue::assertPushed(RunMigrationJob::class);
 
-    // Now test restore blocking still applies
+    // Now test restore blocking still applies. The confirm above pre-created a
+    // QUEUED restore on this target; complete it so the fixture below can
+    // insert the blocking one without tripping the partial unique index.
+    Restore::query()
+        ->where('target_server_id', $this->target->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->update(['status' => RestoreStatus::COMPLETED, 'completed_at' => now()]);
+
     Queue::fake();
     $restoreBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
@@ -1845,7 +1903,8 @@ test('confirming without an edit persists the effective deploy source default', 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null;
+            && $job->backupId !== null
+            && $job->restoreId !== null;
     });
 
     $planItem->refresh();
@@ -2546,4 +2605,191 @@ test('fresh mode hides excluded-section hint when all requirements are auto-reso
         ->set('targetServerId', $this->target->id);
 
     $component->assertDontSee(__('The path points to where the excluded persistent data lives on the target; missing paths are created there.'));
+});
+
+/*
+|--------------------------------------------------------------------------
+| Confirm-time rows (task-928)
+|--------------------------------------------------------------------------
+| Both rows exist from confirm time; the job fills them. These are the
+| permanent acceptance tests for the restructure.
+*/
+
+test('(a) fresh confirm pre-creates a QUEUED Backup row and a QUEUED Restore row immediately', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $backup = Backup::query()
+        ->where('server_id', $this->source->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->first();
+
+    $restore = Restore::query()
+        ->where('target_server_id', $this->target->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->first();
+
+    expect($backup)->not->toBeNull()
+        ->and($restore)->not->toBeNull()
+        ->and($restore->server_id)->toBe($this->source->id)
+        ->and($restore->backup_id)->toBe($backup->id);
+
+    Queue::assertPushed(RunMigrationJob::class, function (RunMigrationJob $job) use ($backup, $restore): bool {
+        return $job->backupId === $backup->id
+            && $job->restoreId === $restore->id;
+    });
+});
+
+test('(b) the migration job fills the pre-created rows: the backup completes and the restore proceeds', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $backup = Backup::query()
+        ->where('server_id', $this->source->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->firstOrFail();
+
+    $restore = Restore::query()
+        ->where('target_server_id', $this->target->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->firstOrFail();
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->with(
+            Mockery::type(Server::class),
+            Mockery::type(BackupDestination::class),
+            Mockery::type(BackupPlan::class),
+            Mockery::on(fn (Backup $queued): bool => $queued->id === $backup->id)
+        )
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            $queued->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap-migration',
+                'completed_at' => now(),
+            ]);
+
+            return $queued->fresh();
+        });
+
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner);
+
+    expect($backup->fresh()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->fresh()->snapshot_id)->toBe('snap-migration')
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::QUEUED);
+
+    Queue::assertPushed(RunRestoreJob::class, function (RunRestoreJob $job) use ($restore): bool {
+        return $job->restoreId === $restore->id;
+    });
+});
+
+test('(b) a failing backup flips the pre-created Backup AND Restore rows FAILED with the error', function (): void {
+    Queue::fake();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    $backup = Backup::query()
+        ->where('server_id', $this->source->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->firstOrFail();
+
+    $restore = Restore::query()
+        ->where('target_server_id', $this->target->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->firstOrFail();
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andThrow(new RuntimeException('restic exploded'));
+
+    expect(fn () => (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner))
+        ->toThrow(RuntimeException::class, 'restic exploded');
+
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->fresh()->completed_at)->not->toBeNull()
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->fresh()->completed_at)->not->toBeNull()
+        ->and($restore->fresh()->error)->toContain('restic exploded');
+});
+
+test('(c) a guard rejection at confirm errors the confirm and creates NO rows', function (): void {
+    Queue::fake();
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::RUNNING,
+        'started_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->call('confirmMigration');
+
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'danger'
+            && ($params['slots']['text'] ?? '') === 'A RUNNING backup already exists for this source and its destination';
+    });
+
+    Queue::assertNotPushed(RunMigrationJob::class);
+
+    expect(Backup::query()->where('status', BackupStatus::QUEUED)->count())->toBe(0)
+        ->and(Restore::count())->toBe(0);
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'action' => AuditAction::MIGRATION_RUN->value,
+        'resource_type' => 'App\Models\Server',
+        'resource_id' => $this->source->id,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+test('(d) backup-mode confirm creates no new Backup row', function (): void {
+    Queue::fake();
+
+    $dest = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $dest)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-existing',
+    ]);
+
+    $before = Backup::count();
+
+    Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('sourceMode', 'backup')
+        ->set('targetServerId', $this->target->id)
+        ->set('backupId', $backup->id)
+        ->set('deployAfterRestore', false)
+        ->call('confirmMigration');
+
+    expect(Backup::count())->toBe($before)
+        ->and($backup->fresh()->status)->toBe(BackupStatus::COMPLETED);
+
+    $restore = Restore::query()
+        ->where('backup_id', $backup->id)
+        ->where('status', RestoreStatus::QUEUED)
+        ->first();
+
+    expect($restore)->not->toBeNull();
+
+    Queue::assertPushed(RunMigrationJob::class, function (RunMigrationJob $job) use ($backup, $restore): bool {
+        return $job->backupId === $backup->id
+            && $job->restoreId === $restore->id;
+    });
 });

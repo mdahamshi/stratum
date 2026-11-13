@@ -89,7 +89,8 @@ test('deploy after restore checkbox renders checked by default and dispatches Ru
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null
+            && $job->backupId !== null
+            && $job->restoreId !== null
             && $job->deployAfterRestore === true;
     });
 
@@ -116,7 +117,8 @@ test('unticking deploy after restore checkbox dispatches RunMigrationJob with fo
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null
+            && $job->backupId !== null
+            && $job->restoreId !== null
             && $job->deployAfterRestore === false;
     });
 
@@ -208,7 +210,8 @@ test('ticking deploy after restore on managed source dispatches RunMigrationJob 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null
+            && $job->backupId !== null
+            && $job->restoreId !== null
             && $job->deployAfterRestore === true;
     });
 });
@@ -862,7 +865,8 @@ test('deploy after restore can be turned off while blocked by unresolved deploy 
     Queue::assertPushed(RunMigrationJob::class, function ($job) {
         return $job->sourceServerId === $this->source->id
             && $job->targetServerId === $this->target->id
-            && $job->backupId === null
+            && $job->backupId !== null
+            && $job->restoreId !== null
             && $job->deployAfterRestore === false;
     });
 });

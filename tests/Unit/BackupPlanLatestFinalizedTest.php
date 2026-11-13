@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\BackupStatus;
+use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\VerificationRunKind;
 use App\Jobs\RunBackupPlanJob;
@@ -196,11 +197,22 @@ test('all four latest-plan sites resolve the same newest finalized unblocked pla
     $method = new ReflectionMethod($calculator, 'getLatestFinalizedPlan');
     expect($method->invoke($calculator, $server)?->id)->toBe($expected->id);
 
-    // 5. RunMigrationJob guard 4 hands the same plan to BackupRunner.
-    $backup = Backup::factory()->create([
+    // 5. The confirm site selects the plan via latestFinalizedFor; the job
+    //    hands that stored plan (and the pre-created backup row) to BackupRunner.
+    //    DuePlanScheduler above already created the QUEUED backup row for it.
+    $queuedBackup = Backup::query()
+        ->where('server_id', $server->id)
+        ->where('plan_id', $expected->id)
+        ->where('status', BackupStatus::QUEUED)
+        ->firstOrFail();
+
+    $restore = Restore::factory()->create([
         'server_id' => $server->id,
-        'repository_id' => backup_repository_for($target, $destination)->id,
-        'status' => BackupStatus::COMPLETED,
+        'backup_id' => $queuedBackup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
     ]);
 
     $runner = Mockery::mock(BackupRunner::class);
@@ -210,10 +222,19 @@ test('all four latest-plan sites resolve the same newest finalized unblocked pla
             Mockery::on(fn (Server $s): bool => $s->id === $server->id),
             Mockery::type(BackupDestination::class),
             Mockery::on(fn (BackupPlan $plan): bool => $plan->id === $expected->id),
+            Mockery::on(fn (Backup $queued): bool => $queued->id === $queuedBackup->id),
         )
-        ->andReturn($backup);
+        ->andReturnUsing(function (Server $s, BackupDestination $d, BackupPlan $p, Backup $queued): Backup {
+            $queued->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap-latest-plan',
+                'completed_at' => now(),
+            ]);
 
-    (new RunMigrationJob($server->id, $target->id))->handle($runner);
+            return $queued->fresh();
+        });
+
+    (new RunMigrationJob($server->id, $target->id, $queuedBackup->id, $restore->id))->handle($runner);
 
     expect(Restore::query()->where('target_server_id', $target->id)->count())->toBe(1);
 });

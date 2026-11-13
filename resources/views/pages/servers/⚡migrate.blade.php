@@ -30,8 +30,10 @@ use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
 use App\Support\ShellQuote;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -820,9 +822,45 @@ new #[Title('Migrate')] class extends Component {
         $this->authorize('update', $this->server);
 
         if ($this->sourceMode === 'fresh') {
+            $latestPlan = BackupPlan::latestFinalizedFor($this->server);
+            if ($latestPlan === null) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Source server has no finalized backup plan', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                Flux::toast(variant: 'danger', text: 'Source server has no finalized backup plan');
+
+                return;
+            }
+
+            $destination = $this->server->preferredBackupDestination;
+            if ($this->server->preferred_backup_destination_id === null || $destination === null) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Source server has no preferred backup destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                Flux::toast(variant: 'danger', text: 'Source server has no preferred backup destination');
+
+                return;
+            }
+
+            // Resolve the repository once here: the in-flight guard below and
+            // the row creation further down both key on it.
+            $repository = app(\App\Services\Backup\BackupRepositoryProvisioner::class)->forServerAndDestination($this->server, $destination);
+
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
                 Flux::toast(variant: 'danger', text: 'A RUNNING backup already exists for this source and its destination');
+
+                return;
+            }
+
+            // The RUNNING guard above keeps its existing message; this broadened
+            // guard also catches a QUEUED competitor (a scheduled/manual backup
+            // sitting QUEUED before dispatch), which would otherwise surface as
+            // an uncaught unique-constraint 500 at insert time.
+            $inFlightBackupExists = Backup::where('server_id', $this->server->id)
+                ->where('repository_id', $repository->id)
+                ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+                ->exists();
+
+            if ($inFlightBackupExists) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'In-flight backup exists for source and destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING backup already exists for this source and destination');
 
                 return;
             }
@@ -830,6 +868,43 @@ new #[Title('Migrate')] class extends Component {
             if ($this->selectedBackup === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Select a completed backup', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
                 Flux::toast(variant: 'danger', text: 'Select a completed backup');
+
+                return;
+            }
+
+            // Backup-mode validity guards (moved from the job).
+            $backup = $this->selectedBackup;
+            if ($backup->server_id !== $this->server->id) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} does not belong to source server {$this->server->id}", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "Backup {$backup->id} does not belong to source server {$this->server->id}");
+
+                return;
+            }
+
+            if ($backup->status !== BackupStatus::COMPLETED) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} is not COMPLETED", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "Backup {$backup->id} is not COMPLETED");
+
+                return;
+            }
+
+            if ($backup->snapshot_id === null || $backup->snapshot_id === '') {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} has no snapshot id", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "Backup {$backup->id} has no snapshot id");
+
+                return;
+            }
+
+            if ($backup->repository === null || $backup->repository->destination->user_id !== $this->server->user_id) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} destination is not owned by the source user", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "Backup {$backup->id} destination is not owned by the source user");
+
+                return;
+            }
+
+            if (!Backup::restorable()->whereKey($backup->id)->exists()) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} is not restorable", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "Backup {$backup->id} is not restorable");
 
                 return;
             }
@@ -869,7 +944,78 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        RunMigrationJob::dispatch($this->server->id, $target->id, $this->sourceMode === 'backup' ? $this->backupId : null, $this->deployAfterRestore);
+        // Pre-create BOTH rows from confirm time so the history card and any
+        // future cancel action have something to attach to.
+        if ($this->sourceMode === 'fresh') {
+            try {
+                [$backup, $restore] = DB::transaction(function () use ($latestPlan, $repository, $target): array {
+                    $backup = Backup::create([
+                        'server_id' => $this->server->id,
+                        'plan_id' => $latestPlan->id,
+                        'repository_id' => $repository->id,
+                        'status' => BackupStatus::QUEUED,
+                        'manifest' => [
+                            'db_dumps' => [],
+                            'snapshot' => null,
+                        ],
+                    ]);
+
+                    $restore = Restore::create([
+                        'server_id' => $this->server->id,
+                        'backup_id' => $backup->id,
+                        'target_server_id' => $target->id,
+                        'restore_databases' => true,
+                        'restore_persistent' => true,
+                        'deploy_after_restore' => $this->deployAfterRestore,
+                        'status' => RestoreStatus::QUEUED,
+                    ]);
+
+                    return [$backup, $restore];
+                });
+            } catch (UniqueConstraintViolationException) {
+                // The app-level guards above catch both in-flight competitors;
+                // this is the check-then-act race backstop between them and the
+                // insert. The transaction rolled back, so this attempt leaves
+                // ZERO rows behind.
+                $conflictingBackup = Backup::where('server_id', $this->server->id)
+                    ->where('repository_id', $repository->id)
+                    ->whereIn('status', [BackupStatus::QUEUED, BackupStatus::RUNNING])
+                    ->exists();
+
+                if ($conflictingBackup) {
+                    $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'In-flight backup exists for source and destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                    Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING backup already exists for this source and destination');
+                } else {
+                    $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
+                    Flux::toast(variant: 'danger', text: "A QUEUED or RUNNING restore already exists executing on target server {$target->id}");
+                }
+
+                return;
+            }
+        } else {
+            $backup = $this->selectedBackup;
+
+            try {
+                $restore = DB::transaction(
+                    fn() => Restore::create([
+                        'server_id' => $this->server->id,
+                        'backup_id' => $backup->id,
+                        'target_server_id' => $target->id,
+                        'restore_databases' => true,
+                        'restore_persistent' => true,
+                        'deploy_after_restore' => $this->deployAfterRestore,
+                        'status' => RestoreStatus::QUEUED,
+                    ]),
+                );
+            } catch (UniqueConstraintViolationException) {
+                $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
+                Flux::toast(variant: 'danger', text: "A QUEUED or RUNNING restore already exists executing on target server {$target->id}");
+
+                return;
+            }
+        }
+
+        RunMigrationJob::dispatch($this->server->id, $target->id, $backup->id, $restore->id, $this->deployAfterRestore);
 
         $this->awaitingMigrationSince = now();
 

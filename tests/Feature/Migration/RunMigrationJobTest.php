@@ -17,6 +17,7 @@ use App\Services\Restore\StaleInFlightRestoreReaper;
 use Carbon\Carbon;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
@@ -55,7 +56,48 @@ beforeEach(function (): void {
     ]);
 });
 
-it('guard 1: fails when servers have different user_id', function (): void {
+/**
+ * The two rows confirmMigration creates: a QUEUED Backup (fresh mode) and a
+ * QUEUED Restore pointing at it, both owned by the run.
+ *
+ * @return array{0: Backup, 1: Restore}
+ */
+function runMigrationQueuedRows(
+    Server $source,
+    Server $target,
+    BackupPlan $plan,
+    BackupRepository $repository,
+): array {
+    $backup = Backup::factory()->create([
+        'server_id' => $source->id,
+        'plan_id' => $plan->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => [
+            'db_dumps' => [],
+            'snapshot' => null,
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    return [$backup, $restore];
+}
+
+it('guard 1: fails when servers have different user_id and fails both owned rows', function (): void {
     Queue::fake();
 
     $otherUser = User::factory()->create();
@@ -64,7 +106,9 @@ it('guard 1: fails when servers have different user_id', function (): void {
         'connection_status' => ServerConnectionStatus::CONNECTED,
     ]);
 
-    $job = new RunMigrationJob($this->source->id, $otherTarget->id);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $otherTarget, $this->plan, $this->repository);
+
+    $job = new RunMigrationJob($this->source->id, $otherTarget->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -75,14 +119,17 @@ it('guard 1: fails when servers have different user_id', function (): void {
         expect($e->getMessage())->toContain('do not share the same user');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 2: fails when target is the source', function (): void {
+it('guard 2: fails when target is the source and fails both owned rows', function (): void {
     Queue::fake();
 
-    $job = new RunMigrationJob($this->source->id, $this->source->id);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->source, $this->plan, $this->repository);
+
+    $job = new RunMigrationJob($this->source->id, $this->source->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -93,16 +140,19 @@ it('guard 2: fails when target is the source', function (): void {
         expect($e->getMessage())->toContain('cannot be the same as source');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 3: fails when target is not CONNECTED', function (): void {
+it('guard 3: fails when target is not CONNECTED and fails both owned rows', function (): void {
     Queue::fake();
 
     $this->target->update(['connection_status' => ServerConnectionStatus::DISCOVERING]);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+
+    $job = new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -113,16 +163,19 @@ it('guard 3: fails when target is not CONNECTED', function (): void {
         expect($e->getMessage())->toContain('is not CONNECTED');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 4: fails when source has no finalized plan', function (): void {
+it('fresh re-check: fails when the pre-created backup plan is not finalized', function (): void {
     Queue::fake();
 
     $this->plan->update(['finalized_at' => null]);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+
+    $job = new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -130,19 +183,22 @@ it('guard 4: fails when source has no finalized plan', function (): void {
         $job->handle($runner);
         $this->fail('Expected InvalidArgumentException');
     } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('has no finalized backup plan');
+        expect($e->getMessage())->toContain('is not finalized');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 4: fails when source plan has blocked_reason', function (): void {
+it('fresh re-check: fails when the pre-created backup plan has a blocked_reason', function (): void {
     Queue::fake();
 
     $this->plan->update(['blocked_reason' => 'UNKNOWN paths present']);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+
+    $job = new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -150,35 +206,26 @@ it('guard 4: fails when source plan has blocked_reason', function (): void {
         $job->handle($runner);
         $this->fail('Expected InvalidArgumentException');
     } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('has no finalized backup plan');
+        expect($e->getMessage())->toContain('is not finalized')
+            ->and($e->getMessage())->toContain('UNKNOWN paths present');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 5: fails when source has no preferred backup destination', function (): void {
+it('guard 6 race re-check: a foreign RUNNING backup fails both owned rows', function (): void {
     Queue::fake();
 
-    $this->source->update(['preferred_backup_destination_id' => null]);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        $job->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('has no preferred backup destination');
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('guard 6: fails when RUNNING backup exists for source/destination', function (): void {
-    Queue::fake();
+    // The partial unique index on (server_id, repository_id) where
+    // status in ('queued','running') makes this state unreachable through
+    // normal inserts — that is the point of the job-side race re-check. Drop
+    // the index inside the RefreshDatabase transaction (rolled back at test
+    // end) to simulate the window between confirm's guard and the re-check.
+    DB::statement('drop index "ux_backups_server_repository_in_flight"');
 
     Backup::factory()->create([
         'server_id' => $this->source->id,
@@ -187,7 +234,7 @@ it('guard 6: fails when RUNNING backup exists for source/destination', function 
         'started_at' => now(),
     ]);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
+    $job = new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -198,28 +245,36 @@ it('guard 6: fails when RUNNING backup exists for source/destination', function 
         expect($e->getMessage())->toContain('A RUNNING backup already exists');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 7: fails when QUEUED restore exists executing on target', function (): void {
+it('guard 7 race re-check: a foreign QUEUED restore on the target fails both owned rows', function (): void {
     Queue::fake();
 
-    $existingBackup = Backup::factory()->create([
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+
+    // As in the guard 6 race test, the partial unique index on the target
+    // normally makes a second in-flight restore unreachable; drop it inside
+    // the RefreshDatabase transaction to simulate the race window.
+    DB::statement('drop index "ux_restores_target_server_in_flight"');
+
+    $foreignBackup = Backup::factory()->create([
         'server_id' => $this->source->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap123',
+        'snapshot_id' => 'snap-foreign',
     ]);
 
     Restore::factory()->create([
         'server_id' => $this->source->id,
-        'backup_id' => $existingBackup->id,
+        'backup_id' => $foreignBackup->id,
         'target_server_id' => $this->target->id,
         'status' => RestoreStatus::QUEUED,
     ]);
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
+    $job = new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id);
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
@@ -227,135 +282,68 @@ it('guard 7: fails when QUEUED restore exists executing on target', function ():
         $job->handle($runner);
         $this->fail('Expected InvalidArgumentException');
     } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('A QUEUED or RUNNING restore already exists executing on target');
+        expect($e->getMessage())->toContain('A QUEUED or RUNNING restore already exists executing on target server');
     }
 
-    expect(Restore::count())->toBe(1);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-it('guard 7: fails when RUNNING restore exists executing on target', function (): void {
+it('happy path: fills the pre-created backup and dispatches the pre-created restore', function (): void {
     Queue::fake();
 
-    $existingBackup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap123',
-    ]);
-
-    Restore::factory()->create([
-        'server_id' => $this->source->id,
-        'backup_id' => $existingBackup->id,
-        'target_server_id' => $this->target->id,
-        'status' => RestoreStatus::RUNNING,
-    ]);
-
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        $job->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('A QUEUED or RUNNING restore already exists executing on target');
-    }
-
-    expect(Restore::count())->toBe(1);
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('happy path: creates Restore row with all fields and dispatches RunRestoreJob', function (): void {
-    Queue::fake();
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
 
     $runner = Mockery::mock(BackupRunner::class);
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap456',
-    ]);
-
     $runner->shouldReceive('run')
         ->once()
         ->with(
             Mockery::type(Server::class),
             Mockery::type(BackupDestination::class),
-            Mockery::type(BackupPlan::class)
+            Mockery::type(BackupPlan::class),
+            Mockery::on(fn (Backup $b): bool => $b->id === $backup->id)
         )
-        ->andReturn($backup);
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            $queued->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap-456',
+                'completed_at' => now(),
+            ]);
+
+            return $queued->fresh();
+        });
 
     Log::shouldReceive('error')->never();
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-    $job->handle($runner);
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-    $restore = Restore::first();
-    expect($restore)->not->toBeNull()
-        ->and($restore->server_id)->toBe($this->source->id)
-        ->and($restore->backup_id)->toBe($backup->id)
-        ->and($restore->target_server_id)->toBe($this->target->id)
-        ->and($restore->restore_databases)->toBeTrue()
-        ->and($restore->restore_persistent)->toBeTrue()
-        ->and($restore->status)->toBe(RestoreStatus::QUEUED)
-        ->and($restore->started_at)->toBeNull()
-        ->and($restore->completed_at)->toBeNull()
-        ->and($restore->error)->toBeNull();
+    expect(Backup::count())->toBe(1)
+        ->and($backup->fresh()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->fresh()->snapshot_id)->toBe('snap-456');
+
+    $adopted = Restore::first();
+    expect($adopted)->not->toBeNull()
+        ->and($adopted->id)->toBe($restore->id)
+        ->and($adopted->server_id)->toBe($this->source->id)
+        ->and($adopted->backup_id)->toBe($backup->id)
+        ->and($adopted->target_server_id)->toBe($this->target->id)
+        ->and($adopted->restore_databases)->toBeTrue()
+        ->and($adopted->restore_persistent)->toBeTrue()
+        ->and($adopted->status)->toBe(RestoreStatus::QUEUED)
+        ->and($adopted->started_at)->toBeNull()
+        ->and($adopted->completed_at)->toBeNull()
+        ->and($adopted->error)->toBeNull();
 
     Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
         return $dispatchedJob->restoreId === $restore->id;
     });
 });
 
-it('failure after Restore row creation: marks Restore FAILED with error tail', function (): void {
+it('failure while filling the backup: marks the pre-created backup AND restore FAILED with the error', function (): void {
     Queue::fake();
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap456',
-    ]);
-
-    // Runner succeeds, returns backup
-    $runner->shouldReceive('run')
-        ->once()
-        ->andReturn($backup);
-
-    // Bind a throwing Bus Dispatcher so RunRestoreJob::dispatch throws
-    // inside the try block after Restore::create
-    $bus = Mockery::mock(Dispatcher::class);
-    $bus->shouldReceive('dispatch')
-        ->once()
-        ->andThrow(new RuntimeException('queue broker down'));
-    $this->app->instance(Dispatcher::class, $bus);
-
-    Log::shouldReceive('error')
-        ->once()
-        ->with(Mockery::type('string'), Mockery::type('array'));
-
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-
-    try {
-        $job->handle($runner);
-        $this->fail('Expected RuntimeException');
-    } catch (RuntimeException $e) {
-        expect($e->getMessage())->toBe('queue broker down');
-    }
-
-    $restore = Restore::first();
-    expect($restore)->not->toBeNull()
-        ->and($restore->status)->toBe(RestoreStatus::FAILED)
-        ->and($restore->completed_at)->not->toBeNull()
-        ->and($restore->error)->toContain('queue broker down');
-
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('failure before Restore row creation: no Restore row created, exception propagates', function (): void {
-    Queue::fake();
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
 
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')
@@ -366,73 +354,70 @@ it('failure before Restore row creation: no Restore row created, exception propa
         ->once()
         ->with(Mockery::type('string'), Mockery::type('array'));
 
-    $job = new RunMigrationJob($this->source->id, $this->target->id);
-
     try {
-        $job->handle($runner);
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
         $this->fail('Expected RuntimeException');
     } catch (RuntimeException $e) {
         expect($e->getMessage())->toBe('destination connection refused');
     }
 
-    expect(Restore::count())->toBe(0);
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->fresh()->completed_at)->not->toBeNull()
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->fresh()->error)->toContain('destination connection refused')
+        ->and($restore->fresh()->completed_at)->not->toBeNull();
+
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
-/**
- * The reap call site is the wiring under test, not the reaper's own logic
- * (that is covered in tests/Feature/Restore/StaleInFlightRestoreReaperTest.php):
- * deleting `app(StaleInFlightRestoreReaper::class)->reap($target)` from
- * handle() makes this test fail — guard 7 still sees the stranded RUNNING row,
- * refuses the migration, and RunRestoreJob is never dispatched.
- */
-it('reaps a stale in-flight restore on the target before the guard, unblocking the migration', function (): void {
+it('failure after the backup completes: marks the pre-created restore FAILED with the error tail', function (): void {
     Queue::fake();
 
-    config([
-        'restore.reap_threshold_seconds' => 2,
-        'backup.max_run_seconds' => 10,
-    ]);
-    Carbon::setTestNow(Carbon::now());
-
-    $existingBackup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap123',
-    ]);
-
-    // Worker died mid-restore on the target: RUNNING, heartbeat 5s stale.
-    $zombie = Restore::factory()->create([
-        'server_id' => $this->source->id,
-        'backup_id' => $existingBackup->id,
-        'target_server_id' => $this->target->id,
-        'status' => RestoreStatus::RUNNING,
-        'started_at' => now()->subSeconds(5),
-        'updated_at' => now()->subSeconds(5),
-        'completed_at' => null,
-    ]);
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
 
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')
         ->once()
-        ->andReturn($existingBackup);
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            $queued->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap-456',
+                'completed_at' => now(),
+            ]);
 
-    (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+            return $queued->fresh();
+        });
 
-    // Reaped, so the partial unique index on restores no longer refuses …
-    expect($zombie->fresh()->status)->toBe(RestoreStatus::FAILED)
-        ->and($zombie->fresh()->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+    // Bind a throwing Bus Dispatcher so RunRestoreJob::dispatch throws inside
+    // the try block after the backup has completed.
+    $bus = Mockery::mock(Dispatcher::class);
+    $bus->shouldReceive('dispatch')
+        ->once()
+        ->andThrow(new RuntimeException('queue broker down'));
+    $this->app->instance(Dispatcher::class, $bus);
 
-    // … and the migration's own Restore row is admitted and dispatched.
-    $created = Restore::query()
-        ->where('status', RestoreStatus::QUEUED)
-        ->firstOrFail();
+    Log::shouldReceive('error')
+        ->once()
+        ->with(Mockery::type('string'), Mockery::type('array'));
 
-    expect($created->id)->not->toBe($zombie->id)
-        ->and($created->target_server_id)->toBe($this->target->id);
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toBe('queue broker down');
+    }
 
-    Queue::assertPushed(RunRestoreJob::class, fn (RunRestoreJob $job): bool => $job->restoreId === $created->id);
+    // FIX B: the backup was filled to COMPLETED by the runner before the
+    // dispatch threw; a restore-side failure must leave it exactly as the
+    // runner left it.
+    expect($backup->fresh()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->fresh()->snapshot_id)->toBe('snap-456')
+        ->and($backup->fresh()->completed_at)->not->toBeNull()
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->fresh()->completed_at)->not->toBeNull()
+        ->and($restore->fresh()->error)->toContain('queue broker down');
+
+    Queue::assertNotPushed(RunRestoreJob::class);
 });
 
 /**
@@ -451,18 +436,25 @@ it('reaps exactly once for the target server before dispatching', function (): v
         ->andReturn(0);
     $this->app->instance(StaleInFlightRestoreReaper::class, $reaper);
 
+    [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+
     $runner = Mockery::mock(BackupRunner::class);
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap789',
-    ]);
-    $runner->shouldReceive('run')->once()->andReturn($backup);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            $queued->update([
+                'status' => BackupStatus::COMPLETED,
+                'snapshot_id' => 'snap-789',
+                'completed_at' => now(),
+            ]);
 
-    (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+            return $queued->fresh();
+        });
 
-    expect(Restore::query()->where('status', RestoreStatus::QUEUED)->exists())->toBeTrue();
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
+
+    expect($restore->fresh()->status)->toBe(RestoreStatus::QUEUED);
+    Queue::assertPushed(RunRestoreJob::class);
 });
 
 it('backup mode: migrates from an existing completed backup without contacting the source', function (): void {
@@ -480,26 +472,40 @@ it('backup mode: migrates from an existing completed backup without contacting t
         'snapshot_id' => 'snap-happy',
     ]);
 
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
-    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-    $restore = Restore::first();
-    expect($restore)->not->toBeNull()
-        ->and($restore->server_id)->toBe($this->source->id)
-        ->and($restore->backup_id)->toBe($backup->id)
-        ->and($restore->target_server_id)->toBe($this->target->id)
-        ->and($restore->restore_databases)->toBeTrue()
-        ->and($restore->restore_persistent)->toBeTrue()
-        ->and($restore->status)->toBe(RestoreStatus::QUEUED);
+    expect(Backup::count())->toBe(1);
+
+    $adopted = Restore::first();
+    expect($adopted)->not->toBeNull()
+        ->and($adopted->id)->toBe($restore->id)
+        ->and($adopted->server_id)->toBe($this->source->id)
+        ->and($adopted->backup_id)->toBe($backup->id)
+        ->and($adopted->target_server_id)->toBe($this->target->id)
+        ->and($adopted->restore_databases)->toBeTrue()
+        ->and($adopted->restore_persistent)->toBeTrue()
+        ->and($adopted->status)->toBe(RestoreStatus::QUEUED);
 
     Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
         return $dispatchedJob->restoreId === $restore->id;
     });
 });
 
-it('backup mode: source may be down — FAILED source is never contacted', function (): void {
+it('backup mode: source may be down — a FAILED source is never contacted', function (): void {
     Queue::fake();
 
     $this->source->update([
@@ -515,168 +521,69 @@ it('backup mode: source may be down — FAILED source is never contacted', funct
         'snapshot_id' => 'snap-disconnected',
     ]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-
-    $restore = Restore::first();
-    expect($restore)->not->toBeNull()
-        ->and($restore->server_id)->toBe($this->source->id)
-        ->and($restore->backup_id)->toBe($backup->id)
-        ->and($restore->target_server_id)->toBe($this->target->id)
-        ->and($restore->restore_databases)->toBeTrue()
-        ->and($restore->restore_persistent)->toBeTrue()
-        ->and($restore->status)->toBe(RestoreStatus::QUEUED);
-
-    Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
-        return $dispatchedJob->restoreId === $restore->id;
-    });
-});
-
-it('backup mode: guard 7 refuses when QUEUED restore exists executing on target', function (): void {
-    Queue::fake();
-
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-guard-7',
-    ]);
-
-    Restore::factory()->create([
+    $restore = Restore::factory()->create([
         'server_id' => $this->source->id,
         'backup_id' => $backup->id,
         'target_server_id' => $this->target->id,
         'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'started_at' => null,
+        'completed_at' => null,
     ]);
 
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('A QUEUED or RUNNING restore already exists executing on target');
-    }
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-    expect(Restore::count())->toBe(1);
-    Queue::assertNotPushed(RunRestoreJob::class);
+    expect($restore->fresh()->status)->toBe(RestoreStatus::QUEUED);
+    Queue::assertPushed(RunRestoreJob::class);
 });
 
-it('backup mode: rejects invalid backups without creating a Restore row', function (string $type): void {
-    Queue::fake();
-
-    $otherUser = User::factory()->create();
-    $otherServer = Server::factory()->create(['user_id' => $this->user->id]);
-    $otherUserDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
-    $otherUserRepository = BackupRepository::factory()->create([
-        'backup_destination_id' => $otherUserDestination->id,
-        'server_id' => $this->source->id,
-        'path' => 'foreign/repo',
-        'repository_password' => 'foreign-pass',
-    ]);
-
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-reject',
-    ]);
-
-    match ($type) {
-        'another_server' => $backup->update(['server_id' => $otherServer->id]),
-        'not_completed' => $backup->update(['status' => BackupStatus::RUNNING]),
-        'null_snapshot' => $backup->update(['snapshot_id' => null]),
-        'empty_snapshot' => $backup->update(['snapshot_id' => '']),
-        'foreign_user_destination' => $backup->update(['repository_id' => $otherUserRepository->id]),
-    };
-
-    $expected = match ($type) {
-        'another_server' => "Backup {$backup->id} does not belong to source server {$this->source->id}",
-        'not_completed' => "Backup {$backup->id} is not COMPLETED",
-        'null_snapshot' => "Backup {$backup->id} has no snapshot id",
-        'empty_snapshot' => "Backup {$backup->id} has no snapshot id",
-        'foreign_user_destination' => "Backup {$backup->id} destination is not owned by the source user",
-    };
-
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toBe($expected);
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
-})->with([
-    'another_server' => ['another_server'],
-    'not_completed' => ['not_completed'],
-    'null_snapshot' => ['null_snapshot'],
-    'empty_snapshot' => ['empty_snapshot'],
-    'foreign_user_destination' => ['foreign_user_destination'],
-]);
-
-it('backup mode: rejects a pruned backup without creating a Restore row', function (): void {
+it('backup mode: a post-adopt failure leaves the COMPLETED backup unchanged and fails the restore', function (): void {
     Queue::fake();
 
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
         'repository_id' => $this->repository->id,
         'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-pruned',
-        'pruned_at' => now(),
+        'snapshot_id' => 'snap-stays',
+        'completed_at' => now()->subHour(),
     ]);
 
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain("Backup {$backup->id}")
-            ->and($e->getMessage())->toContain('not restorable');
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('backup mode: rejects a backup completed at or before its repository purge without creating a Restore row', function (): void {
-    Queue::fake();
-
-    $backup = Backup::factory()->create([
+    $restore = Restore::factory()->create([
         'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-purged',
-        'completed_at' => now()->subDays(2),
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
     ]);
 
-    $this->repository->update(['purged_at' => now()->subDay()]);
+    // Post-adopt failure: the target went offline between confirm and dispatch.
+    $this->target->update(['connection_status' => ServerConnectionStatus::DISCOVERING]);
 
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
     try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
         $this->fail('Expected InvalidArgumentException');
     } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain("Backup {$backup->id}")
-            ->and($e->getMessage())->toContain('not restorable');
+        expect($e->getMessage())->toContain('is not CONNECTED');
     }
 
-    expect(Restore::count())->toBe(0);
+    // FIX B: the user's pre-existing COMPLETED selection must not be corrupted.
+    expect($backup->fresh()->status)->toBe(BackupStatus::COMPLETED)
+        ->and($backup->fresh()->snapshot_id)->toBe('snap-stays')
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED);
+
     Queue::assertNotPushed(RunRestoreJob::class);
 });
 
 describe('deployAfterRestore parameter', function (): void {
-    it('with deployAfterRestore false creates Restore with deploy_after_restore false', function (): void {
+    it('with deployAfterRestore false adopts the pre-created restore with deploy_after_restore false', function (): void {
         Queue::fake();
 
         $backup = Backup::factory()->create([
@@ -686,21 +593,26 @@ describe('deployAfterRestore parameter', function (): void {
             'snapshot_id' => 'snap-deploy-false',
         ]);
 
+        $restore = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::QUEUED,
+            'deploy_after_restore' => false,
+            'started_at' => null,
+            'completed_at' => null,
+        ]);
+
         $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')->never();
 
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, false))->handle($runner);
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner);
 
-        $restore = Restore::first();
-        expect($restore)->not->toBeNull()
-            ->and($restore->deploy_after_restore)->toBeFalse();
-
-        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
-            return $dispatchedJob->restoreId === $restore->id;
-        });
+        expect($restore->fresh()->deploy_after_restore)->toBeFalse();
+        Queue::assertPushed(RunRestoreJob::class);
     });
 
-    it('with default deployAfterRestore true creates Restore with deploy_after_restore true', function (): void {
+    it('with default deployAfterRestore true adopts the pre-created restore with deploy_after_restore true', function (): void {
         Queue::fake();
 
         $backup = Backup::factory()->create([
@@ -710,84 +622,76 @@ describe('deployAfterRestore parameter', function (): void {
             'snapshot_id' => 'snap-deploy-true',
         ]);
 
+        $restore = Restore::factory()->create([
+            'server_id' => $this->source->id,
+            'backup_id' => $backup->id,
+            'target_server_id' => $this->target->id,
+            'status' => RestoreStatus::QUEUED,
+            'deploy_after_restore' => true,
+            'started_at' => null,
+            'completed_at' => null,
+        ]);
+
         $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')->never();
 
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-        $restore = Restore::first();
-        expect($restore)->not->toBeNull()
-            ->and($restore->deploy_after_restore)->toBeTrue();
-
-        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
-            return $dispatchedJob->restoreId === $restore->id;
-        });
+        expect($restore->fresh()->deploy_after_restore)->toBeTrue();
+        Queue::assertPushed(RunRestoreJob::class);
     });
 
-    it('fresh mode with deployAfterRestore false creates Restore with deploy_after_restore false', function (): void {
+    it('fresh mode with deployAfterRestore false adopts the pre-created restore with deploy_after_restore false', function (): void {
         Queue::fake();
 
-        $runner = Mockery::mock(BackupRunner::class);
-        $backup = Backup::factory()->create([
-            'server_id' => $this->source->id,
-            'repository_id' => $this->repository->id,
-            'status' => BackupStatus::COMPLETED,
-            'snapshot_id' => 'snap-fresh-deploy-false',
-        ]);
+        [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
+        $restore->update(['deploy_after_restore' => false]);
 
+        $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')
             ->once()
-            ->with(
-                Mockery::type(Server::class),
-                Mockery::type(BackupDestination::class),
-                Mockery::type(BackupPlan::class)
-            )
-            ->andReturn($backup);
+            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+                $queued->update([
+                    'status' => BackupStatus::COMPLETED,
+                    'snapshot_id' => 'snap-fresh-deploy-false',
+                    'completed_at' => now(),
+                ]);
 
-        (new RunMigrationJob($this->source->id, $this->target->id, null, false))->handle($runner);
+                return $queued->fresh();
+            });
 
-        $restore = Restore::first();
-        expect($restore)->not->toBeNull()
-            ->and($restore->deploy_after_restore)->toBeFalse();
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id, false))->handle($runner);
 
-        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
-            return $dispatchedJob->restoreId === $restore->id;
-        });
+        expect($restore->fresh()->deploy_after_restore)->toBeFalse();
+        Queue::assertPushed(RunRestoreJob::class);
     });
 
-    it('fresh mode with default deployAfterRestore true creates Restore with deploy_after_restore true', function (): void {
+    it('fresh mode with default deployAfterRestore true adopts the pre-created restore with deploy_after_restore true', function (): void {
         Queue::fake();
 
-        $runner = Mockery::mock(BackupRunner::class);
-        $backup = Backup::factory()->create([
-            'server_id' => $this->source->id,
-            'repository_id' => $this->repository->id,
-            'status' => BackupStatus::COMPLETED,
-            'snapshot_id' => 'snap-fresh-deploy-true',
-        ]);
+        [$backup, $restore] = runMigrationQueuedRows($this->source, $this->target, $this->plan, $this->repository);
 
+        $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')
             ->once()
-            ->with(
-                Mockery::type(Server::class),
-                Mockery::type(BackupDestination::class),
-                Mockery::type(BackupPlan::class)
-            )
-            ->andReturn($backup);
+            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+                $queued->update([
+                    'status' => BackupStatus::COMPLETED,
+                    'snapshot_id' => 'snap-fresh-deploy-true',
+                    'completed_at' => now(),
+                ]);
 
-        (new RunMigrationJob($this->source->id, $this->target->id))->handle($runner);
+                return $queued->fresh();
+            });
 
-        $restore = Restore::first();
-        expect($restore)->not->toBeNull()
-            ->and($restore->deploy_after_restore)->toBeTrue();
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-        Queue::assertPushed(RunRestoreJob::class, function ($dispatchedJob) use ($restore) {
-            return $dispatchedJob->restoreId === $restore->id;
-        });
+        expect($restore->fresh()->deploy_after_restore)->toBeTrue();
+        Queue::assertPushed(RunRestoreJob::class);
     });
 });
 
-it('the migration creates a restore from the chosen backup\'s repository', function (): void {
+it('the migration restores from the chosen backup\'s repository', function (): void {
     Queue::fake();
 
     $this->repository->update(['path' => 'repo-path-a', 'repository_password' => 'repo-pass-a']);
@@ -799,104 +703,27 @@ it('the migration creates a restore from the chosen backup\'s repository', funct
         'snapshot_id' => 'snap-repo',
     ]);
 
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')->never();
 
-    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
 
-    $restore = Restore::first();
-    expect($restore)->not->toBeNull()
-        ->and($restore->backup_id)->toBe($backup->id);
+    $adopted = Restore::first();
+    expect($adopted)->not->toBeNull()
+        ->and($adopted->backup_id)->toBe($backup->id);
 
     // Repository identity is read from the backup row; transport coverage
     // lives in RestoreRunnerTest.
     $repository = BackupRepository::findOrFail($backup->repository_id);
     expect($repository->path)->toBe('repo-path-a')
         ->and($repository->repository_password)->toBe('repo-pass-a');
-});
-
-it('refuses an existing backup whose repository is owned by another user', function (): void {
-    Queue::fake();
-
-    $otherUser = User::factory()->create();
-    $otherDestination = BackupDestination::factory()->create(['user_id' => $otherUser->id]);
-    $otherRepository = BackupRepository::factory()->create([
-        'backup_destination_id' => $otherDestination->id,
-        'server_id' => $this->source->id,
-        'path' => 'foreign/repo',
-        'repository_password' => 'foreign-pass',
-    ]);
-
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $otherRepository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-foreign',
-    ]);
-
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain('destination is not owned by the source user');
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('refuses a pruned backup in existing-backup mode', function (): void {
-    Queue::fake();
-
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-pruned',
-        'pruned_at' => now(),
-    ]);
-
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain("Backup {$backup->getKey()} is not restorable");
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
-});
-
-it('refuses a backup completed at or before repository purged_at in existing-backup mode', function (): void {
-    Queue::fake();
-
-    $purgedAt = now();
-    $this->repository->update(['purged_at' => $purgedAt]);
-
-    $backup = Backup::factory()->create([
-        'server_id' => $this->source->id,
-        'repository_id' => $this->repository->id,
-        'status' => BackupStatus::COMPLETED,
-        'snapshot_id' => 'snap-purged',
-        'completed_at' => $purgedAt,
-    ]);
-
-    $runner = Mockery::mock(BackupRunner::class);
-    $runner->shouldReceive('run')->never();
-
-    try {
-        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id))->handle($runner);
-        $this->fail('Expected InvalidArgumentException');
-    } catch (InvalidArgumentException $e) {
-        expect($e->getMessage())->toContain("Backup {$backup->getKey()} is not restorable");
-    }
-
-    expect(Restore::count())->toBe(0);
-    Queue::assertNotPushed(RunRestoreJob::class);
 });
