@@ -145,3 +145,69 @@ it('remove refuses the filesystem root', function (): void {
         ->and($rootTree->remove($this->server, '///'))->toBeFalse()
         ->and($this->executed)->toBe([]);
 });
+
+it('move runs the root-container move command and returns success', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    $result = $rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4');
+
+    expect($result)->toBeTrue();
+
+    $mv = collect($this->executed)->first(fn (string $c): bool => str_contains($c, '--entrypoint sh') && str_contains($c, 'mv '));
+    expect($mv)->toBe(
+        "docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint sh 'restic/restic:0.19.1' -c 'mv '\''/var/tmp/stratum/restores/1/2/3'\'' '\''/var/tmp/stratum/restores/1/2/4'\'' && chown 1000:1000 '\''/var/tmp/stratum/restores/1/2/4'\'''"
+    );
+});
+
+it('move returns false on a non-zero exit', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+});
+
+it('move swallows throwables and returns false', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+});
+
+it('move returns false for an invalid uid without running the docker command', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'not-a-number'));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('move refuses an empty path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->move($this->server, '', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse()
+        ->and($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', ''))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('move refuses the filesystem root', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->move($this->server, '/', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse()
+        ->and($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('move refuses a relative path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->move($this->server, 'relative/path', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse()
+        ->and($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', 'relative/path'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('move refuses a dot-segment path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->move($this->server, '/var/tmp/./stratum', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse()
+        ->and($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/../stratum'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});

@@ -219,6 +219,67 @@ final class RootTree
      * Returns whether the root-container removal succeeded; refuses empty/root
      * paths with false.
      */
+    /**
+     * Move a root-written tree entry from $source to $destination.
+     *
+     * The move runs through a root container (root `mv`), then a NON-RECURSIVE
+     * `chown` of the moved top-level entry to the SSH user — the interior stays
+     * snapshot-owned, matching every other root-written tree. Returns true on
+     * success; false on refused/invalid paths, non-zero exit, or throwable.
+     * Best-effort, never throws.
+     */
+    public function move(Server $server, string $source, string $destination): bool
+    {
+        $source = rtrim($source, '/');
+        $destination = rtrim($destination, '/');
+
+        if ($source === '' || $source === '/' || $destination === '' || $destination === '/') {
+            return false;
+        }
+
+        if (! str_starts_with($source, '/') || ! str_starts_with($destination, '/')) {
+            return false;
+        }
+
+        foreach ([$source, $destination] as $p) {
+            foreach (explode('/', $p) as $segment) {
+                if ($segment === '.' || $segment === '..') {
+                    return false;
+                }
+            }
+        }
+
+        try {
+            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+
+            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
+                return false;
+            }
+
+            $sourceParent = dirname($source);
+            $destinationParent = dirname($destination);
+
+            $quotedSource = ShellQuote::quote($source);
+            $quotedDestination = ShellQuote::quote($destination);
+            $quotedSourceParent = ShellQuote::quote($sourceParent);
+            $quotedDestinationParent = ShellQuote::quote($destinationParent);
+            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
+
+            $mounts = "-v {$quotedSourceParent}:{$quotedSourceParent}";
+            if ($destinationParent !== $sourceParent) {
+                $mounts .= " -v {$quotedDestinationParent}:{$quotedDestinationParent}";
+            }
+
+            $inner = "mv {$quotedSource} {$quotedDestination} && chown {$uid}:{$gid} {$quotedDestination}";
+            $command = "docker run --rm {$mounts} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
+
+            return $this->executor->execute($server, $command)->successful();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function remove(Server $server, string $path): bool
     {
         $path = rtrim($path, '/');

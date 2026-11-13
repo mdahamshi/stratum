@@ -71,19 +71,19 @@ function setupCommonMocks(MockInterface $executor, Server $server, array $projec
 {
     $executor
         ->shouldReceive('execute')
-        ->once()
+        ->zeroOrMoreTimes()
         ->with(Mockery::type(Server::class), 'id -u')
         ->andReturn(new CommandResult(0, "1000\n", ''));
     $executor
         ->shouldReceive('execute')
-        ->once()
+        ->zeroOrMoreTimes()
         ->with(Mockery::type(Server::class), 'id -g')
         ->andReturn(new CommandResult(0, "1000\n", ''));
     $executor
         ->shouldReceive('execute')
         ->once()
         ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-            return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+            return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
         }))
         ->andReturn(new CommandResult(0, '', ''));
 
@@ -126,12 +126,12 @@ function setupCommonMocks(MockInterface $executor, Server $server, array $projec
     // binds
     foreach ($project['binds'] as $bind) {
         if ($bind['move']) {
-            $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
+            $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
             $executor
                 ->shouldReceive('execute')
                 ->once()
                 ->with(Mockery::type(Server::class), $moveCmd)
-                ->andReturn(new CommandResult(0, '', ''));
+                ->andReturn(new CommandResult(0, "MOVE\n", ''));
         } else {
             $rmCmd = 'rm -rf '.ShellQuote::quote($bind['destination']).' && mkdir -p '.ShellQuote::quote($bind['destination']);
             $executor
@@ -144,13 +144,22 @@ function setupCommonMocks(MockInterface $executor, Server $server, array $projec
 
     // volumes
     foreach ($project['volumes'] as $volume) {
-        $moveCmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && mv '.ShellQuote::quote($volume['source']).' '.ShellQuote::quote($volume['destination']).'; else true; fi';
+        $moveCmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && echo MOVE; else true; fi';
         $executor
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), $moveCmd)
-            ->andReturn(new CommandResult(0, '', ''));
+            ->andReturn(new CommandResult(0, "MOVE\n", ''));
     }
+
+    // RootTree::move root-container commands (one per moved bind/volume)
+    $executor
+        ->shouldReceive('execute')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
+            return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'mv ');
+        }))
+        ->andReturn(new CommandResult(0, '', ''));
 
     // override file
     if ($project['volumes'] !== [] || $project['databases'] !== []) {
@@ -222,7 +231,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -260,7 +269,7 @@ describe('DeployBundleBuilder::stage', function (): void {
         // binds
         foreach ($project['binds'] as $bind) {
             if ($bind['move']) {
-                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
+                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
                 $this->executor
                     ->shouldReceive('execute')
                     ->once()
@@ -365,7 +374,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -401,7 +410,7 @@ describe('DeployBundleBuilder::stage', function (): void {
         // binds
         foreach ($project['binds'] as $bind) {
             if ($bind['move']) {
-                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
+                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
                 $this->executor
                     ->shouldReceive('execute')
                     ->once()
@@ -419,7 +428,7 @@ describe('DeployBundleBuilder::stage', function (): void {
 
         // volumes
         foreach ($project['volumes'] as $volume) {
-            $moveCmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && mv '.ShellQuote::quote($volume['source']).' '.ShellQuote::quote($volume['destination']).'; else true; fi';
+            $moveCmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && echo MOVE; else true; fi';
             $this->executor
                 ->shouldReceive('execute')
                 ->once()
@@ -484,7 +493,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -523,7 +532,7 @@ describe('DeployBundleBuilder::stage', function (): void {
 
         foreach ($project['binds'] as $bind) {
             if ($bind['move']) {
-                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
+                $moveCmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
                 $this->executor
                     ->shouldReceive('execute')
                     ->once()
@@ -565,7 +574,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -601,7 +610,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -648,7 +657,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -695,7 +704,7 @@ describe('DeployBundleBuilder::stage', function (): void {
             ->shouldReceive('execute')
             ->once()
             ->with(Mockery::type(Server::class), Mockery::on(function (string $c): bool {
-                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown');
+                return str_contains($c, 'docker run') && str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, 'mkdir -p');
             }))
             ->andReturn(new CommandResult(0, '', ''));
 
@@ -994,5 +1003,62 @@ describe('DeployBundleBuilder::stage prepareAll integration', function (): void 
 
         expect(fn () => $this->builder->stage($server, $project))
             ->toThrow(RuntimeException::class, 'deploy bundle stage failed for project test-project');
+    });
+});
+
+describe('DeployBundleBuilder::stage RootTree routing', function (): void {
+    it('routes the move branch through RootTree and records no bare mv', function (): void {
+        $server = mockServer();
+        $project = buildProject();
+
+        $commands = [];
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands) {
+                $commands[] = $cmd;
+
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+
+                return new CommandResult(0, str_contains($cmd, 'echo MOVE') ? "MOVE\n" : '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        $builder->stage($server, $project);
+
+        $rootTreeMoves = array_filter($commands, fn (string $c): bool => str_contains($c, 'docker run') && str_contains($c, 'mv '));
+        expect($rootTreeMoves)->not->toBe([]);
+
+        $bareMv = array_filter($commands, fn (string $c): bool => ! str_contains($c, 'docker run') && preg_match('#\bmv\s+#', $c) === 1);
+        expect($bareMv)->toBe([]);
+    });
+
+    it('skips RootTree::move when the destination already exists', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'binds' => [
+                ['host_path' => '/data/app', 'source' => '/restore/data/app', 'destination' => '/mnt/deploy/stratum-1-test-project/data/data/app', 'move' => true],
+            ],
+            'volumes' => [],
+        ]);
+
+        $commands = [];
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands) {
+                $commands[] = $cmd;
+
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        $builder->stage($server, $project);
+
+        $rootTreeMoves = array_filter($commands, fn (string $c): bool => str_contains($c, 'docker run') && str_contains($c, 'mv '));
+        expect($rootTreeMoves)->toBe([]);
     });
 });

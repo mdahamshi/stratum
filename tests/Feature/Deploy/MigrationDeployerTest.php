@@ -5352,10 +5352,10 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             // Staging must never delete the provided path
             expect($commands->filter(fn ($cmd) => str_contains($cmd, 'rm -rf '.$providedQuoted)))->toHaveCount(0);
 
-            // The only mv mentioning the provided path is the inert guarded self-move
+            // The conditional move branch no longer embeds a move, so no mv command
+            // mentions the provided path; the provided excluded source survives staging untouched.
             $mvCommands = $commands->filter(fn ($cmd) => str_contains($cmd, 'mv '.$providedQuoted))->values();
-            expect($mvCommands)->toHaveCount(1);
-            expect($mvCommands[0])->toContain('mv '.$providedQuoted.' '.$providedQuoted);
+            expect($mvCommands)->toHaveCount(0);
         });
 
         it('(a) file bind existing on target resolves without mkdir or RootTree', function (): void {

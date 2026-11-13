@@ -106,9 +106,16 @@ class DeployBundleBuilder
         // 4. Move bind data
         foreach ($project['binds'] as $bind) {
             if ($bind['move']) {
-                // Conditional move: if dest exists, skip; elif source exists, move; else skip
-                $cmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && mv '.ShellQuote::quote($bind['source']).' '.ShellQuote::quote($bind['destination']).'; else true; fi';
-                $this->executeChecked($target, $cmd);
+                // Conditional move: if dest exists, skip; elif source exists, move via
+                // RootTree (root mv + non-recursive chown); else skip. Existence checks
+                // run as the SSH user (world-readable tree); the dirname mkdir stays.
+                $cmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
+                $result = $this->executeChecked($target, $cmd);
+                if (str_contains($result->stdout, 'MOVE')) {
+                    if (! $this->rootTree->move($target, $bind['source'], $bind['destination'])) {
+                        throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
+                    }
+                }
             } else {
                 // move=false: always rm -rf && mkdir -p (clean destination for database dump import)
                 $this->executeChecked($target, 'rm -rf '.ShellQuote::quote($bind['destination']).' && mkdir -p '.ShellQuote::quote($bind['destination']));
@@ -123,8 +130,13 @@ class DeployBundleBuilder
                 continue;
             }
 
-            $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && mv '.ShellQuote::quote($volume['source']).' '.ShellQuote::quote($volume['destination']).'; else true; fi';
-            $this->executeChecked($target, $cmd);
+            $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && echo MOVE; else true; fi';
+            $result = $this->executeChecked($target, $cmd);
+            if (str_contains($result->stdout, 'MOVE')) {
+                if (! $this->rootTree->move($target, $volume['source'], $volume['destination'])) {
+                    throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
+                }
+            }
         }
 
         // 6. Write docker-compose.override.yml. Verification always writes its
