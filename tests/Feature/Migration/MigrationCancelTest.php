@@ -929,3 +929,63 @@ test('the reaper does not touch a CANCELED restore row', function (): void {
         ->and($restore->status)->toBe(RestoreStatus::CANCELED)
         ->and($restore->completed_at->getTimestamp())->toBe($completedAt->getTimestamp());
 });
+
+test('a QUEUED migration row renders the Cancel action', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="cancel-migration-'.$this->restore->id.'"', escape: false);
+});
+
+test('a RUNNING migration row renders the Cancel action', function (): void {
+    $this->restore->update(['status' => RestoreStatus::RUNNING]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('data-test="cancel-migration-'.$this->restore->id.'"', escape: false);
+});
+
+test('terminal rows do not render the Cancel action', function (): void {
+    foreach ([RestoreStatus::COMPLETED, RestoreStatus::FAILED, RestoreStatus::CANCELED] as $status) {
+        $this->restore->update(['status' => $status]);
+
+        $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+            ->set('targetServerId', $this->target->id);
+
+        $component->assertDontSee('data-test="cancel-migration-'.$this->restore->id.'"', escape: false);
+    }
+});
+
+test('the confirm path wires the modal and the action cancels', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('confirmCancelMigration', $this->restore->id);
+
+    expect($component->get('showCancelModal'))->toBeTrue()
+        ->and($component->get('cancelingRestoreId'))->toBe($this->restore->id);
+
+    $component->call('cancelMigration', $this->restore->id);
+
+    $this->restore->refresh();
+
+    expect($this->restore->status)->toBe(RestoreStatus::CANCELED)
+        ->and($component->get('showCancelModal'))->toBeFalse();
+
+    $this->assertDatabaseHas('audit_logs', [
+        'action' => AuditAction::RESTORE_RUN->value,
+        'resource_id' => $this->restore->id,
+        'result' => AuditResult::FAILURE->value,
+    ]);
+});
+
+test('the modal copy states the consequence truthfully', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('confirmCancelMigration', $this->restore->id);
+
+    $component->assertSee('Cancel migration?')
+        ->assertSee('Canceling stops the migration, keeps the record, and removes any partial copied data.');
+});

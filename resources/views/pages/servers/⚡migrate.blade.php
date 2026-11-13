@@ -54,6 +54,11 @@ new #[Title('Migrate')] class extends Component {
 
     public bool $showFreeSpaceModal = false;
 
+    public bool $showCancelModal = false;
+
+    /** @var int|null */
+    public ?int $cancelingRestoreId = null;
+
     /** @var array<int, int|null> */
     public array $restoreTreeSizes = [];
 
@@ -406,6 +411,38 @@ new #[Title('Migrate')] class extends Component {
         $this->deletingRestoreId = null;
     }
 
+    /**
+     * The restore pending cancellation confirmation (may be null).
+     */
+    #[Computed]
+    public function cancelingRestore(): ?Restore
+    {
+        $id = $this->cancelingRestoreId;
+
+        if ($id === null) {
+            return null;
+        }
+
+        return Restore::query()->whereKey($id)->first();
+    }
+
+    /**
+     * Open the cancel-migration confirmation modal for a restore.
+     */
+    public function confirmCancelMigration(int $restoreId): void
+    {
+        $this->authorize('update', $this->server);
+
+        $this->cancelingRestoreId = $restoreId;
+
+        $this->showCancelModal = true;
+    }
+
+    /**
+     * Cancel the migration pending confirmation. Only a QUEUED or RUNNING restore
+     * executing on its target can be canceled; anything else is rejected without
+     * writing.
+     */
     public function cancelMigration(int $restoreId, AuditLogger $audit): void
     {
         $this->authorize('update', $this->server);
@@ -415,6 +452,8 @@ new #[Title('Migrate')] class extends Component {
         $restore = Restore::query()->whereKey($restoreId)->first();
 
         if (!$restore instanceof Restore) {
+            $this->closeCancelModal();
+
             return;
         }
 
@@ -423,6 +462,8 @@ new #[Title('Migrate')] class extends Component {
         }
 
         if ($target === null) {
+            $this->closeCancelModal();
+
             return;
         }
 
@@ -434,6 +475,8 @@ new #[Title('Migrate')] class extends Component {
 
         if (!$cancelable instanceof Restore) {
             Flux::toast(text: __('The restore is no longer cancelable'), variant: 'warning');
+
+            $this->closeCancelModal();
 
             return;
         }
@@ -450,6 +493,18 @@ new #[Title('Migrate')] class extends Component {
         ]);
 
         Flux::toast(text: __('Migration canceled'), variant: 'success');
+
+        $this->closeCancelModal();
+    }
+
+    /**
+     * Close the cancel-migration confirmation modal and forget the pending restore.
+     */
+    public function closeCancelModal(): void
+    {
+        $this->showCancelModal = false;
+
+        $this->cancelingRestoreId = null;
     }
 
     public function deleteRestoreTree(int $restoreId, AuditLogger $audit): void
@@ -1613,6 +1668,11 @@ new #[Title('Migrate')] class extends Component {
                             @if ($restore->status->isInFlight())
                                 <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate>
                                     <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" class="ml-2" data-test="migration-row-link">
+                                        <x-slot:actions>
+                                            <x-row-action danger icon="x-circle" wire:click.stop="confirmCancelMigration({{ $restore->id }})" data-test="cancel-migration-{{ $restore->id }}">
+                                                {{ __('Cancel') }}
+                                            </x-row-action>
+                                        </x-slot:actions>
                                         <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
                                         <div class="block truncate font-mono text-sm text-zinc-500">
                                             {{ $restore->target_path ?? '—' }}
@@ -1866,6 +1926,39 @@ new #[Title('Migrate')] class extends Component {
                     @if ($this->deletingRestoreId !== null)
                         <flux:button variant="danger" wire:click="deleteRestoreTree({{ $this->deletingRestoreId }})" data-test="confirm-free-space-delete">
                             {{ __('Delete') }}
+                        </flux:button>
+                    @endif
+                </div>
+            </div>
+        </flux:modal>
+
+        {{-- Cancel migration confirmation modal --}}
+        <flux:modal name="cancel-migration" wire:model="showCancelModal" @close="closeCancelModal" class="max-w-md">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Cancel migration?') }}</flux:heading>
+                    <flux:subheading>
+                        {{ __('Canceling stops the migration, keeps the record, and removes any partial copied data. A canceled migration can be re-run.') }}
+                    </flux:subheading>
+                </div>
+
+                @if ($this->cancelingRestore)
+                    <div class="space-y-3 text-sm">
+                        <div>
+                            <span class="font-medium text-zinc-500 dark:text-zinc-400">{{ __('Migration') }}: </span>
+                            <span>#{{ $this->cancelingRestore->id }}</span>
+                        </div>
+                    </div>
+                @endif
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    @if ($this->cancelingRestore)
+                        <flux:button variant="danger" wire:click="cancelMigration({{ $this->cancelingRestore->id }})" loading="cancelMigration" data-test="confirm-cancel-migration">
+                            {{ __('Cancel migration') }}
                         </flux:button>
                     @endif
                 </div>
