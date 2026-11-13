@@ -62,8 +62,6 @@ new #[Title('Server')] class extends Component {
 
     public bool $showDeleteServerModal = false;
 
-    public bool $showStaleItems = false;
-
     public bool $scanBarDismissed = false;
 
     public ?int $editingApplicationId = null;
@@ -378,7 +376,13 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function storageItems(): Collection
     {
-        return $this->server->storageItems()->with('application')->orderBy('mount_path')->get()->reject(fn(StorageItem $item): bool => $item->is_not_backable)->values();
+        return $this->server
+            ->storageItems()
+            ->with(['application', 'classifications'])
+            ->orderBy('mount_path')
+            ->get()
+            ->reject(fn(StorageItem $item): bool => $item->is_not_backable)
+            ->values();
     }
 
     /**
@@ -644,14 +648,6 @@ new #[Title('Server')] class extends Component {
         $this->deleteServerName = '';
         $this->acknowledgeRemoteDeletion = false;
         $this->showDeleteServerModal = false;
-    }
-
-    /**
-     * Toggle the stale items expander open/closed.
-     */
-    public function toggleStaleItems(): void
-    {
-        $this->showStaleItems = !$this->showStaleItems;
     }
 
     /**
@@ -1898,6 +1894,7 @@ new #[Title('Server')] class extends Component {
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                     <flux:table.column>{{ __('Type') }}</flux:table.column>
+                    <flux:table.column class="w-40">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -1912,79 +1909,58 @@ new #[Title('Server')] class extends Component {
                             <flux:table.cell>
                                 <x-storage-type :item="$item" />
                             </flux:table.cell>
+                            <flux:table.cell></flux:table.cell>
                         </flux:table.row>
                     @empty
-                        @if ($this->staleItems->isNotEmpty())
-                            {{-- All items are stale, they'll render in the expander below --}}
-                        @else
+                        @if ($this->staleItems->isEmpty())
                             <flux:table.row>
-                                <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}
+                                <flux:table.cell colspan="6">{{ __('No storage items discovered yet.') }}
                                 </flux:table.cell>
                             </flux:table.row>
                         @endif
                     @endforelse
+
+                    @if ($this->staleItems->isNotEmpty())
+                        <flux:table.row data-test="stale-heading">
+                            <flux:table.cell colspan="6">{{ __('Stale') }}</flux:table.cell>
+                        </flux:table.row>
+                        @foreach ($this->staleItems as $item)
+                            @php
+                                $canDismiss = $item->application ? in_array($item->application->id, $this->dismissibleApplicationIds, true) : false;
+                                $classification = $item->classifications->sortByDesc('created_at')->first();
+                            @endphp
+                            <flux:table.row :key="$item->id" data-test="stale-item">
+                                <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
+                                <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
+                                <flux:table.cell align="end">
+                                    <x-storage-size :item="$item" />
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    <div class="flex flex-col gap-1">
+                                        <x-storage-type :item="$item" />
+                                        <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
+                                        @if ($classification)
+                                            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ $classification->data_nature->label() }} / {{ $classification->tier->label() }}{{-- blade-formatter-enable --}}</flux:text>
+                                        @endif
+                                        @if ($item->stale_since)
+                                            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
+                                        @endif
+                                    </div>
+                                </flux:table.cell>
+                                <flux:table.cell>
+                                    @if ($canDismiss && $item->application)
+                                        <x-row-action danger icon="trash" wire:click="confirmDismissApplication({{ $item->application->id }})" data-test="application-dismiss">
+                                            {{ __('Dismiss') }}
+                                        </x-row-action>
+                                    @endif
+                                </flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    @endif
                 </flux:table.rows>
             </flux:table>
         </x-table-scroll>
-
-        @if ($this->staleItems->isNotEmpty())
-            <div class="mt-4" data-test="stale-items-expander">
-                <button type="button" wire:click="toggleStaleItems" class="flex items-center gap-2 text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white" data-test="stale-items-toggle">
-                    <flux:icon :name="$this->showStaleItems ? 'chevron-up' : 'chevron-down'" variant="mini" class="size-4 shrink-0" />
-                    <span>{{-- blade-formatter-disable --}}{{ count($this->staleItems) }} {{ Str::plural(__('stale mount'), count($this->staleItems)) }}{{-- blade-formatter-enable --}}</span>
-                </button>
-
-                @if ($this->showStaleItems)
-                    <div class="mt-2">
-                        <x-table-scroll :label="__('Stale storage items')">
-                            <flux:table class="min-w-[48rem] lg:min-w-full">
-                                <flux:table.columns>
-                                    <flux:table.column>{{ __('Application') }}</flux:table.column>
-                                    <flux:table.column>{{ __('Mount path') }}</flux:table.column>
-                                    <flux:table.column>{{ __('Name') }}</flux:table.column>
-                                    <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
-                                    <flux:table.column>{{ __('Type') }}</flux:table.column>
-                                    <flux:table.column class="w-40">{{ __('Actions') }}</flux:table.column>
-                                </flux:table.columns>
-
-                                <flux:table.rows>
-                                    @foreach ($this->staleItems as $item)
-                                        @php
-                                            // Check if this application can be dismissed (no non-stale storage items)
-                                            $canDismiss = $item->application ? in_array($item->application->id, $this->dismissibleApplicationIds, true) : false;
-                                        @endphp
-                                        <flux:table.row :key="$item->id">
-                                            <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
-                                            <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
-                                            <flux:table.cell>{{ $this->volumeDisplayName($item) }}</flux:table.cell>
-                                            <flux:table.cell align="end">
-                                                <x-storage-size :item="$item" />
-                                            </flux:table.cell>
-                                            <flux:table.cell>
-                                                <div class="flex flex-col gap-1">
-                                                    <x-storage-type :item="$item" />
-                                                    <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
-                                                    @if ($item->stale_since)
-                                                        <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
-                                                    @endif
-                                                </div>
-                                            </flux:table.cell>
-                                            <flux:table.cell>
-                                                @if ($canDismiss && $item->application)
-                                                    <x-row-action danger icon="trash" wire:click="confirmDismissApplication({{ $item->application->id }})" data-test="application-dismiss">
-                                                        {{ __('Dismiss') }}
-                                                    </x-row-action>
-                                                @endif
-                                            </flux:table.cell>
-                                        </flux:table.row>
-                                    @endforeach
-                                </flux:table.rows>
-                            </flux:table>
-                        </x-table-scroll>
-                    </div>
-                @endif
-            </div>
-        @endif
     </div>
 
     @if ($this->hostFact?->is_proxmox_guest && count($this->flaggedItems) > 0)

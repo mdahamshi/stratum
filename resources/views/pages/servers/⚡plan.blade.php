@@ -15,6 +15,7 @@ use App\Models\BackupRepository;
 use App\Models\Classification;
 use App\Models\HostFact;
 use App\Models\Server;
+use App\Models\StorageItem;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\StaleInFlightBackupReaper;
@@ -55,6 +56,19 @@ new #[Title('Backup plan')] class extends Component {
         $this->authorize('view', $server);
 
         $this->server = $server;
+    }
+
+    /**
+     * Stale storage items for this server (mounts that no longer exist).
+     *
+     * Display-only: these are excluded from the built plan by BackupPlanBuilder.
+     *
+     * @return Collection<int, StorageItem>
+     */
+    #[Computed]
+    public function staleItems(): Collection
+    {
+        return $this->server->storageItems()->with('application')->where('is_stale', true)->orderBy('mount_path')->get();
     }
 
     /**
@@ -1215,6 +1229,22 @@ new #[Title('Backup plan')] class extends Component {
                             </flux:table.cell>
                         </flux:table.row>
                     @endforeach
+
+                    @if ($this->staleItems->isNotEmpty())
+                        <flux:table.row data-test="stale-heading">
+                            <flux:table.cell colspan="5">{{ __('Stale') }}</flux:table.cell>
+                        </flux:table.row>
+                        @foreach ($this->staleItems as $staleItem)
+                            <flux:table.row data-test="stale-item">
+                                <flux:table.cell>{{ $staleItem->application?->displayName() ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <div>{{ $staleItem->mount_path }}</div>
+                                    <div class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{{ __('mount no longer exists — not part of the plan') }}</div>
+                                </flux:table.cell>
+                                <flux:table.cell colspan="3"></flux:table.cell>
+                            </flux:table.row>
+                        @endforeach
+                    @endif
                 </flux:table.rows>
             </flux:table>
         </x-table-scroll>

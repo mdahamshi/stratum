@@ -10,6 +10,19 @@ use App\Services\BackupPlanBuilder;
 use App\Services\PlanFinalization;
 use Livewire\Livewire;
 
+/**
+ * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
+ */
+function planDetailPageXPath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create(['user_id' => $this->user->id]);
@@ -107,4 +120,53 @@ test('the plan items table renders as a horizontally scrollable region', functio
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
 
     assertScrollRegion($html, 'Plan items', 'min-w-[48rem]');
+});
+
+test('plan page renders the stale group under a Stale heading while the built plan excludes stale mounts', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    $staleItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_stale', '/config-stale')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => 1073741824,
+            'is_stale' => true,
+            'stale_since' => now()->subDays(3),
+        ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    // The built plan artifact never contains the stale mount.
+    expect($plan->items()->where('storage_item_id', $staleItem->id)->exists())->toBeFalse();
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+    $xpath = planDetailPageXPath($html);
+
+    expect($xpath->query('//*[@data-test="stale-heading"]')->length)->toBe(1);
+
+    $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
+    expect($staleRows->length)->toBe(1);
+
+    $staleRow = $staleRows->item(0);
+    expect($staleRow->textContent)->toContain('/config-stale');
+
+    // The reason copy renders exactly once per stale row.
+    expect(substr_count($html, 'mount no longer exists — not part of the plan'))->toBe(1);
+
+    // No rendered plan item row carries the stale mount path.
+    expect($xpath->query('//tr[contains(., "/config-stale") and not(@data-test="stale-item")]')->length)->toBe(0);
 });

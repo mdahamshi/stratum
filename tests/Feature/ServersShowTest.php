@@ -31,6 +31,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
+/**
+ * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
+ */
+function serversShowStorageRowsXPath(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
 test('the server detail page renders host facts and storage items', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host', 'hostname' => 'web.example.com']);
@@ -420,39 +433,27 @@ test('stale storage items are collapsed behind a stale mounts expander with stal
     $this->actingAs($user)
         ->get(route('servers.show', $server))
         ->assertOk()
-        // Expander renders with correct count and pluralization
-        ->assertSee('3 stale mounts')
-        ->assertSee('stale-items-expander')
-        ->assertSee('stale-items-toggle')
-        // Stale items are NOT in the main table (they're in the collapsed section)
-        ->assertDontSeeText('stale_data_1')
-        ->assertDontSeeText('stale_data_2')
-        ->assertDontSeeText('stale_data_3')
-        // Non-stale items render in the main table
-        ->assertSeeText('active_data_1')
-        ->assertSeeText('active_data_2')
-        ->assertSeeText('/active1')
-        ->assertSeeText('/active2');
-
-    // Test via Livewire that clicking the toggle shows stale items with stale_since dates
-    Livewire::test('pages::servers.show', ['server' => $server])
-        // Initially collapsed - stale items not visible
-        ->assertDontSeeText('stale_data_1')
-        ->assertDontSeeText('Stale since Jan 15, 2024')
-        ->assertDontSeeText('Stale since Feb 20, 2024')
-        ->assertDontSeeText('Stale since Mar 10, 2024')
-        // Click to expand
-        ->call('toggleStaleItems')
-        // Now stale items should be visible with their stale_since dates
+        // Stale items render in the bottom group
         ->assertSeeText('stale_data_1')
         ->assertSeeText('stale_data_2')
         ->assertSeeText('stale_data_3')
         ->assertSeeText('Stale since Jan 15, 2024')
         ->assertSeeText('Stale since Feb 20, 2024')
         ->assertSeeText('Stale since Mar 10, 2024')
-        // Stale badge should still be present
+        // Non-stale items render in the main table
+        ->assertSeeText('active_data_1')
+        ->assertSeeText('active_data_2')
+        ->assertSeeText('/active1')
+        ->assertSeeText('/active2');
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSeeText('stale_data_1')
+        ->assertSeeText('stale_data_2')
+        ->assertSeeText('stale_data_3')
+        ->assertSeeText('Stale since Jan 15, 2024')
+        ->assertSeeText('Stale since Feb 20, 2024')
+        ->assertSeeText('Stale since Mar 10, 2024')
         ->assertSee('Stale')
-        // Non-stale items should still render unchanged
         ->assertSeeText('active_data_1')
         ->assertSeeText('active_data_2');
 });
@@ -479,8 +480,74 @@ test('stale items expander shows singular label when only one stale item exists'
     $this->actingAs($user)
         ->get(route('servers.show', $server))
         ->assertOk()
-        ->assertSee('1 stale mount')
-        ->assertDontSee('1 stale mounts');
+        ->assertSee('Stale');
+});
+
+test('stale items render after every non-stale storage row in the server show table', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'active_data_1',
+        'mount_path' => '/active1',
+        'is_stale' => false,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'active_data_2',
+        'mount_path' => '/active2',
+        'is_stale' => false,
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_data_1',
+        'mount_path' => '/stale1',
+        'is_stale' => true,
+        'stale_since' => Carbon::parse('2024-01-15 10:00:00'),
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_data_2',
+        'mount_path' => '/stale2',
+        'is_stale' => true,
+        'stale_since' => Carbon::parse('2024-02-20 14:30:00'),
+    ]);
+
+    $this->actingAs($user);
+
+    $xpath = serversShowStorageRowsXPath(
+        Livewire::test('pages::servers.show', ['server' => $server])->html()
+    );
+
+    $heading = $xpath->query('//tr[@data-test="stale-heading"]')->item(0);
+    $this->assertNotNull($heading, 'The Stale heading row should render in the storage table.');
+
+    // Every non-stale storage row comes before the Stale heading.
+    foreach (['/active1', '/active2'] as $mountPath) {
+        $rows = $xpath->query(sprintf('//tr[contains(., "%s")]', $mountPath));
+        expect($rows->length)->toBe(1);
+
+        expect($xpath->query('following::tr[@data-test="stale-heading"]', $rows->item(0))->length)->toBe(1);
+    }
+
+    // Every stale row comes after the Stale heading.
+    $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
+    expect($staleRows->length)->toBe(2);
+
+    foreach ($staleRows as $staleRow) {
+        expect($xpath->query('preceding::tr[@data-test="stale-heading"]', $staleRow)->length)->toBe(1);
+    }
 });
 
 test('stale storage rows render the mount type and shared badges', function (): void {
@@ -518,8 +585,7 @@ test('stale storage rows render the mount type and shared badges', function (): 
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems');
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
 
     $html = $component->html();
 
@@ -1239,8 +1305,10 @@ test('applications section lists only applications with non-stale storage items'
         ->assertSee('Jellyfin')
         ->assertSee('jellyfin-web')
         ->assertSee('lscr.io/linuxserver/jellyfin:latest')
-        ->assertDontSee('Plex')
-        ->assertDontSee('Immich');
+        ->assertDontSee('plex-web')
+        ->assertDontSee('lscr.io/linuxserver/plex:latest')
+        ->assertDontSee('immich-web')
+        ->assertDontSee('lscr.io/linuxserver/immich:latest');
 });
 
 test('applications table renders the computed default name without the deterministic word', function (): void {
@@ -1917,7 +1985,6 @@ test('applications without a pending proposal and without non-stale items remain
         ->assertOk()
         ->assertSee('Applications')
         ->assertSee('VisibleApp')
-        ->assertDontSee('StaleApp')
         ->assertDontSee('InvisibleApp')
         ->assertDontSee('RejectedProposalApp');
 });
@@ -1946,8 +2013,6 @@ test('dismissing a stale application sets archived_at and hides its stale rows',
 
     // Open the stale items list: both stale rows are visible before dismissal
     $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems')
-        ->assertSet('showStaleItems', true)
         ->assertSee('stale_data_1')
         ->assertSee('stale_data_2');
 
@@ -1956,7 +2021,6 @@ test('dismissing a stale application sets archived_at and hides its stale rows',
         ->assertHasNoErrors()
         ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success' && str_contains($params['slots']['text'], 'dismissed'))
         // The stale list stays open, but its rows are now gone
-        ->assertSet('showStaleItems', true)
         ->assertDontSee('stale_data_1')
         ->assertDontSee('stale_data_2');
 
@@ -2082,7 +2146,6 @@ test('confirming dismiss via modal dismisses the stale application', function ()
 
     // Open stale items list and click the dismiss row action -> opens modal
     $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems')
         ->call('confirmDismissApplication', $staleApp->id);
 
     // Modal should be open with the application name
@@ -2122,7 +2185,6 @@ test('canceling dismiss modal closes it without dismissing', function (): void {
 
     // Open modal
     $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems')
         ->call('confirmDismissApplication', $staleApp->id)
         ->assertSet('confirmingDismissApplicationId', $staleApp->id);
 
@@ -2151,7 +2213,6 @@ test('dismissal modal shows correct message for the application', function (): v
     $this->actingAs($user);
 
     $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems')
         ->call('confirmDismissApplication', $staleApp->id);
 
     $html = $component->html();
@@ -2186,8 +2247,7 @@ test('an application with a non-stale StorageItem has no dismiss action', functi
     $this->actingAs($user);
 
     // Check the page renders - stale app should have dismiss button, active app should not
-    $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems');
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
 
     $html = $component->html();
 
@@ -3221,8 +3281,7 @@ test('stale list hides an excluded application item but keeps a non-excluded one
 
     $this->actingAs($user);
 
-    $component = Livewire::test('pages::servers.show', ['server' => $server])
-        ->call('toggleStaleItems');
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
 
     $html = $component->html();
     expect($html)->toContain('kept_stale_item')

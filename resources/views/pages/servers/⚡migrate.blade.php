@@ -296,7 +296,7 @@ new #[Title('Migrate')] class extends Component {
             return collect();
         }
 
-        return $plan->items->filter(fn(BackupPlanItem $item): bool => in_array($item->policy, [Policy::EXCLUDE, Policy::ASK], true) || !$item->included)->values();
+        return $plan->items->filter(fn(BackupPlanItem $item): bool => (in_array($item->policy, [Policy::EXCLUDE, Policy::ASK], true) || !$item->included) && !($item->storageItem?->is_stale ?? false))->values();
     }
 
     /**
@@ -688,7 +688,7 @@ new #[Title('Migrate')] class extends Component {
 
         $requirement = $this->deploySourceRequirement();
 
-        return $requirement->get($plan, $manifestComposeFiles);
+        return $requirement->get($plan, $manifestComposeFiles)->reject(fn(BackupPlanItem $item): bool => (bool) ($item->storageItem?->is_stale ?? false))->values();
     }
 
     /**

@@ -2917,6 +2917,62 @@ test('(d) backup-mode confirm creates no new Backup row', function (): void {
     });
 });
 
+test('the migration wizard omits stale mounts from deploy-source and excluded sections', function (): void {
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'stale-app',
+                    'working_dir' => '/opt/stale',
+                    'files' => ['/opt/stale/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $staleApp = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'stale-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'stale-app']],
+    ]);
+
+    $staleStorage = StorageItem::factory()->forApplication($staleApp, 'Stale Volume', '/var/lib/stale')
+        ->create([
+            'server_id' => $this->source->id,
+            'host_path' => '/mnt/stale-volume',
+            'size_bytes' => 1024 * 1024 * 300,
+            'mount_type' => MountType::BIND,
+            'is_stale' => true,
+            'stale_since' => now()->subDays(2),
+        ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $staleStorage->id,
+        'policy' => Policy::EXCLUDE,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 300,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $html = $component->html();
+
+    // A stale mount can never be a deploy-source candidate or an excluded row.
+    expect(substr_count($html, '/var/lib/stale'))->toBe(0);
+    expect(substr_count($html, 'data-test="deploy-source-'.$staleStorage->id.'"'))->toBe(0);
+});
+
 test('backup-mode confirm writes deploy_after_restore true when checkbox ticked', function (): void {
     Queue::fake();
 
