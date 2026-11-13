@@ -1112,9 +1112,11 @@ new #[Title('Migrate')] class extends Component {
                 @if ($this->excludedItems->isNotEmpty())
                     <div class="mt-4">
                         <flux:heading level="4" class="mb-2">{{ __('Not copied — excluded') }}</flux:heading>
-                        <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
-                            {{ __('The path points to where the excluded persistent data lives on the target; missing paths are created there.') }}
-                        </flux:text>
+                        @if ($this->deploySourceItems->contains(fn($item) => $this->deploySourceRequirement()->requiresUserDeploySource($item)))
+                            <flux:text size="sm" class="text-zinc-500 dark:text-zinc-400">
+                                {{ __('The path points to where the excluded persistent data lives on the target; missing paths are created there.') }}
+                            </flux:text>
+                        @endif
                         <flux:callout variant="info" icon="information-circle" class="mb-3">
                             <flux:callout.text class="text-sm">
                                 {{ __('Never copied — excluded data is not moved') }}

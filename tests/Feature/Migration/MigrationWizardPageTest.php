@@ -2469,3 +2469,81 @@ test('backup mode keeps deploy source section when a persistent requirement is p
     $component->assertSee(__('Deploy source paths'))
         ->assertSee(__('These excluded volumes need a source path on the target host for deployment.'));
 });
+
+test('fresh mode hides excluded-section hint when all requirements are auto-resolvable', function (): void {
+    $app = Application::factory()->create([
+        'server_id' => $this->source->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+        'metadata' => ['labels' => ['com.docker.compose.service' => 'web', 'com.docker.compose.project' => 'web-app']],
+    ]);
+
+    $regenerableStorage = StorageItem::factory()->forApplication($app, 'Cache Data', '/var/cache/app')
+        ->create([
+            'host_path' => '/opt/web/cache',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $derivedStorage = StorageItem::factory()->forApplication($app, 'Derived Data', '/var/lib/derived')
+        ->create([
+            'host_path' => '/opt/web/derived',
+            'mount_type' => MountType::BIND,
+            'size_bytes' => 1024 * 1024 * 100,
+        ]);
+
+    $regenerableClassification = Classification::factory()->create([
+        'storage_item_id' => $regenerableStorage->id,
+        'data_nature' => DataNature::REGENERATABLE,
+    ]);
+
+    $derivedClassification = Classification::factory()->create([
+        'storage_item_id' => $derivedStorage->id,
+        'data_nature' => DataNature::DERIVED,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $regenerableStorage->id,
+        'classification_id' => $regenerableClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    BackupPlanItem::factory()->create([
+        'plan_id' => $this->plan->id,
+        'storage_item_id' => $derivedStorage->id,
+        'classification_id' => $derivedClassification->id,
+        'policy' => Policy::SKIP,
+        'included' => false,
+        'size_bytes' => 1024 * 1024 * 100,
+        'deploy_source_path' => null,
+    ]);
+
+    Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => str_repeat('a', 64),
+        'completed_at' => now(),
+        'plan_id' => $this->plan->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee(__('The path points to where the excluded persistent data lives on the target; missing paths are created there.'));
+});

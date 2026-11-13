@@ -943,3 +943,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-922 The free-space delete is safe against in-flight deployments and truthful about failure
 - 2026-11-13 task-923 Probe restore-tree sizes off the render path and tell removed from unknown
 - 2026-11-13 task-926 Render the running-migration row through the shared in-flight component
+- 2026-11-13 task-927 Gate the fresh-mode excluded-section hint on items that need a user path
