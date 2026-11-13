@@ -5746,6 +5746,102 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($deployment->phase)->toBeNull();
             expect($deployment->error)->toContain('SSH connection lost during test -e');
         });
+
+        it('(i) auto-resolved (REGENERATABLE) item with null host_path and missing target resolves via mkdir -p with zero probes', function (): void {
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => null,
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $classification = Classification::factory()->create([
+                'storage_item_id' => $bindStorage->id,
+                'data_nature' => DataNature::REGENERATABLE,
+                'tier' => Tier::CONFIDENT,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'classification_id' => $classification->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => null,
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $autoPath = '/mnt/deploy/excluded-sources/'.$bindStorage->id;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+                new CommandResult(0, '', ''), // mkdir -p succeeds
+                new CommandResult(0, "services:\n  web:\n    image: nginx\n", ''), // compose
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->toBeNull();
+
+            $projectDeployment = Deployment::where('restore_id', $restore->getKey())->where('project', 'web-app')->first();
+            expect($projectDeployment)->not->toBeNull();
+            expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'if test -d')))->toHaveCount(0);
+            expect($commands->filter(fn ($cmd) => $cmd === 'mkdir -p '.ShellQuote::quote($autoPath)))->toHaveCount(1);
+        });
+
+        it('(ii) persistent item with deploy_source_path set and null host_path yields unresolved no source-side path to probe', function (): void {
+            Config::set('deploy.base_dir', '/mnt/deploy');
+
+            $bindStorage = StorageItem::factory()->create([
+                'server_id' => $this->sourceServer->id,
+                'application_id' => $this->webApp->id,
+                'host_path' => null,
+                'mount_path' => '/var/www/html',
+                'mount_type' => MountType::BIND,
+            ]);
+
+            $plan = BackupPlan::factory()->create(['server_id' => $this->sourceServer->id]);
+            $this->backup->update(['plan_id' => $plan->id]);
+
+            BackupPlanItem::factory()->create([
+                'plan_id' => $plan->id,
+                'storage_item_id' => $bindStorage->id,
+                'policy' => Policy::EXCLUDE,
+                'included' => false,
+                'deploy_source_path' => '/target/missing/file',
+            ]);
+
+            $executor = new DeployRecordingExecutor;
+            $executor->responses = [
+                new CommandResult(1, '', ''), // test -e: missing
+            ];
+            $setup = createSuccessfulDeployer($executor);
+            $deployer = $setup['deployer'];
+
+            $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+            $deployer->deploy($restore);
+
+            $deployment = Deployment::where('restore_id', $restore->getKey())->where('project', '__deployment__')->first();
+            expect($deployment)->not->toBeNull();
+            expect($deployment->error)->toContain('no source-side path to probe');
+
+            $commands = collect($executor->executed)->map(fn ($c) => $c['command']);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'mkdir -p')))->toHaveCount(0);
+            expect($commands->filter(fn ($cmd) => str_contains($cmd, 'if test -d')))->toHaveCount(0);
+        });
+
     });
 
     describe('MigrationDeployer::deploy - backup image references in staged compose', function (): void {

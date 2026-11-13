@@ -342,42 +342,63 @@ class MigrationDeployer
                 continue;
             }
 
-            // Step 2: path missing on target — probe the mount's type on the SOURCE server.
-            $quotedHostPath = ShellQuote::quote($hostPath);
-            $probeResult = $this->executor->execute(
-                $restore->backup->server,
-                "if test -d {$quotedHostPath}; then echo dir; elif test -e {$quotedHostPath}; then echo file; else echo missing; fi"
-            );
-            $sourceType = trim($probeResult->stdout);
+            // Null source path handling (task-921):
+            //   - auto-resolved item (no user source): no source-side truth to
+            //     probe; its auto path is a fresh system-owned directory by
+            //     design, so take the directory branch directly.
+            //   - user-path item: cannot be classified; block truthfully.
+            if ($hostPath === null) {
+                if ($requiresUserSource) {
+                    $unresolved[] = new UnresolvedExcludedMount(
+                        application: $applicationName,
+                        mountPath: $mountPath,
+                        hostPath: $hostPath,
+                        reason: "the excluded mount has no source-side path to probe for {$mountPath} (host_path is null)",
+                    );
 
-            // Gate the probe: accept only the observed vocabulary. A failed probe or
-            // any stdout outside {dir, file, missing} is unanswerable and must block
-            // truthfully — never silently fall through to the directory branch.
-            if ($probeResult->failed() || ! in_array($sourceType, ['dir', 'file', 'missing'], true)) {
-                $observed = $sourceType;
-                if ($observed === '') {
-                    $observed = (string) $probeResult->exitCode;
+                    continue;
                 }
-                $unresolved[] = new UnresolvedExcludedMount(
-                    application: $applicationName,
-                    mountPath: $mountPath,
-                    hostPath: $hostPath,
-                    reason: "cannot determine the excluded mount type for {$hostPath} (source probe returned: {$observed})",
+                // auto: fall through to the directory-creation branch below.
+            } else {
+                // Step 2: path missing on target — probe the mount's type on the SOURCE server.
+                $quotedHostPath = ShellQuote::quote($hostPath);
+                $probeResult = $this->executor->execute(
+                    $restore->backup->server,
+                    "if test -d {$quotedHostPath}; then echo dir; elif test -e {$quotedHostPath}; then echo file; else echo missing; fi"
                 );
+                $sourceType = trim($probeResult->stdout);
 
-                continue;
-            }
+                // Gate the probe: accept only the observed vocabulary. A failed probe or
+                // any stdout outside {dir, file, missing} is unanswerable and must block
+                // truthfully — never silently fall through to the directory branch.
+                if ($probeResult->failed() || ! in_array($sourceType, ['dir', 'file', 'missing'], true)) {
+                    $observed = $sourceType;
+                    if ($observed === '') {
+                        $observed = (string) $probeResult->exitCode;
+                    }
+                    $unresolved[] = new UnresolvedExcludedMount(
+                        application: $applicationName,
+                        mountPath: $mountPath,
+                        hostPath: $hostPath,
+                        reason: "cannot determine the excluded mount type for {$hostPath} (source probe returned: {$observed})",
+                    );
 
-            // Step 4: file mount (source answers 'file') blocks truthfully.
-            if ($sourceType === 'file') {
-                $unresolved[] = new UnresolvedExcludedMount(
-                    application: $applicationName,
-                    mountPath: $mountPath,
-                    hostPath: $hostPath,
-                    reason: "the source probe reported a file for {$hostPath}; the path does not exist on the target — place the file there",
-                );
+                    continue;
+                }
 
-                continue;
+                // Step 4: file mount (source answers 'file') blocks truthfully.
+                if ($sourceType === 'file') {
+                    $unresolved[] = new UnresolvedExcludedMount(
+                        application: $applicationName,
+                        mountPath: $mountPath,
+                        hostPath: $hostPath,
+                        reason: "the source probe reported a file for {$hostPath}; the path does not exist on the target — place the file there",
+                    );
+
+                    continue;
+                }
+
+                // directory mount (dir/missing) falls through to creation
             }
 
             // Step 3: directory mount (source answers 'dir' or 'missing') — create.
