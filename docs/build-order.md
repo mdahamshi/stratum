@@ -959,3 +959,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-939 Move the migration cancel action out of the row's navigation link
 - 2026-11-13 task-940 The free-space Delete joins the app's destructive row-action convention
 - 2026-11-13 task-942 RestoreStatus::CANCELED takes the documented amber badge color
+- 2026-11-13 task-943 The free-space table uses the shared table-scroll wrapper

@@ -1633,7 +1633,7 @@ new #[Title('Migrate')] class extends Component {
                         {{ __('No completed restore trees on this target.') }}
                     </flux:text>
                 @else
-                    <div class="mt-4 overflow-hidden rounded-xl px-4 ring-1 ring-zinc-200 dark:ring-zinc-700">
+                    <x-table-scroll class="mt-4" :label="__('Restore trees')">
                         <flux:table class="min-w-[40rem] lg:min-w-full">
                             <flux:table.columns>
                                 <flux:table.column>{{ __('Restore') }}</flux:table.column>
@@ -1670,7 +1670,7 @@ new #[Title('Migrate')] class extends Component {
                                 @endforeach
                             </flux:table.rows>
                         </flux:table>
-                    </div>
+                    </x-table-scroll>
                 @endif
             </flux:card>
         @endif
