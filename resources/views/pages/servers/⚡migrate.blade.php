@@ -1716,7 +1716,7 @@ new #[Title('Migrate')] class extends Component {
                                                 {{ __('Cancel') }}
                                             </x-row-action>
                                         </x-slot:actions>
-                                        <div class="block truncate font-mono text-sm text-zinc-500">
+                                        <div class="block whitespace-pre-wrap break-words font-mono text-sm text-zinc-500">
                                             {{ $restore->target_path ?? '—' }}
                                         </div>
                                     </x-ops.in-flight>

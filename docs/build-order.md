@@ -962,3 +962,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-943 The free-space table uses the shared table-scroll wrapper
 - 2026-11-13 task-944 One home for the canned restore and backup executor fixtures
 - 2026-11-13 task-945 The free-space delete refuses trees a succeeded deployment's containers bind from
+- 2026-11-13 task-946 The in-flight row shrinks on narrow viewports and its path wraps per the UI doc

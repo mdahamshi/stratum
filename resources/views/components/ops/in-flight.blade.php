@@ -105,7 +105,7 @@ $isSticky = $variant === 'sticky';
             ]);
     @endphp
     <div {{ $rowAttributes }}>
-        <div>
+        <div class="min-w-0">
             @if ($label)
                 @if ($isCard)
                     <flux:heading level="3" class="mb-1">{{ $label }}</flux:heading>

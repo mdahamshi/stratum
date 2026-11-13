@@ -2634,3 +2634,53 @@ test('completed row deployment block does not carry wire:poll while a migration 
     expect($block)->not->toBeNull('completed row deployment block not found');
     expect($block->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s on completed row deployment block while a migration runs');
 });
+
+/**
+ * Test: RUNNING migration row's in-flight content wrapper carries min-w-0 and path wraps.
+ */
+test('running migration row in-flight content wrapper carries min-w-0 and path wraps', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'progress_percent' => 42.5,
+        'progress_bytes_done' => 1024 * 1024 * 210,
+        'progress_total_bytes' => 1024 * 1024 * 500,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+
+    $region = $xpath->query('//*[@data-test="migration-history"]//*[@role="status" and @aria-live="polite"]')->item(0);
+    expect($region)->not->toBeNull('in-flight live region not found');
+
+    // The node immediately wrapping the progress-line region carries min-w-0.
+    $progressBar = $xpath->query('.//*[@role="progressbar"]', $region)->item(0);
+    expect($progressBar)->not->toBeNull('progress bar not found');
+    $wrapper = $progressBar->parentNode;
+    expect($wrapper->getAttribute('class'))->toContain('min-w-0');
+
+    // The path block renders with whitespace-pre-wrap (no truncate).
+    $foundPath = false;
+    foreach ($xpath->query('//div') as $div) {
+        if (str_contains($div->textContent, '/var/tmp/stratum/restores/1/1')) {
+            $class = $div->getAttribute('class');
+            if (is_string($class) && str_contains($class, 'font-mono')) {
+                expect($class)->toContain('whitespace-pre-wrap')
+                    ->and($class)->not->toContain('truncate');
+                $foundPath = true;
+            }
+        }
+    }
+    expect($foundPath)->toBeTrue('path block not found');
+});
