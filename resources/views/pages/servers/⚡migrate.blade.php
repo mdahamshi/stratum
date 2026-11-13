@@ -1683,19 +1683,22 @@ new #[Title('Migrate')] class extends Component {
                     <div wire:key="migration-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">
                             @if ($restore->status->isInFlight())
-                                <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate>
-                                    <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" class="ml-2" data-test="migration-row-link">
+                                <div class="min-w-0">
+                                    <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
+                                        <span class="font-medium text-sm">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
+                                        <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
+                                    </a>
+                                    <x-ops.in-flight variant="row" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" class="ml-2">
                                         <x-slot:actions>
                                             <x-row-action danger icon="x-circle" wire:click.stop="confirmCancelMigration({{ $restore->id }})" data-test="cancel-migration-{{ $restore->id }}">
                                                 {{ __('Cancel') }}
                                             </x-row-action>
                                         </x-slot:actions>
-                                        <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
                                         <div class="block truncate font-mono text-sm text-zinc-500">
                                             {{ $restore->target_path ?? '—' }}
                                         </div>
                                     </x-ops.in-flight>
-                                </a>
+                                </div>
                             @else
                                 <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
                                     <div class="flex items-center gap-2">

@@ -956,3 +956,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-937 One home for QUEUED-backup-row creation with truthful trigger provenance
 - 2026-11-13 task-938 confirmMigration reaps stale rows before its in-flight guards
 - 2026-11-13 task-941 Wrap the confirm-path toasts and copy in translatable strings
+- 2026-11-13 task-939 Move the migration cancel action out of the row's navigation link

@@ -2461,11 +2461,57 @@ test('a running migration row progress container has live region attributes', fu
     $xpath = migrateDeployRowsXPath($component->html());
 
     // The component root itself is the live region (role="status" aria-live="polite").
-    $progressContainer = $xpath->query('//*[@data-test="migration-history"]//*[@data-test="migration-row-link"]')->item(0);
+    // After the row restructure, data-test="migration-row-link" moved onto the anchor,
+    // so the live region is located by its role/aria-live attributes instead.
+    $progressContainer = $xpath->query('//*[@data-test="migration-history"]//*[@role="status" and @aria-live="polite"]')->item(0);
 
     expect($progressContainer)->not->toBeNull('progress container with role="status" aria-live="polite" not found in running migration row');
     expect($progressContainer->getAttribute('role'))->toBe('status');
     expect($progressContainer->getAttribute('aria-live'))->toBe('polite');
+});
+
+/**
+ * Test: an in-flight migration row's Cancel button has no <a> ancestor,
+ * while the label/meta remains a link to the restore page.
+ */
+test('an in-flight migration row cancel button has no anchor ancestor and label stays a link', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::RUNNING,
+        'progress_percent' => 42.5,
+        'progress_bytes_done' => 1024 * 1024 * 210,
+        'progress_total_bytes' => 1024 * 1024 * 500,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+
+    // Locate the Cancel button (rendered by x-row-action -> flux:button).
+    $cancel = $xpath->query('//*[@data-test="cancel-migration-'.$restore->id.'"]')->item(0);
+    expect($cancel)->not->toBeNull('cancel button not found in in-flight migration row');
+
+    // Walk up the ancestor chain: no <a> element may appear.
+    $node = $cancel->parentNode;
+    while ($node !== null && $node->nodeType === XML_ELEMENT_NODE) {
+        expect($node->nodeName)->not->toBe('a', 'Cancel button has an <a> ancestor');
+        $node = $node->parentNode;
+    }
+
+    // The label/meta remains a link to the restore page.
+    $link = $xpath->query('//*[@data-test="migration-row-link"]')->item(0);
+    expect($link)->not->toBeNull('label link not found in in-flight migration row');
+    expect($link->nodeName)->toBe('a');
+    expect($link->getAttribute('href'))->toContain((string) $restore->id);
 });
 
 /**
