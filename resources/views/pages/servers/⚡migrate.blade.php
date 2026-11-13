@@ -423,7 +423,19 @@ new #[Title('Migrate')] class extends Component {
             return null;
         }
 
-        return Restore::query()->whereKey($id)->first();
+        $restore = Restore::query()->whereKey($id)->first();
+
+        if (!$restore instanceof Restore) {
+            return null;
+        }
+
+        $sourceServer = $restore->server;
+
+        if (!$sourceServer instanceof Server || $sourceServer->user_id !== Auth::id()) {
+            return null;
+        }
+
+        return $restore;
     }
 
     /**
@@ -452,6 +464,16 @@ new #[Title('Migrate')] class extends Component {
         $restore = Restore::query()->whereKey($restoreId)->first();
 
         if (!$restore instanceof Restore) {
+            $this->closeCancelModal();
+
+            return;
+        }
+
+        // Ownership: the restore's source server must belong to the actor.
+        // A crafted call must not cancel or render another user's migration.
+        $sourceServer = $restore->server;
+
+        if (!$sourceServer instanceof Server || $sourceServer->user_id !== Auth::id()) {
             $this->closeCancelModal();
 
             return;

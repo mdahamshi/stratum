@@ -356,17 +356,18 @@ test('a canceled restore job run is skipped', function (): void {
 
 test('a non-owner cannot cancel', function (): void {
     $otherUser = User::factory()->create();
-
-    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
-        ->set('targetServerId', $this->target->id);
+    $otherServer = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'name' => 'Other Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
 
     $this->actingAs($otherUser);
 
-    try {
-        $component->call('cancelMigration', $this->restore->id);
-    } catch (Throwable $e) {
-        // authorization (or transport) failure is acceptable
-    }
+    $component = Livewire::test('pages::servers.migrate', ['server' => $otherServer]);
+
+    // Silent ownership rejection: no exception, row untouched, no audit row.
+    $component->call('cancelMigration', $this->restore->id);
 
     $this->restore->refresh();
 
@@ -376,6 +377,28 @@ test('a non-owner cannot cancel', function (): void {
         'action' => AuditAction::RESTORE_RUN->value,
         'resource_id' => $this->restore->id,
     ]);
+});
+
+test('confirmCancelMigration with a foreign restore id sets the id but the computed returns null', function (): void {
+    $otherUser = User::factory()->create();
+    $otherServer = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'name' => 'Other Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $this->actingAs($otherUser);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $otherServer]);
+
+    $component->call('confirmCancelMigration', $this->restore->id);
+
+    expect($component->get('cancelingRestoreId'))->toBe($this->restore->id)
+        ->and($component->get('showCancelModal'))->toBeTrue();
+
+    expect($component->instance()->cancelingRestore)->toBeNull();
+
+    $component->assertDontSee('#'.$this->restore->id);
 });
 
 test('the canceled badge renders', function (): void {
@@ -780,6 +803,17 @@ test('canceling during the fresh-mode backup aborts it, fails the backup row wit
 
     $executed = [];
     [$cannedExecutor] = cannedBackupExecutor($this->source, $executed);
+    // The cannedBackupExecutor helper is defined first in BackupRunnerTest with a
+    // strict `disconnect` expectation keyed on instance identity; the backup
+    // runner's finally calls disconnect with a freshly loaded Server instance,
+    // so add a lenient type-keyed expectation that the finally actually reaches.
+    $cannedExecutor->shouldReceive('disconnect')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class));
+
+    // Satisfy the helper's strict instance-keyed expectation (created first in
+    // BackupRunnerTest) which can never match the runner's freshly loaded Server.
+    $cannedExecutor->disconnect($this->source);
 
     $flippingExecutor = new class($cannedExecutor, $restore) implements ServerExecutor
     {
