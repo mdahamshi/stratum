@@ -52,6 +52,9 @@ new #[Title('Migrate')] class extends Component {
 
     public bool $showFreeSpaceModal = false;
 
+    /** @var array<int, int|null> */
+    public array $restoreTreeSizes = [];
+
     public ?int $deletingRestoreId = null;
 
     public string $sourceMode = 'fresh';
@@ -159,18 +162,28 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
-     * On-host size (bytes) of every COMPLETED restore tree on the selected
-     * target, probed with exactly one `du -sb` exec per render. Keyed by
-     * restore id; null means the path no longer exists on the host (already
-     * removed) or could not be sized.
+     * Probe on-host sizes of every COMPLETED restore tree on the selected
+     * target with a single batched `du -sb` exec, writing the result into the
+     * $restoreTreeSizes state property. The render path reads that property and
+     * issues NO executor calls.
      *
-     * @return array<int, ?int>
+     * Trigger: invoked from updatedTargetServerId() when a target is selected
+     * (the Free up space card renders for the selected target, so this is when the
+     * data is first needed) and re-run after each successful deleteRestoreTree();
+     * renders read the property and issue no executor calls.
+     *
+     * Keying: restore id => size in bytes. A present key with an int is a
+     * measured size; a present key with null means the probe ran and produced no
+     * line for that path (the tree is confirmed absent / already removed); an
+     * absent key means the size is unknown (the probe never ran, threw, or
+     * returned unusable output) and renders as '—'.
      */
-    #[Computed]
-    public function restoreTreeSizes(): array
+    public function probeRestoreTreeSizes(): void
     {
         if ($this->selectedTarget === null) {
-            return [];
+            $this->restoreTreeSizes = [];
+
+            return;
         }
 
         $pathsById = [];
@@ -184,52 +197,45 @@ new #[Title('Migrate')] class extends Component {
         }
 
         if ($pathsById === []) {
-            return [];
-        }
+            $this->restoreTreeSizes = [];
 
-        $sizes = array_fill_keys(array_keys($pathsById), null);
+            return;
+        }
 
         $executor = app(ServerExecutor::class);
 
         try {
-            $command = 'du -sb ' . ShellQuote::paths(array_values($pathsById)) . ' 2>/dev/null';
+            $command = str_replace('{paths}', ShellQuote::paths(array_values($pathsById)), \App\Services\StorageDiscoveryService::BATCHED_DU_COMMAND);
 
             $result = $executor->execute($this->selectedTarget, $command);
 
-            foreach (explode("\n", $result->stdout) as $line) {
-                $line = trim($line);
-
-                if ($line === '') {
-                    continue;
-                }
-
-                $parts = preg_split('/\s+/', $line, 2);
-
-                if (count($parts) < 2) {
-                    continue;
-                }
-
-                [$bytes, $path] = $parts;
-
-                if (!is_numeric($bytes)) {
-                    continue;
-                }
-
-                $path = trim($path);
-
-                foreach ($pathsById as $id => $candidate) {
-                    if ($candidate === $path) {
-                        $sizes[$id] = (int) $bytes;
-
-                        break;
-                    }
-                }
+            if (!$result->successful()) {
+                throw new \RuntimeException('du probe failed with exit code ' . $result->exitCode);
             }
-        } catch (Throwable) {
-            // Sizes stay null for every tree.
-        }
 
-        return $sizes;
+            $rows = \App\Services\StorageDiscovery\DuSizeParser::parseAll($result->stdout);
+
+            if (trim($result->stdout) !== '' && $rows === []) {
+                throw new \RuntimeException('du probe returned unusable output');
+            }
+
+            $sizeByPath = collect($rows)->mapWithKeys(fn(array $row): array => [$row['path'] => $row['size_bytes']]);
+
+            $sizes = [];
+
+            foreach ($pathsById as $id => $path) {
+                $sizes[$id] = $sizeByPath->has($path) ? $sizeByPath[$path] : null;
+            }
+
+            $this->restoreTreeSizes = $sizes;
+        } catch (Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Failed to probe restore tree sizes', [
+                'server_id' => $this->selectedTarget->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            $this->restoreTreeSizes = [];
+        }
     }
 
     /**
@@ -453,6 +459,8 @@ new #[Title('Migrate')] class extends Component {
             ]);
 
             Flux::toast(variant: 'success', text: __('Restore tree removed.'));
+
+            $this->probeRestoreTreeSizes();
         } else {
             $audit->record(AuditAction::RESTORE_RUN, AuditResult::FAILURE, Restore::class, $restore->id, "Restore #{$restore->id}", [
                 'target_server_id' => $target->id,
@@ -783,6 +791,7 @@ new #[Title('Migrate')] class extends Component {
     public function updatedTargetServerId(): void
     {
         $this->showConfirmModal = false;
+        $this->probeRestoreTreeSizes();
     }
 
     public function updatedSourceMode(): void
@@ -1378,11 +1387,10 @@ new #[Title('Migrate')] class extends Component {
                                             </span>
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            @php
-                                                $treeSize = $this->restoreTreeSizes[$restoreTree->id] ?? null;
-                                            @endphp
-                                            @if ($treeSize !== null)
-                                                {{ \App\Support\ByteSize::from($treeSize)->toNullableHuman() }}
+                                            @if (!array_key_exists($restoreTree->id, $this->restoreTreeSizes))
+                                                {{ \App\Support\ByteSize::from(null)->toNullableHuman() }}
+                                            @elseif ($this->restoreTreeSizes[$restoreTree->id] !== null)
+                                                {{ \App\Support\ByteSize::from($this->restoreTreeSizes[$restoreTree->id])->toNullableHuman() }}
                                             @else
                                                 <span class="text-zinc-400">{{ __('already removed') }}</span>
                                             @endif

@@ -13,6 +13,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -66,6 +67,113 @@ test('listing renders completed restore trees with host sizes', function (): voi
         ->assertSee("#{$backup->id}")
         ->assertSee('/var/tmp/stratum/restores/1/1')
         ->assertSee('1 KB');
+});
+
+test('selecting a target probes sizes once and re-renders do not probe', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $duCount = 0;
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use (&$duCount): CommandResult {
+        if (str_contains($command, 'du -sb')) {
+            $duCount++;
+        }
+
+        return new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1");
+    });
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id)
+        ->call('closeFreeSpaceModal');
+
+    expect($duCount)->toBe(1);
+    $component->assertSee('1 KB');
+});
+
+test('a failed probe renders sizes as unknown, not already removed', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturnUsing(function (): CommandResult {
+        throw new RuntimeException('executor blew up');
+    });
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    Log::shouldReceive('warning')->once();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee('already removed', escape: false);
+    $component->assertSee('—');
+});
+
+test('a tree the probe omits renders already removed', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $first = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $second = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/2/2',
+    ]);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturnUsing(function ($srv, $command): CommandResult {
+        return new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1");
+    });
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('1 KB');
+    $component->assertSee('already removed', escape: false);
 });
 
 test('a confirmed delete issues the sanctioned removal commands and writes an audit row', function (): void {
