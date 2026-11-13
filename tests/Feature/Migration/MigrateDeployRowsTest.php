@@ -2495,9 +2495,9 @@ test('a queued migration row with null progress renders no progress line', funct
 });
 
 /**
- * Test (c): a terminal row created after the flag timestamp clears awaitingMigrationSince.
+ * Test (c): a migration terminal before the first tick does not poll.
  */
-test('a terminal row created after the flag timestamp clears awaitingMigrationSince', function (): void {
+test('a migration terminal before the first tick does not poll', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
         'repository_id' => backup_repository_for($this->source, $this->destination)->id,
@@ -2510,20 +2510,14 @@ test('a terminal row created after the flag timestamp clears awaitingMigrationSi
         'backup_id' => $backup->id,
         'target_server_id' => $this->target->id,
         'status' => RestoreStatus::COMPLETED,
-        'created_at' => now(),
     ]);
 
-    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
-        ->set('awaitingMigrationSince', now()->subMinutes(5));
-
-    $component->call('refreshMigrationHistory');
-
-    expect($component->get('awaitingMigrationSince'))->toBeNull();
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
     $xpath = migrateDeployRowsXPath($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
-    expect($container->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s after clearing');
+    expect($container->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s when migration is terminal before first tick');
 });
 
 /**

@@ -29,7 +29,6 @@ use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Shared\RootTree;
 use App\Support\ByteSize;
 use App\Support\ShellQuote;
-use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -74,8 +73,6 @@ new #[Title('Migrate')] class extends Component {
     public array $deploySourcePaths = [];
 
     private ?DeploySourceRequirement $deploySourceRequirementInstance = null;
-
-    public ?CarbonImmutable $awaitingMigrationSince = null;
 
     public function mount(Server $server): void
     {
@@ -759,35 +756,6 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
-     * Poll callback for the migration-history container.
-     *
-     * Clears the awaitingMigrationSince flag once a migration row has
-     * materialised (QUEUED/RUNNING keeps polling via hasRunningMigration;
-     * a terminal row created after the flag means the job finished or died
-     * without leaving a running state).
-     */
-    public function refreshMigrationHistory(): void
-    {
-        if ($this->awaitingMigrationSince === null) {
-            return;
-        }
-
-        if ($this->hasRunningMigration) {
-            $this->awaitingMigrationSince = null;
-
-            return;
-        }
-
-        foreach ($this->recentMigrations as $restore) {
-            if ($restore->created_at !== null && $restore->created_at->gt($this->awaitingMigrationSince)) {
-                $this->awaitingMigrationSince = null;
-
-                return;
-            }
-        }
-    }
-
-    /**
      * Seed deploySourcePaths with the effective default for every deploy source
      * item that requires a user deploy source (persisted deploy_source_path,
      * else the storage item host_path, else empty string) without overwriting
@@ -1164,8 +1132,6 @@ new #[Title('Migrate')] class extends Component {
         }
 
         RunMigrationJob::dispatch($this->server->id, $target->id, $backup->id, $restore->id, $this->deployAfterRestore);
-
-        $this->awaitingMigrationSince = now();
 
         $audit->record(AuditAction::MIGRATION_RUN, AuditResult::SUCCESS, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null, 'deploy_after_restore' => $this->deployAfterRestore]);
 
@@ -1708,7 +1674,7 @@ new #[Title('Migrate')] class extends Component {
         {{-- Recent migrations --}}
         <flux:card>
             <flux:heading size="sm">{{ __('Recent migrations') }}</flux:heading>
-            <div class="mt-3" @if ($this->hasRunningMigration || $this->awaitingMigrationSince !== null) wire:poll.5s="refreshMigrationHistory" @endif data-test="migration-history">
+            <div class="mt-3" @if ($this->hasRunningMigration) wire:poll.5s @endif data-test="migration-history">
                 @forelse ($this->recentMigrations as $restore)
                     <div wire:key="migration-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">
