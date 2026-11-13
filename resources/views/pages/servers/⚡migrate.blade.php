@@ -834,7 +834,7 @@ new #[Title('Migrate')] class extends Component {
             ->exists();
 
         if ($inFlightDeployment) {
-            Flux::toast(variant: 'danger', text: 'Deployment already running');
+            Flux::toast(variant: 'danger', text: __('Deployment already running'));
 
             return;
         }
@@ -899,12 +899,12 @@ new #[Title('Migrate')] class extends Component {
                 $restore->deployments()->where('id', $id)->update($original);
             }
 
-            Flux::toast(variant: 'danger', text: 'Deployment retry failed: ' . $e->getMessage());
+            Flux::toast(variant: 'danger', text: __('Deployment retry failed: :message', ['message' => $e->getMessage()]));
 
             return;
         }
 
-        Flux::toast(variant: 'success', text: 'Deployment retry queued');
+        Flux::toast(variant: 'success', text: __('Deployment retry queued'));
     }
 
     public function updatedTargetServerId(): void
@@ -931,7 +931,7 @@ new #[Title('Migrate')] class extends Component {
         $target = $this->selectedTarget;
 
         if ($target === null) {
-            Flux::toast(variant: 'danger', text: 'Select a target server');
+            Flux::toast(variant: 'danger', text: __('Select a target server'));
 
             return;
         }
@@ -942,7 +942,7 @@ new #[Title('Migrate')] class extends Component {
             $latestPlan = BackupPlan::latestFinalizedFor($this->server);
             if ($latestPlan === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Source server has no finalized backup plan', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                Flux::toast(variant: 'danger', text: 'Source server has no finalized backup plan');
+                Flux::toast(variant: 'danger', text: __('Source server has no finalized backup plan'));
 
                 return;
             }
@@ -950,7 +950,7 @@ new #[Title('Migrate')] class extends Component {
             $destination = $this->server->preferredBackupDestination;
             if ($this->server->preferred_backup_destination_id === null || $destination === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Source server has no preferred backup destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                Flux::toast(variant: 'danger', text: 'Source server has no preferred backup destination');
+                Flux::toast(variant: 'danger', text: __('Source server has no preferred backup destination'));
 
                 return;
             }
@@ -966,7 +966,7 @@ new #[Title('Migrate')] class extends Component {
 
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                Flux::toast(variant: 'danger', text: 'A RUNNING backup already exists for this source and its destination');
+                Flux::toast(variant: 'danger', text: __('A RUNNING backup already exists for this source and its destination'));
 
                 return;
             }
@@ -982,14 +982,14 @@ new #[Title('Migrate')] class extends Component {
 
             if ($inFlightBackupExists) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'In-flight backup exists for source and destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING backup already exists for this source and destination');
+                Flux::toast(variant: 'danger', text: __('A QUEUED or RUNNING backup already exists for this source and destination'));
 
                 return;
             }
         } else {
             if ($this->selectedBackup === null) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Select a completed backup', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: 'Select a completed backup');
+                Flux::toast(variant: 'danger', text: __('Select a completed backup'));
 
                 return;
             }
@@ -998,35 +998,35 @@ new #[Title('Migrate')] class extends Component {
             $backup = $this->selectedBackup;
             if ($backup->server_id !== $this->server->id) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} does not belong to source server {$this->server->id}", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "Backup {$backup->id} does not belong to source server {$this->server->id}");
+                Flux::toast(variant: 'danger', text: __('Backup :id does not belong to source server :server', ['id' => $backup->id, 'server' => $this->server->id]));
 
                 return;
             }
 
             if ($backup->status !== BackupStatus::COMPLETED) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} is not COMPLETED", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "Backup {$backup->id} is not COMPLETED");
+                Flux::toast(variant: 'danger', text: __('Backup :id is not COMPLETED', ['id' => $backup->id]));
 
                 return;
             }
 
             if ($backup->snapshot_id === null || $backup->snapshot_id === '') {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} has no snapshot id", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "Backup {$backup->id} has no snapshot id");
+                Flux::toast(variant: 'danger', text: __('Backup :id has no snapshot id', ['id' => $backup->id]));
 
                 return;
             }
 
             if ($backup->repository === null || $backup->repository->destination->user_id !== $this->server->user_id) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} destination is not owned by the source user", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "Backup {$backup->id} destination is not owned by the source user");
+                Flux::toast(variant: 'danger', text: __('Backup :id destination is not owned by the source user', ['id' => $backup->id]));
 
                 return;
             }
 
             if (!Backup::restorable()->whereKey($backup->id)->exists()) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => "Backup {$backup->id} is not restorable", 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "Backup {$backup->id} is not restorable");
+                Flux::toast(variant: 'danger', text: __('Backup :id is not restorable', ['id' => $backup->id]));
 
                 return;
             }
@@ -1041,7 +1041,7 @@ new #[Title('Migrate')] class extends Component {
 
         if ($this->hasActiveRestoreOnTarget) {
             $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
-            Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING restore already exists executing on the target');
+            Flux::toast(variant: 'danger', text: __('A QUEUED or RUNNING restore already exists executing on the target'));
 
             return;
         }
@@ -1068,7 +1068,7 @@ new #[Title('Migrate')] class extends Component {
         if ($this->deployAfterRestore && $this->unresolvedDeploySources->isNotEmpty()) {
             $unresolvedNames = $this->unresolvedDeploySources->map(fn($item) => ($item->storageItem?->name ?? ($item->mount_path ?? 'Unknown')) . ' (' . $item->mount_path . ')')->join(', ');
             $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Unresolved deploy sources: ' . $unresolvedNames, 'source_mode' => $this->sourceMode, 'backup_id' => $this->sourceMode === 'backup' ? $this->backupId : null]);
-            Flux::toast(variant: 'danger', text: 'Deploy source paths required for: ' . $unresolvedNames);
+            Flux::toast(variant: 'danger', text: __('Deploy source paths required for: :names', ['names' => $unresolvedNames]));
 
             return;
         }
@@ -1104,10 +1104,10 @@ new #[Title('Migrate')] class extends Component {
 
                 if ($conflictingBackup) {
                     $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'In-flight backup exists for source and destination', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                    Flux::toast(variant: 'danger', text: 'A QUEUED or RUNNING backup already exists for this source and destination');
+                    Flux::toast(variant: 'danger', text: __('A QUEUED or RUNNING backup already exists for this source and destination'));
                 } else {
                     $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
-                    Flux::toast(variant: 'danger', text: "A QUEUED or RUNNING restore already exists executing on target server {$target->id}");
+                    Flux::toast(variant: 'danger', text: __('A QUEUED or RUNNING restore already exists executing on target server :id', ['id' => $target->id]));
                 }
 
                 return;
@@ -1129,7 +1129,7 @@ new #[Title('Migrate')] class extends Component {
                 );
             } catch (UniqueConstraintViolationException) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Active restore on target', 'source_mode' => $this->sourceMode, 'backup_id' => $this->backupId]);
-                Flux::toast(variant: 'danger', text: "A QUEUED or RUNNING restore already exists executing on target server {$target->id}");
+                Flux::toast(variant: 'danger', text: __('A QUEUED or RUNNING restore already exists executing on target server :id', ['id' => $target->id]));
 
                 return;
             }
