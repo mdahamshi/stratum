@@ -52,6 +52,8 @@ class DeployBundleBuilder
         $deployPath = $project['deploy_path'];
         $volumesDir = $deployPath.'/volumes';
 
+        $externalNetworks = [];
+
         // 0. Prepare the deploy root boundary through RootTree (root-written tree
         //    protocol): compose_dir, volumes dir, every bind destination dirname,
         //    and every volume destination dirname. Best-effort; the stage's own
@@ -84,6 +86,41 @@ class DeployBundleBuilder
             // Read the compose file
             $result = $this->executeChecked($target, 'cat '.ShellQuote::quote($source));
             $yaml = $result->stdout;
+
+            // Collect top-level networks declared as external so they can be
+            // pre-created on the target (parse in PHP, never on the host).
+            if ($verificationOptions === null) {
+                try {
+                    $parsedCompose = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+                } catch (\Throwable) {
+                    $parsedCompose = null;
+                }
+                if (is_array($parsedCompose) && isset($parsedCompose['networks']) && is_array($parsedCompose['networks'])) {
+                    foreach ($parsedCompose['networks'] as $networkKey => $networkDef) {
+                        if (! is_string($networkKey) || $networkKey === '') {
+                            continue;
+                        }
+                        $isExternal = false;
+                        $networkName = $networkKey;
+                        if (is_array($networkDef)) {
+                            if (array_key_exists('external', $networkDef)) {
+                                $external = $networkDef['external'];
+                                if ($external === true || is_array($external)) {
+                                    $isExternal = true;
+                                }
+                            }
+                            if (isset($networkDef['name']) && is_string($networkDef['name']) && $networkDef['name'] !== '') {
+                                $networkName = $networkDef['name'];
+                            } elseif (is_array($networkDef['external'] ?? null) && isset($networkDef['external']['name']) && is_string($networkDef['external']['name']) && $networkDef['external']['name'] !== '') {
+                                $networkName = $networkDef['external']['name'];
+                            }
+                        }
+                        if ($isExternal) {
+                            $externalNetworks[$networkName] = true;
+                        }
+                    }
+                }
+            }
 
             // Rewrite the compose file
             $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);
@@ -155,6 +192,16 @@ class DeployBundleBuilder
             $overridePath = $deployPath.'/docker-compose.override.yml';
             $quotedOverridePath = ShellQuote::quote($overridePath);
             $this->executeChecked($target, "printf %s {$quotedEncoded} | base64 -d > {$quotedOverridePath}");
+        }
+
+        // Pre-create declared external networks on the target (deploy path only).
+        if ($verificationOptions === null) {
+            foreach (array_keys($externalNetworks) as $networkName) {
+                $inspectResult = $this->executor->execute($target, 'docker network inspect '.ShellQuote::quote($networkName));
+                if ($inspectResult->failed()) {
+                    $this->executeChecked($target, 'docker network create '.ShellQuote::quote($networkName));
+                }
+            }
         }
     }
 

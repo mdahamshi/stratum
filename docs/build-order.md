@@ -966,3 +966,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-947 Stale mounts render as a separated group under a Stale heading in classification and plan views
 - 2026-11-13 task-948 The deploy stage moves root-owned restored data through RootTree::move, not the SSH user
 - 2026-11-13 task-949 Ship the BackupTrigger CHECK refresh migration for backups.trigger
+- 2026-11-13 task-973 The deploy stage ensures the compose's declared external networks exist on the target
