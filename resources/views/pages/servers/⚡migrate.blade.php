@@ -1,5 +1,6 @@
 <?php
 
+use App\Contracts\ServerExecutor;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
@@ -18,7 +19,6 @@ use App\Models\BackupPlanItem;
 use App\Models\BackupRepository;
 use App\Models\Deployment;
 use App\Models\Restore;
-use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Backup\DatabaseContainerDetector;
@@ -143,7 +143,8 @@ new #[Title('Migrate')] class extends Component {
     /**
      * COMPLETED restore trees on the currently selected target server, eligible
      * for user-gated cleanup. Read-only listing; QUEUED/RUNNING restores are
-     * never included.
+     * never included. A COMPLETED restore with a PENDING or RUNNING deployment is
+     * never included either — deployed containers bind from its target tree.
      *
      * @return Collection<int, Restore>
      */
@@ -154,7 +155,7 @@ new #[Title('Migrate')] class extends Component {
             return collect();
         }
 
-        return Restore::query()->executingOn($this->selectedTarget)->where('status', RestoreStatus::COMPLETED)->with('backup')->orderByDesc('id')->get();
+        return Restore::query()->executingOn($this->selectedTarget)->where('status', RestoreStatus::COMPLETED)->whereDoesntHave('deployments', fn($query) => $query->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING]))->with('backup')->orderByDesc('id')->get();
     }
 
     /**
@@ -224,7 +225,7 @@ new #[Title('Migrate')] class extends Component {
                     }
                 }
             }
-        } catch (\Throwable) {
+        } catch (Throwable) {
             // Sizes stay null for every tree.
         }
 
@@ -418,10 +419,19 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // The restore must actually execute on the selected target.
-        $executesOnTarget = $restore->target_server_id === $target->id || ($restore->target_server_id === null && $restore->server_id === $target->id);
+        // A completed restore that still has an in-flight deployment is not
+        // deletable — deployed containers bind from its target tree.
+        $hasInFlightDeployment = $restore
+            ->deployments()
+            ->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING])
+            ->exists();
 
-        if (!$executesOnTarget) {
+        if ($hasInFlightDeployment) {
+            return;
+        }
+
+        // The restore must actually execute on the selected target.
+        if (!Restore::query()->executingOn($target)->whereKey($restoreId)->exists()) {
             return;
         }
 
@@ -434,14 +444,25 @@ new #[Title('Migrate')] class extends Component {
             $removed = $retention->remove($target, $path);
         }
 
-        $audit->record(AuditAction::RESTORE_RUN, AuditResult::SUCCESS, Restore::class, $restore->id, "Restore #{$restore->id}", [
-            'target_server_id' => $target->id,
-            'target_path' => $path,
-            'removed' => $removed,
-            'action' => 'free_up_space',
-        ]);
+        if ($removed) {
+            $audit->record(AuditAction::RESTORE_RUN, AuditResult::SUCCESS, Restore::class, $restore->id, "Restore #{$restore->id}", [
+                'target_server_id' => $target->id,
+                'target_path' => $path,
+                'removed' => $removed,
+                'action' => 'free_up_space',
+            ]);
 
-        Flux::toast(variant: 'success', text: __('Restore tree removed.'));
+            Flux::toast(variant: 'success', text: __('Restore tree removed.'));
+        } else {
+            $audit->record(AuditAction::RESTORE_RUN, AuditResult::FAILURE, Restore::class, $restore->id, "Restore #{$restore->id}", [
+                'target_server_id' => $target->id,
+                'target_path' => $path,
+                'removed' => $removed,
+                'action' => 'free_up_space',
+            ]);
+
+            Flux::toast(variant: 'danger', text: __('could not remove the restore tree'));
+        }
 
         $this->showFreeSpaceModal = false;
         $this->deletingRestoreId = null;

@@ -4,9 +4,11 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Models\Backup;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
@@ -145,4 +147,163 @@ test('an unauthorized user is forbidden', function (): void {
     $this->actingAs($otherUser);
 
     $this->get(route('servers.migrate', $this->source))->assertForbidden();
+});
+
+test('a completed restore with a RUNNING deployment is not deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::RUNNING,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee("free-space-delete-{$restore->id}", escape: false);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toBe([]);
+    $this->assertDatabaseMissing('audit_logs', [
+        'resource_id' => $restore->id,
+    ]);
+});
+
+test('a completed restore with a PENDING deployment is not deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::PENDING,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toBe([]);
+    $this->assertDatabaseMissing('audit_logs', [
+        'resource_id' => $restore->id,
+    ]);
+});
+
+test('a non-COMPLETED restore is not deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toBe([]);
+    $this->assertDatabaseMissing('audit_logs', [
+        'resource_id' => $restore->id,
+    ]);
+});
+
+test('a completed restore belonging to another target is not deletable', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->source->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toBe([]);
+    $this->assertDatabaseMissing('audit_logs', [
+        'resource_id' => $restore->id,
+    ]);
+});
+
+test('removal failure records a FAILURE audit row and no success toast', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturnUsing(function ($srv, $command) {
+        if (str_contains($command, '--entrypoint rm')) {
+            return new CommandResult(1, '');
+        }
+
+        return new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1");
+    });
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($recording->rootTreeCalls)->toHaveCount(1);
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'result' => AuditResult::FAILURE->value,
+        'resource_id' => $restore->id,
+    ]);
+
+    $component->assertNotDispatched('toast-show', fn ($name, $params): bool => str_contains($params['slots']['text'] ?? '', 'Restore tree removed.'));
 });

@@ -940,3 +940,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-13 task-921 Auto-resolved items with a null source path resolve without probing
 - 2026-11-13 task-924 Align ADR-0005 and backup-model §6.1 with the final deploy-source semantics
 - 2026-11-13 task-925 Remove the byte-identical duplicate poll test
+- 2026-11-13 task-922 The free-space delete is safe against in-flight deployments and truthful about failure
