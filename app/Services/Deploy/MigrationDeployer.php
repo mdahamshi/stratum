@@ -263,15 +263,20 @@ class MigrationDeployer
      *      satisfies the requirement with no creation attempted.
      *   2. A missing path is probed on the SOURCE server to determine whether the
      *      mount is a directory, a file, or missing. The probe must answer with exactly
-     *      one of 'dir', 'file', or 'missing'; an unanswerable probe (failed command
-     *      or any other stdout) blocks truthfully with no mkdir attempted.
+     *      one of 'dir', 'file', or 'missing'; a 'missing' answer follows the directory
+     *      branch; an unanswerable probe (failed command or any other stdout) blocks
+     *      truthfully with no mkdir attempted. A missing path with a null host_path is
+     *      never probed: an auto-resolved item (requiresUserDeploySource() false) takes
+     *      the directory branch directly, and a user-path item blocks truthfully with
+     *      the 'no source-side path to probe' reason.
      *   3. A file mount blocks truthfully (the source probe reported a file; the path
      *      does not exist on the target — place the file there); auto-creation of a
      *      file bind is never attempted.
      *   4. A directory mount (source answers 'dir' or 'missing') is created with plain
      *      `mkdir -p` over ServerExecutor, falling back to RootTree::prepare()
-     *      (boundary prep through a root container) on permission failure.
-     *   5. The auto-path base is prepared via RootTree.
+     *      (boundary prep through a root container) when plain `mkdir -p` fails.
+     *   5. The auto path is created like any required path; plain mkdir -p creates the
+     *      excluded-sources base implicitly, with RootTree::prepare() as the fallback.
      *
      * Returns an array mapping storage_item_id to the resolved source path.
      *
