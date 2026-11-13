@@ -2460,12 +2460,38 @@ test('a running migration row progress container has live region attributes', fu
 
     $xpath = migrateDeployRowsXPath($component->html());
 
-    // Find the progress container div inside the running migration row's link
-    $progressContainer = $xpath->query('//*[@data-test="migration-history"]//a[@data-test="migration-row-link"]//div[@role="status" and @aria-live="polite"]')->item(0);
+    // The component root itself is the live region (role="status" aria-live="polite").
+    $progressContainer = $xpath->query('//*[@data-test="migration-history"]//*[@data-test="migration-row-link"]')->item(0);
 
     expect($progressContainer)->not->toBeNull('progress container with role="status" aria-live="polite" not found in running migration row');
     expect($progressContainer->getAttribute('role'))->toBe('status');
     expect($progressContainer->getAttribute('aria-live'))->toBe('polite');
+});
+
+/**
+ * Test: a QUEUED migration row with null progress fields renders no progress line.
+ */
+test('a queued migration row with null progress renders no progress line', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'progress_percent' => null,
+        'progress_bytes_done' => null,
+        'progress_total_bytes' => null,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $component->assertDontSee('data-test="ops-progress"', escape: false);
 });
 
 /**

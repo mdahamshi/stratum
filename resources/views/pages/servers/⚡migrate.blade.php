@@ -1416,157 +1416,160 @@ new #[Title('Migrate')] class extends Component {
                 @forelse ($this->recentMigrations as $restore)
                     <div wire:key="migration-{{ $restore->id }}" class="flex items-center justify-between gap-4 border-b border-zinc-100 py-2 last:border-0 dark:border-zinc-800">
                         <div class="min-w-0">
-                            <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
-                                <div class="flex items-center gap-2">
-                                    <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
-                                    <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
-                                    <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
-                                        {{ $restore->status->label() }}
-                                    </flux:badge>
-                                </div>
-                                @if ($restore->status->isInFlight())
-                                    <div class="mt-1 text-xs text-zinc-500 dark:text-zinc-400" role="status" aria-live="polite">
-                                        @if ($restore->progress_percent !== null)
-                                            {{ round($restore->progress_percent) }}%
-                                            · {{ \App\Support\ByteSize::from($restore->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($restore->progress_total_bytes)->toNullableHuman() }}
+                            @if ($restore->status->isInFlight())
+                                <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate>
+                                    <x-ops.in-flight variant="row" :label="'#' . $restore->id . ' · backup #' . $restore->backup_id" :badgeLabel="$restore->status->label()" :badgeColor="$restore->status->badgeColor()" :percent="$restore->progress_percent" :bytes-done="$restore->progress_bytes_done" :bytes-total="$restore->progress_total_bytes" class="ml-2" data-test="migration-row-link">
+                                        <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
+                                        <div class="block truncate font-mono text-sm text-zinc-500">
+                                            {{ $restore->target_path ?? '—' }}
+                                        </div>
+                                    </x-ops.in-flight>
+                                </a>
+                            @else
+                                <a href="{{ route('restores.create', ['restore' => $restore->id]) }}" class="block" wire:navigate data-test="migration-row-link">
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-medium">#{{ $restore->id }} · backup #{{ $restore->backup_id }}</span>
+                                        <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ $restore->server?->name ?? '—' }} -> {{ $restore->targetServer?->name ?? '—' }}</span>
+                                        <flux:badge :color="$restore->status->badgeColor()" class="ml-2">
+                                            {{ $restore->status->label() }}
+                                        </flux:badge>
+                                    </div>
+                                </a>
+                            @endif
+                            @if (!$restore->status->isInFlight())
+                                @php
+                                    // Project deployments = all deployments excluding __deployment__ sentinel
+                                    $projectDeployments = $restore->deployments->reject(fn($d) => $d->project === '__deployment__');
+
+                                    // A project deployment has "started" if started_at is not null
+                                    $hasStartedProjectDeployment = $projectDeployments->where('started_at', '!=', null)->isNotEmpty();
+
+                                    // Show deploy_path only for project deployments that have started (started_at not null)
+                                    $startedProjectDeploymentsWithPath = $projectDeployments->where('started_at', '!=', null)->where('deploy_path', '!=', null);
+
+                                    // Show relaunch command if no project deployment has started
+                                    $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasStartedProjectDeployment;
+                                @endphp
+                                @if ($startedProjectDeploymentsWithPath->isNotEmpty())
+                                    @foreach ($startedProjectDeploymentsWithPath as $deployment)
+                                        <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
+                                            {{ $deployment->deploy_path }}
+                                        </flux:text>
+                                    @endforeach
+                                @else
+                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                        {{ $restore->target_path ?? '—' }}
+                                    </flux:text>
+                                @endif
+                                @if ($restore->status === RestoreStatus::COMPLETED)
+                                    <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
+                                    @if ($showRelaunchCommand)
+                                        <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                                    @endif
+
+                                    {{-- Deployment block --}}
+                                    <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" @if (!$this->hasRunningMigration) wire:poll.5s @endif data-test="deployment-block">
+                                        @php
+                                            $deployments = $restore->deployments;
+                                            $labels = $this->composeProjectLabelsFor($restore);
+                                            // Separate __deployment__ sentinel from real project deployments
+                                            $deploymentSentinel = $deployments->firstWhere('project', '__deployment__');
+                                            $projectDeployments = $deployments->reject(fn($d) => $d->project === '__deployment__');
+
+                                            $hasRunning = $projectDeployments->where('status', DeploymentStatus::RUNNING)->isNotEmpty();
+                                            $hasPending = $projectDeployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
+                                            $hasFailed = $projectDeployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
+                                            $hasAnyProject = $projectDeployments->isNotEmpty();
+
+                                            // Check for non-retryable errors on project deployments
+                                            $hasNonRetryableError = $projectDeployments->where('status', DeploymentStatus::FAILED)->filter(fn($d) => $d->error && str_contains($d->error, 'not retryable'))->isNotEmpty();
+
+                                            // Sentinel (whole-run failure) handling
+                                            $hasSentinelFailure = $deploymentSentinel && $deploymentSentinel->status === DeploymentStatus::FAILED;
+                                            $sentinelError = $hasSentinelFailure ? $deploymentSentinel->error : null;
+
+                                            // Show retry button if:
+                                            // - There's a sentinel failure (whole-run failure) OR
+                                            // - There are failed project deployments (and no in-flight, no non-retryable)
+                                            $showRetryButton = $hasSentinelFailure || ($hasFailed && !$hasRunning && !$hasPending && !$hasNonRetryableError);
+                                        @endphp
+
+                                        @if (!$hasAnyProject && !$hasSentinelFailure)
+                                            @if (!$restore->deploy_after_restore)
+                                                <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
+                                                    {{ __('Not deployed') }}
+                                                </flux:text>
+                                            @else
+                                                <div data-test="deployment-empty">
+                                                    <flux:text size="sm" class="text-zinc-500">
+                                                        {{ __('No compose projects to deploy') }}
+                                                    </flux:text>
+                                                    @if ($showRetryButton)
+                                                        <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
+                                                            {{ __('Retry deployment') }}
+                                                        </flux:button>
+                                                    @endif
+                                                </div>
+                                            @endif
                                         @else
-                                            {{ \App\Support\ByteSize::from($restore->progress_bytes_done)->toNullableHuman() }} / {{ \App\Support\ByteSize::from($restore->progress_total_bytes)->toNullableHuman() }}
+                                            {{-- Render whole-run failure block if sentinel exists and is FAILED --}}
+                                            @if ($hasSentinelFailure)
+                                                <div class="mb-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800" data-test="deployment-sentinel-failure">
+                                                    <flux:text size="sm" class="font-medium text-red-800 dark:text-red-200">
+                                                        {{ __('Deployment failed') }}
+                                                    </flux:text>
+                                                    @if ($sentinelError)
+                                                        <flux:text size="xs" class="text-red-600 dark:text-red-400 mt-1 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
+                                                            {{ $sentinelError }}
+                                                        </flux:text>
+                                                    @endif
+                                                </div>
+                                            @endif
+
+                                            {{-- Render project deployment rows (excluding __deployment__) --}}
+                                            @foreach ($projectDeployments as $deployment)
+                                                @php
+                                                    $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
+                                                    // Only show deploy_path if this deployment has started (started_at not null)
+                                                    $showDeployPath = $deployment->started_at !== null;
+                                                @endphp
+                                                <div class="mt-2 @if ($this->deploymentId === $deployment->id) ring-2 ring-access-blue dark:ring-access-blue @endif" @if ($this->deploymentId === $deployment->id) data-test="deployment-highlight-{{ $deployment->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" @else data-test="deployment-row" @endif>
+                                                    <div class="flex items-center gap-2">
+                                                        @if ($isInProgress)
+                                                            <x-ops.in-flight variant="row" :label="$labels[$deployment->project] ?? 'unknown-compose-project'" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
+                                                        @else
+                                                            <span class="font-medium text-sm">{{ $labels[$deployment->project] ?? 'unknown-compose-project' }}</span>
+                                                            <flux:badge :color="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
+                                                                {{ $deployment->status->label() }}
+                                                            </flux:badge>
+                                                        @endif
+                                                    </div>
+                                                    @if ($showDeployPath && $deployment->deploy_path)
+                                                        <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
+                                                            {{ $deployment->deploy_path }}
+                                                        </flux:text>
+                                                    @endif
+                                                    @if ($deployment->phase !== null)
+                                                        <flux:text size="xs" class="text-zinc-500">
+                                                            {{ $deployment->phase->label() }}
+                                                        </flux:text>
+                                                    @endif
+                                                    @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)
+                                                        <flux:text size="xs" class="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
+                                                            {{ $deployment->error }}
+                                                        </flux:text>
+                                                    @endif
+                                                </div>
+                                            @endforeach
+
+                                            @if ($showRetryButton)
+                                                <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
+                                                    {{ __('Retry deployment') }}
+                                                </flux:button>
+                                            @endif
                                         @endif
                                     </div>
                                 @endif
-                            </a>
-                            @php
-                                // Project deployments = all deployments excluding __deployment__ sentinel
-                                $projectDeployments = $restore->deployments->reject(fn($d) => $d->project === '__deployment__');
-
-                                // A project deployment has "started" if started_at is not null
-                                $hasStartedProjectDeployment = $projectDeployments->where('started_at', '!=', null)->isNotEmpty();
-
-                                // Show deploy_path only for project deployments that have started (started_at not null)
-                                $startedProjectDeploymentsWithPath = $projectDeployments->where('started_at', '!=', null)->where('deploy_path', '!=', null);
-
-                                // Show relaunch command if no project deployment has started
-                                $showRelaunchCommand = $restore->status === RestoreStatus::COMPLETED && !$hasStartedProjectDeployment;
-                            @endphp
-                            @if ($startedProjectDeploymentsWithPath->isNotEmpty())
-                                @foreach ($startedProjectDeploymentsWithPath as $deployment)
-                                    <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
-                                        {{ $deployment->deploy_path }}
-                                    </flux:text>
-                                @endforeach
-                            @else
-                                <flux:text size="sm" class="block truncate font-mono text-zinc-500">
-                                    {{ $restore->target_path ?? '—' }}
-                                </flux:text>
-                            @endif
-                            @if ($restore->status === RestoreStatus::COMPLETED)
-                                <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
-                                @if ($showRelaunchCommand)
-                                    <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
-                                @endif
-
-                                {{-- Deployment block --}}
-                                <div class="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800" @if (!$this->hasRunningMigration) wire:poll.5s @endif data-test="deployment-block">
-                                    @php
-                                        $deployments = $restore->deployments;
-                                        $labels = $this->composeProjectLabelsFor($restore);
-                                        // Separate __deployment__ sentinel from real project deployments
-                                        $deploymentSentinel = $deployments->firstWhere('project', '__deployment__');
-                                        $projectDeployments = $deployments->reject(fn($d) => $d->project === '__deployment__');
-
-                                        $hasRunning = $projectDeployments->where('status', DeploymentStatus::RUNNING)->isNotEmpty();
-                                        $hasPending = $projectDeployments->where('status', DeploymentStatus::PENDING)->isNotEmpty();
-                                        $hasFailed = $projectDeployments->where('status', DeploymentStatus::FAILED)->isNotEmpty();
-                                        $hasAnyProject = $projectDeployments->isNotEmpty();
-
-                                        // Check for non-retryable errors on project deployments
-                                        $hasNonRetryableError = $projectDeployments->where('status', DeploymentStatus::FAILED)->filter(fn($d) => $d->error && str_contains($d->error, 'not retryable'))->isNotEmpty();
-
-                                        // Sentinel (whole-run failure) handling
-                                        $hasSentinelFailure = $deploymentSentinel && $deploymentSentinel->status === DeploymentStatus::FAILED;
-                                        $sentinelError = $hasSentinelFailure ? $deploymentSentinel->error : null;
-
-                                        // Show retry button if:
-                                        // - There's a sentinel failure (whole-run failure) OR
-                                        // - There are failed project deployments (and no in-flight, no non-retryable)
-                                        $showRetryButton = $hasSentinelFailure || ($hasFailed && !$hasRunning && !$hasPending && !$hasNonRetryableError);
-                                    @endphp
-
-                                    @if (!$hasAnyProject && !$hasSentinelFailure)
-                                        @if (!$restore->deploy_after_restore)
-                                            <flux:text size="sm" class="text-zinc-500" data-test="deployment-not-requested">
-                                                {{ __('Not deployed') }}
-                                            </flux:text>
-                                        @else
-                                            <div data-test="deployment-empty">
-                                                <flux:text size="sm" class="text-zinc-500">
-                                                    {{ __('No compose projects to deploy') }}
-                                                </flux:text>
-                                                @if ($showRetryButton)
-                                                    <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
-                                                        {{ __('Retry deployment') }}
-                                                    </flux:button>
-                                                @endif
-                                            </div>
-                                        @endif
-                                    @else
-                                        {{-- Render whole-run failure block if sentinel exists and is FAILED --}}
-                                        @if ($hasSentinelFailure)
-                                            <div class="mb-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800" data-test="deployment-sentinel-failure">
-                                                <flux:text size="sm" class="font-medium text-red-800 dark:text-red-200">
-                                                    {{ __('Deployment failed') }}
-                                                </flux:text>
-                                                @if ($sentinelError)
-                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 mt-1 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
-                                                        {{ $sentinelError }}
-                                                    </flux:text>
-                                                @endif
-                                            </div>
-                                        @endif
-
-                                        {{-- Render project deployment rows (excluding __deployment__) --}}
-                                        @foreach ($projectDeployments as $deployment)
-                                            @php
-                                                $isInProgress = in_array($deployment->status, [DeploymentStatus::PENDING, DeploymentStatus::RUNNING], true);
-                                                // Only show deploy_path if this deployment has started (started_at not null)
-                                                $showDeployPath = $deployment->started_at !== null;
-                                            @endphp
-                                            <div class="mt-2 @if ($this->deploymentId === $deployment->id) ring-2 ring-access-blue dark:ring-access-blue @endif" @if ($this->deploymentId === $deployment->id) data-test="deployment-highlight-{{ $deployment->id }}" x-init="$el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })" @else data-test="deployment-row" @endif>
-                                                <div class="flex items-center gap-2">
-                                                    @if ($isInProgress)
-                                                        <x-ops.in-flight variant="row" :label="$labels[$deployment->project] ?? 'unknown-compose-project'" :badgeLabel="$deployment->status->label()" :badgeColor="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}" />
-                                                    @else
-                                                        <span class="font-medium text-sm">{{ $labels[$deployment->project] ?? 'unknown-compose-project' }}</span>
-                                                        <flux:badge :color="$deployment->status->badgeColor()" class="ml-2" data-test="deployment-status-{{ $deployment->status->value }}">
-                                                            {{ $deployment->status->label() }}
-                                                        </flux:badge>
-                                                    @endif
-                                                </div>
-                                                @if ($showDeployPath && $deployment->deploy_path)
-                                                    <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
-                                                        {{ $deployment->deploy_path }}
-                                                    </flux:text>
-                                                @endif
-                                                @if ($deployment->phase !== null)
-                                                    <flux:text size="xs" class="text-zinc-500">
-                                                        {{ $deployment->phase->label() }}
-                                                    </flux:text>
-                                                @endif
-                                                @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)
-                                                    <flux:text size="xs" class="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
-                                                        {{ $deployment->error }}
-                                                    </flux:text>
-                                                @endif
-                                            </div>
-                                        @endforeach
-
-                                        @if ($showRetryButton)
-                                            <flux:button variant="outline" size="sm" class="mt-2" wire:click="retryDeployment({{ $restore->id }})" data-test="retry-deployment">
-                                                {{ __('Retry deployment') }}
-                                            </flux:button>
-                                        @endif
-                                    @endif
-                                </div>
                             @endif
                             @if ($restore->status === RestoreStatus::FAILED && $restore->error)
                                 <flux:text size="sm" class="block text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
