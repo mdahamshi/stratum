@@ -48,353 +48,6 @@ use Tests\Support\E2E\WireFixtures;
  */
 
 /**
- * Build a canned ServerExecutor for backup operations.
- */
-function cannedBackupExecutor(
-    Server $server,
-    array &$executed,
-    array $overrides = [],
-): array {
-    $defaults = [
-        // docker ps -q
-        'docker_ps' => '',
-        // docker inspect --format '{{json .}}'
-        'docker_inspect' => '',
-        // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
-        'image_inspect' => '',
-        // docker rm -f (cleanup)
-        'docker_rm' => new CommandResult(0, ''),
-        // restic cat config (probe) — docker launch succeeds; exit code comes from poll
-        'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
-        // restic init — docker launch succeeds; exit code comes from poll
-        'restic_init' => new CommandResult(0, 'init-container-id'),
-        // restic backup launch
-        'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
-        // restic stats launch (for snapshotFootprint)
-        'restic_stats_launch' => new CommandResult(0, 'stats-container-id'),
-        // docker inspect state (polling - first call running, second stopped)
-        'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
-        'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
-        // probe container poll stopped state (non-zero triggers init)
-        'docker_inspect_probe_state_stopped' => '{"Running":false,"ExitCode":1}',
-        // init container poll stopped state (zero means init succeeded)
-        'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
-        // docker logs for backup container
-        'docker_logs' => <<<'JSON'
-{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
-{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
-JSON,
-        // docker logs for stats container
-        'docker_restic_stats_logs' => '{}',
-        // docker rm -f (cleanup restic container)
-        'restic_cleanup' => new CommandResult(0, ''),
-        // restic snapshots launch
-        'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
-        // docker logs for snapshots
-        'docker_snapshots_logs' => '[]',
-        // docker rm -f snapshots container
-        'snapshots_cleanup' => new CommandResult(0, ''),
-        // staging dir cleanup
-        'staging_cleanup' => new CommandResult(0, ''),
-        // Debug knobs (default off): make the SECOND poll round trip of the dump
-        // container / the restic backup container throw TimeoutException, the way
-        // a flaky SSH session does. The poll loops catch it and retry, so the run
-        // still completes — but only if the heartbeat lands on that iteration too.
-        'dump_poll_times_out_once' => false,
-        'restic_poll_times_out_once' => false,
-        // integrity check (stratum-integrity-) — pg_restore --list sidecar
-        'integrity_poll_running' => '{"Running":true,"ExitCode":0}',
-        'integrity_poll_stopped' => '{"Running":false,"ExitCode":0}',
-    ];
-
-    $config = array_merge($defaults, $overrides);
-
-    $executor = Mockery::mock(ServerExecutor::class);
-
-    $executor->shouldReceive('execute')
-        ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
-            $executed[] = $command;
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker ps -q
-            if (str_starts_with($command, 'docker ps -q')) {
-                return new CommandResult(0, $config['docker_ps']);
-            }
-
-            // docker run -d for dump containers (must come before generic docker inspect)
-            if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
-                return new CommandResult(0, 'dump-container-id');
-            }
-
-            // docker inspect state for dump container (polling) - must come before generic docker inspect
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
-                static $dumpPoll = 0;
-                $dumpPoll++;
-                if ($config['dump_poll_never_exits'] ?? false) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                if ($config['dump_poll_times_out_once'] ?? false) {
-                    // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
-                    if ($dumpPoll === 2) {
-                        throw new TimeoutException('SSH command timed out: '.$command);
-                    }
-
-                    return new CommandResult(0, '{"Running":'.($dumpPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
-                }
-
-                if ($dumpPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for dump container
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
-                return new CommandResult(0, '');
-            }
-
-            // test -f for dump file verification
-            if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
-                return new CommandResult(0, "OK\n");
-            }
-
-            // docker rm -f for dump containers
-            if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
-                return $config['docker_rm'];
-            }
-
-            // docker rm -f for integrity check containers (pre-launch cleanup)
-            if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
-                return $config['docker_rm'];
-            }
-
-            // docker run -d for integrity check containers (pg_restore --list sidecar)
-            if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
-                return new CommandResult(0, 'integrity-container-id');
-            }
-
-            // docker inspect state for integrity check containers (polling) - must come before generic docker inspect
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
-                static $cannedIntegrityPoll = 0;
-                $cannedIntegrityPoll++;
-                if ($cannedIntegrityPoll === 1) {
-                    return new CommandResult(0, $config['integrity_poll_running']);
-                }
-
-                return new CommandResult(0, $config['integrity_poll_stopped']);
-            }
-
-            // docker logs for integrity check containers
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker kill — the poll-loop timeout cleanup
-            if (str_starts_with($command, 'docker kill ')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker inspect --format '{{json .}}' for container detection (exact format, not .State)
-            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
-                return new CommandResult(0, $config['docker_inspect']);
-            }
-
-            // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
-            if (str_starts_with($command, "docker image inspect --format '{{.Id}} {{json .RepoDigests}}'")) {
-                return new CommandResult(0, $config['image_inspect']);
-            }
-
-            // restic cat config (probe)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
-                return $config['restic_cat_config'];
-            }
-
-            // restic init
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
-                return $config['restic_init'];
-            }
-
-            // restic backup launch
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
-                return $config['restic_backup_launch'];
-            }
-
-            // restic stats launch (for snapshotFootprint)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'stats') && str_contains($command, '--mode raw-data') && str_contains($command, '--json')) {
-                return $config['restic_stats_launch'];
-            }
-
-            // docker inspect state for probe/init containers (stratum-restic-init-)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
-                static $initPoll = 0;
-                $initPoll++;
-                if ($initPoll === 1) {
-                    return new CommandResult(0, $config['docker_inspect_state_running']);
-                }
-                if ($initPoll === 2) {
-                    return new CommandResult(0, $config['docker_inspect_probe_state_stopped']);
-                }
-                if ($initPoll === 3) {
-                    return new CommandResult(0, $config['docker_inspect_state_running']);
-                }
-
-                return new CommandResult(0, $config['docker_inspect_init_state_stopped']);
-            }
-
-            // restic snapshots (snapshotPaths)
-            if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
-                return $config['restic_snapshots_launch'] ?? new CommandResult(0, 'snapshots-container-id');
-            }
-
-            // docker inspect state for snapshots container (polling) - must come before generic restic-
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
-                static $snapPoll = 0;
-                $snapPoll++;
-                if ($snapPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for snapshots container - must come before generic restic-
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
-                return new CommandResult(0, $config['docker_snapshots_logs'] ?? '[]');
-            }
-
-            // docker rm -f snapshots container - must come before generic restic-
-            if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
-                return $config['snapshots_cleanup'] ?? new CommandResult(0, '');
-            }
-
-            // docker inspect state for stats container (polling) - must come before generic restic-
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-stats-')) {
-                static $statsPoll = 0;
-                $statsPoll++;
-                if ($config['stats_poll_never_exits'] ?? false) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-                if ($statsPoll === 1) {
-                    return new CommandResult(0, '{"Running":true,"ExitCode":0}');
-                }
-
-                return new CommandResult(0, '{"Running":false,"ExitCode":0}');
-            }
-
-            // docker logs for stats container - must come before generic restic-
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-stats-')) {
-                return new CommandResult(0, $config['docker_restic_stats_logs'] ?? '{}');
-            }
-
-            // docker rm -f stats container - must come before generic restic-
-            if (str_contains($command, 'docker rm -f stratum-restic-stats-')) {
-                return $config['restic_cleanup'] ?? new CommandResult(0, '');
-            }
-
-            // docker logs for probe/init containers (stratum-restic-init-) - must come before generic restic-
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
-                return new CommandResult(0, '');
-            }
-
-            // docker inspect state for backup/restic containers (polling)
-            if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
-                static $resticPoll = 0;
-                $resticPoll++;
-                if ($config['restic_poll_times_out_once'] ?? false) {
-                    // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
-                    if ($resticPoll === 2) {
-                        throw new TimeoutException('SSH command timed out: '.$command);
-                    }
-
-                    return new CommandResult(0, '{"Running":'.($resticPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
-                }
-
-                if ($resticPoll === 1) {
-                    return new CommandResult(0, $config['docker_inspect_state_running']);
-                }
-
-                return new CommandResult(0, $config['docker_inspect_state_stopped']);
-            }
-
-            // docker logs
-            if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
-                return new CommandResult(0, $config['docker_logs']);
-            }
-
-            // docker rm -f restic container
-            if (str_contains($command, 'docker rm -f stratum-restic-')) {
-                return $config['restic_cleanup'];
-            }
-
-            // staging dir cleanup
-            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-
-            // compose staging dir mkdir
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-
-            // dumps staging dir mkdir (pre-create before dump containers)
-            if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-
-            // compose staging dir cleanup
-            if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
-            }
-
-            // compose: test -f for compose files and .env (source check)
-            if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
-                return new CommandResult(0, "OK\n");
-            }
-
-            // compose: test -f for verify on staging destination
-            if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
-                return new CommandResult(0, "OK\n");
-            }
-
-            // compose: cat for compose files and .env (source read)
-            if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/') || str_contains($command, '.env'))) {
-                if (str_ends_with($command, ".env'")) {
-                    return new CommandResult(0, "POSTGRES_PASSWORD=secret\n");
-                }
-
-                return new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n");
-            }
-
-            // compose: base64 write to staging destination
-            if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
-                return new CommandResult(0, '');
-            }
-
-            throw new RuntimeException("Unexpected command: {$command}");
-        });
-
-    $executor->shouldReceive('disconnect')
-        ->once()
-        ->with($server);
-
-    return [$executor];
-}
-
-/**
  * Build a canned ServerExecutor for compose staging backup operations.
  *
  * This helper consolidates the common compose-staging mock logic used by
@@ -734,7 +387,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -802,7 +455,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -830,7 +483,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -859,7 +512,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -904,7 +557,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -938,7 +591,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -968,7 +621,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -993,7 +646,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1045,7 +698,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1084,7 +737,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1114,7 +767,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1201,7 +854,7 @@ it('a COMPLETED backup writes one SUCCESS audit row, attributed to the server ow
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1232,7 +885,7 @@ it('a backup that fails mid-run writes one FAILURE audit row from the runner cat
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -1269,7 +922,7 @@ it('restic non-zero exit: marks FAILED with error from docker logs', function ()
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -2606,7 +2259,7 @@ it('orphaned RUNNING backup is reaped and new backup proceeds', function (): voi
     [$executor] = cannedBackupExecutor($server, $executed, [
         'docker_ps' => '',
         'docker_inspect' => '',
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -2699,7 +2352,7 @@ it('reaps on its own threshold, not the raised poll budget', function (): void {
     [$executor] = cannedBackupExecutor($server, $executed, [
         'docker_ps' => '',
         'docker_inspect' => '',
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -2831,7 +2484,7 @@ it('reaped row carries the orphaned manifest note', function (): void {
     [$executor] = cannedBackupExecutor($server, $executed, [
         'docker_ps' => '',
         'docker_inspect' => '',
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -2880,7 +2533,7 @@ it('stale QUEUED backup is reaped and new backup proceeds', function (): void {
     [$executor] = cannedBackupExecutor($server, $executed, [
         'docker_ps' => '',
         'docker_inspect' => '',
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3046,7 +2699,7 @@ it('stale heartbeat RUNNING backup is reaped and re-dispatch is admitted', funct
     [$executor] = cannedBackupExecutor($server, $executed, [
         'docker_ps' => '',
         'docker_inspect' => '',
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3150,7 +2803,7 @@ it('a live run heartbeats its own row from every poll loop while polling', funct
         'docker_inspect' => <<<'JSON'
 {"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
 JSON,
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3225,7 +2878,7 @@ JSON,
         // iteration that used to skip the heartbeat.
         'dump_poll_times_out_once' => true,
         'restic_poll_times_out_once' => true,
-    ]);
+    ], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3835,7 +3488,7 @@ it('disjoint included paths pass through untouched', function (): void {
 
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3897,7 +3550,7 @@ it('LogicException thrown when included path is a path-boundary descendant', fun
 
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -3984,7 +3637,7 @@ it('path-boundary negative: /srv/data vs /srv/database share a plain prefix but 
 
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -4019,7 +3672,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5082,7 +4735,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5110,7 +4763,7 @@ it('sets phase to DUMPING_DATABASES while dumpEngine runs dumps', function (): v
 JSON,
         'docker_snapshots_logs' => '[]',
         'docker_restic_stats_logs' => '{"total_size":525}',
-    ]);
+    ], true);
 
     $seenPhase = null;
     $dumpEngine = Mockery::mock(DatabaseDumpEngine::class);
@@ -5146,7 +4799,7 @@ it('sets phase to STAGING_COMPOSE while composeStagingEngine runs staging', func
 JSON,
         'docker_snapshots_logs' => '[]',
         'docker_restic_stats_logs' => '{"total_size":525}',
-    ]);
+    ], true);
 
     $seenPhase = null;
     $composeStagingEngine = Mockery::mock(ComposeStagingEngine::class);
@@ -5182,7 +4835,7 @@ it('sets phase to BACKING_UP before restic backup/initIfNeeded runs', function (
 JSON,
         'docker_snapshots_logs' => '[]',
         'docker_restic_stats_logs' => '{"total_size":525}',
-    ]);
+    ], true);
 
     $seenPhase = null;
     $resticWrapper = Mockery::mock(ResticWrapper::class);
@@ -5215,7 +4868,7 @@ it('passes plan item excludes to restic backup command as --exclude', function (
     $planItem->update(['excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']]]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5234,7 +4887,7 @@ it('restic backup command has no --exclude when plan has no item excludes', func
     [$server, $destination, $plan] = createBackupTestFixtures();
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5254,7 +4907,7 @@ it('restic backup command carries exactly one --exclude for a plan item excludes
     $planItem->update(['excludes' => [['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails']]]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5309,7 +4962,7 @@ it('shipped Immich rule reaches restic --exclude', function (): void {
     expect($planItem->excludes)->toBe([['path' => '/mnt/photos/thumbs', 'reason' => 'Generated thumbnails — costly to rebuild on a large library']]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed);
+    [$executor] = cannedBackupExecutor($server, $executed, [], true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5353,7 +5006,7 @@ JSON,
     ]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5419,7 +5072,7 @@ JSON,
     ]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5478,7 +5131,7 @@ JSON,
     ]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5553,7 +5206,7 @@ JSON,
     ]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5622,7 +5275,7 @@ JSON,
     ]);
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5663,7 +5316,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5710,7 +5363,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $runner = makeBackupRunner($executor);
 
@@ -5891,7 +5544,7 @@ JSON,
     ];
 
     $executed = [];
-    [$executor] = cannedBackupExecutor($server, $executed, $config);
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
 
     $backup = makeBackupRunner($executor)->run($server, $destination, $plan);
 
