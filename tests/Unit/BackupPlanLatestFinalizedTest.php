@@ -223,8 +223,9 @@ test('all four latest-plan sites resolve the same newest finalized unblocked pla
             Mockery::type(BackupDestination::class),
             Mockery::on(fn (BackupPlan $plan): bool => $plan->id === $expected->id),
             Mockery::on(fn (Backup $queued): bool => $queued->id === $queuedBackup->id),
+            Mockery::type('int'),
         )
-        ->andReturnUsing(function (Server $s, BackupDestination $d, BackupPlan $p, Backup $queued): Backup {
+        ->andReturnUsing(function (Server $s, BackupDestination $d, BackupPlan $p, Backup $queued, ?int $restoreId = null): Backup {
             $queued->update([
                 'status' => BackupStatus::COMPLETED,
                 'snapshot_id' => 'snap-latest-plan',

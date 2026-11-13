@@ -2669,9 +2669,10 @@ test('(b) the migration job fills the pre-created rows: the backup completes and
             Mockery::type(Server::class),
             Mockery::type(BackupDestination::class),
             Mockery::type(BackupPlan::class),
-            Mockery::on(fn (Backup $queued): bool => $queued->id === $backup->id)
+            Mockery::on(fn (Backup $queued): bool => $queued->id === $backup->id),
+            Mockery::type('int')
         )
-        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
             $queued->update([
                 'status' => BackupStatus::COMPLETED,
                 'snapshot_id' => 'snap-migration',

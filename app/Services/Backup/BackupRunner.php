@@ -2,6 +2,7 @@
 
 namespace App\Services\Backup;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
 use App\Enums\AuditAction;
@@ -9,15 +10,18 @@ use App\Enums\AuditResult;
 use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\DestinationCheckStatus;
+use App\Enums\RestoreStatus;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupRepository;
+use App\Models\Restore;
 use App\Models\Server;
 use App\Notifications\BackupCompletedWithSkipsNotification;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
+use App\Services\Restore\CanceledRestoreException;
 use App\Services\Shared\ImageDigestResolver;
 use App\Services\Shared\RootTree;
 use App\Services\StorageDiscovery\ContainerMountParser;
@@ -50,6 +54,13 @@ use Illuminate\Support\Facades\Log;
 class BackupRunner
 {
     protected ImageDigestResolver $imageDigestResolver;
+
+    /**
+     * When set (e.g. by RunMigrationJob for a fresh-mode migration), the
+     * backup's poll loop also watches this Restore row and aborts with
+     * CanceledRestoreException once it leaves QUEUED.
+     */
+    public ?int $restoreId = null;
 
     public function __construct(
         protected ServerExecutor $executor,
@@ -90,10 +101,54 @@ class BackupRunner
         BackupDestination $destination,
         BackupPlan $plan,
         ?Backup $queuedBackup = null,
+        ?int $restoreId = null,
     ): Backup {
+        if ($restoreId !== null) {
+            $this->restoreId = $restoreId;
+        }
+
         // Resolve the repository row for this (server, destination) pair
         // before the reaper/guard so the run uses the server's own repo.
         $repository = $this->provisioner()->forServerAndDestination($server, $destination);
+
+        // When a restore id is in play (fresh-mode migration), wrap the
+        // executor and engines so the backup's poll loop can observe a
+        // canceled Restore row and abort mid-run.
+        $originalExecutor = $this->executor;
+        $originalResticWrapper = $this->resticWrapper;
+        $originalDumpEngine = $this->dumpEngine;
+        $wrapped = $this->restoreId !== null;
+
+        if ($wrapped) {
+            $proxy = new class($this->executor, $this) implements ServerExecutor
+            {
+                public function __construct(
+                    private ServerExecutor $inner,
+                    private BackupRunner $runner,
+                ) {}
+
+                public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+                {
+                    if ($this->runner->restoreId !== null) {
+                        $restore = Restore::find($this->runner->restoreId);
+                        if ($restore !== null && $restore->status !== RestoreStatus::QUEUED) {
+                            throw new CanceledRestoreException("Restore #{$this->runner->restoreId} was canceled");
+                        }
+                    }
+
+                    return $this->inner->execute($server, $command, $timeoutSeconds);
+                }
+
+                public function disconnect(Server $server): void
+                {
+                    $this->inner->disconnect($server);
+                }
+            };
+
+            $this->executor = $proxy;
+            $this->resticWrapper = new ResticWrapper($proxy);
+            $this->dumpEngine = new DatabaseDumpEngine($proxy);
+        }
 
         try {
             // D7: Plan must be finalized
@@ -350,6 +405,14 @@ class BackupRunner
 
             throw $e;
         } finally {
+            // Restore wrapped executor/engines if they were swapped for a
+            // cancel-aware run.
+            if ($wrapped) {
+                $this->executor = $originalExecutor;
+                $this->resticWrapper = $originalResticWrapper;
+                $this->dumpEngine = $originalDumpEngine;
+            }
+
             // Release the executor connection for this server
             $this->executor->disconnect($server);
             // Best-effort cleanup of staging dirs

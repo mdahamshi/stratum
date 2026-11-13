@@ -11,6 +11,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticJsonParser;
+use App\Services\Restore\CanceledRestoreException;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -173,7 +174,7 @@ class RunMigrationJob implements ShouldQueue
 
             // Happy path: fill the backup (fresh only) then dispatch the restore.
             if ($freshMode) {
-                $backup = $runner->run($source, $destination, $latestPlan, $backup);
+                $backup = $runner->run($source, $destination, $latestPlan, $backup, $this->restoreId);
             }
 
             RunRestoreJob::dispatch($restore->getKey());
@@ -193,15 +194,34 @@ class RunMigrationJob implements ShouldQueue
                 }
             }
 
-            // The restore row exists from confirm time; mark it FAILED too.
+            // The restore row exists from confirm time; mark it FAILED too,
+            // unless the run was canceled by the operator during the backup
+            // phase — then it stays CANCELED.
             if (isset($restore)) {
-                $errorMessage = ResticJsonParser::failureReason($e->getMessage());
+                if ($e instanceof CanceledRestoreException) {
+                    $restore->fresh()->update([
+                        'status' => RestoreStatus::CANCELED,
+                        'completed_at' => now(),
+                        'error' => null,
+                    ]);
+                } else {
+                    $errorMessage = ResticJsonParser::failureReason($e->getMessage());
 
-                $restore->fresh()->update([
-                    'status' => RestoreStatus::FAILED,
-                    'completed_at' => now(),
-                    'error' => $errorMessage,
+                    $restore->fresh()->update([
+                        'status' => RestoreStatus::FAILED,
+                        'completed_at' => now(),
+                        'error' => $errorMessage,
+                    ]);
+                }
+            }
+
+            if ($e instanceof CanceledRestoreException) {
+                Log::info('Migration canceled by operator', [
+                    'source_server_id' => $source->getKey(),
+                    'target_server_id' => $target->getKey(),
                 ]);
+
+                return;
             }
 
             Log::error('Migration run failed', [

@@ -302,9 +302,10 @@ it('happy path: fills the pre-created backup and dispatches the pre-created rest
             Mockery::type(Server::class),
             Mockery::type(BackupDestination::class),
             Mockery::type(BackupPlan::class),
-            Mockery::on(fn (Backup $b): bool => $b->id === $backup->id)
+            Mockery::on(fn (Backup $b): bool => $b->id === $backup->id),
+            Mockery::type('int')
         )
-        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
             $queued->update([
                 'status' => BackupStatus::COMPLETED,
                 'snapshot_id' => 'snap-456',
@@ -378,7 +379,7 @@ it('failure after the backup completes: marks the pre-created restore FAILED wit
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')
         ->once()
-        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
             $queued->update([
                 'status' => BackupStatus::COMPLETED,
                 'snapshot_id' => 'snap-456',
@@ -441,7 +442,7 @@ it('reaps exactly once for the target server before dispatching', function (): v
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('run')
         ->once()
-        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+        ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
             $queued->update([
                 'status' => BackupStatus::COMPLETED,
                 'snapshot_id' => 'snap-789',
@@ -650,7 +651,7 @@ describe('deployAfterRestore parameter', function (): void {
         $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')
             ->once()
-            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
                 $queued->update([
                     'status' => BackupStatus::COMPLETED,
                     'snapshot_id' => 'snap-fresh-deploy-false',
@@ -674,7 +675,7 @@ describe('deployAfterRestore parameter', function (): void {
         $runner = Mockery::mock(BackupRunner::class);
         $runner->shouldReceive('run')
             ->once()
-            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued): Backup {
+            ->andReturnUsing(function (Server $source, BackupDestination $destination, BackupPlan $plan, Backup $queued, ?int $restoreId = null): Backup {
                 $queued->update([
                     'status' => BackupStatus::COMPLETED,
                     'snapshot_id' => 'snap-fresh-deploy-true',

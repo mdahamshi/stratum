@@ -7,10 +7,13 @@ use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
 use App\Enums\ServerConnectionStatus;
+use App\Jobs\RunMigrationJob;
 use App\Jobs\RunRestoreJob;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
+use App\Models\BackupPlan;
+use App\Models\BackupRepository;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -18,6 +21,9 @@ use App\Models\User;
 use App\Services\Alerts\ExecutionAlerts;
 use App\Services\AuditLogger;
 use App\Services\Backup\BackupRepositoryProvisioner;
+use App\Services\Backup\BackupRunner;
+use App\Services\Backup\ComposeStagingEngine;
+use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Restore\RestoreRunner;
@@ -379,4 +385,547 @@ test('the canceled badge renders', function (): void {
         ->set('targetServerId', $this->target->id);
 
     $component->assertSee('Canceled');
+});
+if (! function_exists('cannedBackupExecutor')) {
+    function cannedBackupExecutor(
+        Server $server,
+        array &$executed,
+        array $overrides = [],
+    ): array {
+        $defaults = [
+            // docker ps -q
+            'docker_ps' => '',
+            // docker inspect --format '{{json .}}'
+            'docker_inspect' => '',
+            // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+            'image_inspect' => '',
+            // docker rm -f (cleanup)
+            'docker_rm' => new CommandResult(0, ''),
+            // restic cat config (probe) — docker launch succeeds; exit code comes from poll
+            'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
+            // restic init — docker launch succeeds; exit code comes from poll
+            'restic_init' => new CommandResult(0, 'init-container-id'),
+            // restic backup launch
+            'restic_backup_launch' => new CommandResult(0, 'container-id-123'),
+            // restic stats launch (for snapshotFootprint)
+            'restic_stats_launch' => new CommandResult(0, 'stats-container-id'),
+            // docker inspect state (polling - first call running, second stopped)
+            'docker_inspect_state_running' => '{"Running":true,"ExitCode":0}',
+            'docker_inspect_state_stopped' => '{"Running":false,"ExitCode":0}',
+            // probe container poll stopped state (non-zero triggers init)
+            'docker_inspect_probe_state_stopped' => '{"Running":false,"ExitCode":1}',
+            // init container poll stopped state (zero means init succeeded)
+            'docker_inspect_init_state_stopped' => '{"Running":false,"ExitCode":0}',
+            // docker logs for backup container
+            'docker_logs' => <<<'JSON'
+{"message_type":"status","total_files":10,"total_bytes":1024,"files_done":5,"bytes_done":512}
+{"message_type":"summary","snapshot_id":"abc123","files_new":5,"data_added":1024,"total_files_processed":15,"total_bytes_processed":2048}
+JSON,
+            // docker logs for stats container
+            'docker_restic_stats_logs' => '{}',
+            // docker rm -f (cleanup restic container)
+            'restic_cleanup' => new CommandResult(0, ''),
+            // restic snapshots launch
+            'restic_snapshots_launch' => new CommandResult(0, 'snapshots-container-id'),
+            // docker logs for snapshots
+            'docker_snapshots_logs' => '[]',
+            // docker rm -f snapshots container
+            'snapshots_cleanup' => new CommandResult(0, ''),
+            // staging dir cleanup
+            'staging_cleanup' => new CommandResult(0, ''),
+            // Debug knobs (default off): make the SECOND poll round trip of the dump
+            // container / the restic backup container throw TimeoutException, the way
+            // a flaky SSH session does. The poll loops catch it and retry, so the run
+            // still completes — but only if the heartbeat lands on that iteration too.
+            'dump_poll_times_out_once' => false,
+            'restic_poll_times_out_once' => false,
+            // integrity check (stratum-integrity-) — pg_restore --list sidecar
+            'integrity_poll_running' => '{"Running":true,"ExitCode":0}',
+            'integrity_poll_stopped' => '{"Running":false,"ExitCode":0}',
+        ];
+
+        $config = array_merge($defaults, $overrides);
+
+        $executor = Mockery::mock(ServerExecutor::class);
+
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
+                $executed[] = $command;
+
+                // RootTree prepare (uid/gid probes + root-container boundary)
+                if ($command === 'id -u') {
+                    return new CommandResult(0, "1000\n");
+                }
+
+                if ($command === 'id -g') {
+                    return new CommandResult(0, "1000\n");
+                }
+
+                if (str_contains($command, '--entrypoint sh')) {
+                    return new CommandResult(0, '');
+                }
+
+                // docker ps -q
+                if (str_starts_with($command, 'docker ps -q')) {
+                    return new CommandResult(0, $config['docker_ps']);
+                }
+
+                // docker run -d for dump containers (must come before generic docker inspect)
+                if (str_starts_with($command, 'docker run -d --name stratum-dump-')) {
+                    return new CommandResult(0, 'dump-container-id');
+                }
+
+                // docker inspect state for dump container (polling) - must come before generic docker inspect
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-dump-')) {
+                    static $dumpPoll = 0;
+                    $dumpPoll++;
+                    if ($config['dump_poll_never_exits'] ?? false) {
+                        return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                    }
+
+                    if ($config['dump_poll_times_out_once'] ?? false) {
+                        // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
+                        if ($dumpPoll === 2) {
+                            throw new TimeoutException('SSH command timed out: '.$command);
+                        }
+
+                        return new CommandResult(0, '{"Running":'.($dumpPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
+                    }
+
+                    if ($dumpPoll === 1) {
+                        return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                    }
+
+                    return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+                }
+
+                // docker logs for dump container
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
+                    return new CommandResult(0, '');
+                }
+
+                // test -f for dump file verification
+                if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
+                    return new CommandResult(0, "OK\n");
+                }
+
+                // docker rm -f for dump containers
+                if (str_starts_with($command, 'docker rm -f stratum-dump-')) {
+                    return $config['docker_rm'];
+                }
+
+                // docker rm -f for integrity check containers (pre-launch cleanup)
+                if (str_starts_with($command, 'docker rm -f stratum-integrity-')) {
+                    return $config['docker_rm'];
+                }
+
+                // docker run -d for integrity check containers (pg_restore --list sidecar)
+                if (str_starts_with($command, 'docker run -d --name stratum-integrity-')) {
+                    return new CommandResult(0, 'integrity-container-id');
+                }
+
+                // docker inspect state for integrity check containers (polling) - must come before generic docker inspect
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-integrity-')) {
+                    static $cannedIntegrityPoll = 0;
+                    $cannedIntegrityPoll++;
+                    if ($cannedIntegrityPoll === 1) {
+                        return new CommandResult(0, $config['integrity_poll_running']);
+                    }
+
+                    return new CommandResult(0, $config['integrity_poll_stopped']);
+                }
+
+                // docker logs for integrity check containers
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-integrity-')) {
+                    return new CommandResult(0, '');
+                }
+
+                // docker kill — the poll-loop timeout cleanup
+                if (str_starts_with($command, 'docker kill ')) {
+                    return new CommandResult(0, '');
+                }
+
+                // docker inspect --format '{{json .}}' for container detection (exact format, not .State)
+                if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
+                    return new CommandResult(0, $config['docker_inspect']);
+                }
+
+                // docker image inspect --format '{{.Id}} {{json .RepoDigests}}'
+                if (str_starts_with($command, "docker image inspect --format '{{.Id}} {{json .RepoDigests}}'")) {
+                    return new CommandResult(0, $config['image_inspect']);
+                }
+
+                // restic cat config (probe)
+                if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
+                    return $config['restic_cat_config'];
+                }
+
+                // restic init
+                if (str_contains($command, 'restic/restic') && str_contains($command, 'init')) {
+                    return $config['restic_init'];
+                }
+
+                // restic backup launch
+                if (str_contains($command, 'restic/restic') && str_contains($command, 'backup --json')) {
+                    return $config['restic_backup_launch'];
+                }
+
+                // restic stats launch (for snapshotFootprint)
+                if (str_contains($command, 'restic/restic') && str_contains($command, 'stats') && str_contains($command, '--mode raw-data') && str_contains($command, '--json')) {
+                    return $config['restic_stats_launch'];
+                }
+
+                // docker inspect state for probe/init containers (stratum-restic-init-)
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-init-')) {
+                    static $initPoll = 0;
+                    $initPoll++;
+                    if ($initPoll === 1) {
+                        return new CommandResult(0, $config['docker_inspect_state_running']);
+                    }
+                    if ($initPoll === 2) {
+                        return new CommandResult(0, $config['docker_inspect_probe_state_stopped']);
+                    }
+                    if ($initPoll === 3) {
+                        return new CommandResult(0, $config['docker_inspect_state_running']);
+                    }
+
+                    return new CommandResult(0, $config['docker_inspect_init_state_stopped']);
+                }
+
+                // restic snapshots (snapshotPaths)
+                if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
+                    return $config['restic_snapshots_launch'] ?? new CommandResult(0, 'snapshots-container-id');
+                }
+
+                // docker inspect state for snapshots container (polling) - must come before generic restic-
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-snap-')) {
+                    static $snapPoll = 0;
+                    $snapPoll++;
+                    if ($snapPoll === 1) {
+                        return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                    }
+
+                    return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+                }
+
+                // docker logs for snapshots container - must come before generic restic-
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-snap-')) {
+                    return new CommandResult(0, $config['docker_snapshots_logs'] ?? '[]');
+                }
+
+                // docker rm -f snapshots container - must come before generic restic-
+                if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
+                    return $config['snapshots_cleanup'] ?? new CommandResult(0, '');
+                }
+
+                // docker inspect state for stats container (polling) - must come before generic restic-
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-stats-')) {
+                    static $statsPoll = 0;
+                    $statsPoll++;
+                    if ($config['stats_poll_never_exits'] ?? false) {
+                        return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                    }
+                    if ($statsPoll === 1) {
+                        return new CommandResult(0, '{"Running":true,"ExitCode":0}');
+                    }
+
+                    return new CommandResult(0, '{"Running":false,"ExitCode":0}');
+                }
+
+                // docker logs for stats container - must come before generic restic-
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-stats-')) {
+                    return new CommandResult(0, $config['docker_restic_stats_logs'] ?? '{}');
+                }
+
+                // docker rm -f stats container - must come before generic restic-
+                if (str_contains($command, 'docker rm -f stratum-restic-stats-')) {
+                    return $config['restic_cleanup'] ?? new CommandResult(0, '');
+                }
+
+                // docker logs for probe/init containers (stratum-restic-init-) - must come before generic restic-
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-init-')) {
+                    return new CommandResult(0, '');
+                }
+
+                // docker inspect state for backup/restic containers (polling)
+                if (str_contains($command, 'docker inspect --format') && str_contains($command, 'stratum-restic-')) {
+                    static $resticPoll = 0;
+                    $resticPoll++;
+                    if ($config['restic_poll_times_out_once'] ?? false) {
+                        // Poll 1: running. Poll 2: the SSH session drops. Poll 3: stopped.
+                        if ($resticPoll === 2) {
+                            throw new TimeoutException('SSH command timed out: '.$command);
+                        }
+
+                        return new CommandResult(0, '{"Running":'.($resticPoll === 1 ? 'true' : 'false').',"ExitCode":0}');
+                    }
+
+                    if ($resticPoll === 1) {
+                        return new CommandResult(0, $config['docker_inspect_state_running']);
+                    }
+
+                    return new CommandResult(0, $config['docker_inspect_state_stopped']);
+                }
+
+                // docker logs
+                if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-restic-')) {
+                    return new CommandResult(0, $config['docker_logs']);
+                }
+
+                // docker rm -f restic container
+                if (str_contains($command, 'docker rm -f stratum-restic-')) {
+                    return $config['restic_cleanup'];
+                }
+
+                // staging dir cleanup
+                if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
+                    return new CommandResult(0, '');
+                }
+
+                // compose staging dir mkdir
+                if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
+                    return new CommandResult(0, '');
+                }
+
+                // dumps staging dir mkdir (pre-create before dump containers)
+                if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
+                    return new CommandResult(0, '');
+                }
+
+                // compose staging dir cleanup
+                if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
+                    return new CommandResult(0, '');
+                }
+
+                // compose: test -f for compose files and .env (source check)
+                if (str_starts_with($command, 'test -f ') && (str_contains($command, '/home/user/') || str_contains($command, '.env')) && ! str_contains($command, '/compose/')) {
+                    return new CommandResult(0, "OK\n");
+                }
+
+                // compose: test -f for verify on staging destination
+                if (str_starts_with($command, 'test -f ') && str_contains($command, '/compose/') && str_contains($command, '&& echo OK')) {
+                    return new CommandResult(0, "OK\n");
+                }
+
+                // compose: cat for compose files and .env (source read)
+                if (str_starts_with($command, 'cat ') && (str_contains($command, '/home/user/') || str_contains($command, '.env'))) {
+                    if (str_ends_with($command, ".env'")) {
+                        return new CommandResult(0, "POSTGRES_PASSWORD=secret\n");
+                    }
+
+                    return new CommandResult(0, "version: '3'\nservices:\n  app:\n    image: nginx\n");
+                }
+
+                // compose: base64 write to staging destination
+                if (str_contains($command, 'base64 -d >') && str_contains($command, '/compose/')) {
+                    return new CommandResult(0, '');
+                }
+
+                throw new RuntimeException("Unexpected command: {$command}");
+            });
+
+        $executor->shouldReceive('disconnect')
+            ->zeroOrMoreTimes()
+            ->with(Mockery::type(Server::class));
+
+        return [$executor];
+    }
+}
+test('canceling during the fresh-mode backup aborts it, fails the backup row with the cancel note, and cancels the restore', function (): void {
+    Queue::fake();
+
+    // Free the unique (target_server_id) slot occupied by the beforeEach row.
+    $this->restore->update(['status' => RestoreStatus::CANCELED, 'completed_at' => now()]);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $this->source->id,
+        'path' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $this->source->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'plan_id' => $plan->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => [
+            'db_dumps' => [],
+            'snapshot' => null,
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $executed = [];
+    [$cannedExecutor] = cannedBackupExecutor($this->source, $executed);
+
+    $flippingExecutor = new class($cannedExecutor, $restore) implements ServerExecutor
+    {
+        private bool $flipped = false;
+
+        public function __construct(
+            private ServerExecutor $inner,
+            private Restore $restore,
+        ) {}
+
+        public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+        {
+            if (! $this->flipped
+                && str_contains($command, 'docker inspect --format')
+                && str_contains($command, 'stratum-restic-')
+                && ! str_contains($command, 'stratum-restic-init-')
+                && ! str_contains($command, 'stratum-restic-snap-')
+                && ! str_contains($command, 'stratum-restic-stats-')) {
+                $this->restore->update(['status' => RestoreStatus::CANCELED, 'completed_at' => now()]);
+                $this->flipped = true;
+            }
+
+            return $this->inner->execute($server, $command, $timeoutSeconds);
+        }
+
+        public function disconnect(Server $server): void
+        {
+            $this->inner->disconnect($server);
+        }
+    };
+
+    $rootTree = new RootTree($flippingExecutor);
+    $runner = new BackupRunner(
+        $flippingExecutor,
+        new ResticRepository,
+        new DatabaseDumpEngine($flippingExecutor),
+        new ComposeStagingEngine($flippingExecutor),
+        new ResticWrapper($flippingExecutor),
+        app(AuditLogger::class),
+        rootTree: $rootTree,
+    );
+
+    (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
+
+    $backup->refresh();
+    $restore->refresh();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and(json_encode($backup->manifest))->toContain('canceled')
+        ->and($restore->status)->toBe(RestoreStatus::CANCELED)
+        ->and($restore->error)->toBeNull();
+
+    Queue::assertNotPushed(RunRestoreJob::class);
+    expect(Deployment::count())->toBe(0);
+});
+
+test('a genuine backup failure still fails the restore (the cancel distinction holds)', function (): void {
+    Queue::fake();
+
+    // Free the unique (target_server_id) slot occupied by the beforeEach row.
+    $this->restore->update(['status' => RestoreStatus::CANCELED, 'completed_at' => now()]);
+
+    $destination = BackupDestination::factory()->create(['user_id' => $this->user->id]);
+    $repository = BackupRepository::factory()->create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $this->source->id,
+        'path' => 'test/repo',
+        'repository_password' => 'password123',
+    ]);
+    $this->source->update(['preferred_backup_destination_id' => $destination->id]);
+
+    $plan = BackupPlan::factory()->create([
+        'server_id' => $this->source->id,
+        'finalized_at' => now(),
+        'blocked_reason' => null,
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'plan_id' => $plan->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::QUEUED,
+        'snapshot_id' => null,
+        'started_at' => null,
+        'completed_at' => null,
+        'manifest' => [
+            'db_dumps' => [],
+            'snapshot' => null,
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::QUEUED,
+        'restore_databases' => true,
+        'restore_persistent' => true,
+        'deploy_after_restore' => true,
+        'started_at' => null,
+        'completed_at' => null,
+    ]);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('run')
+        ->once()
+        ->andThrow(new RuntimeException('destination connection refused'));
+
+    Log::shouldReceive('error')
+        ->once()
+        ->with(Mockery::type('string'), Mockery::type('array'));
+
+    try {
+        (new RunMigrationJob($this->source->id, $this->target->id, $backup->id, $restore->id))->handle($runner);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toBe('destination connection refused');
+    }
+
+    expect($backup->fresh()->status)->toBe(BackupStatus::FAILED)
+        ->and($restore->fresh()->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->fresh()->error)->toContain('destination connection refused');
+
+    Queue::assertNotPushed(RunRestoreJob::class);
+});
+
+test('the reaper does not touch a CANCELED restore row', function (): void {
+    config(['restore.reap_threshold_seconds' => 2, 'backup.max_run_seconds' => 10]);
+
+    $server = Server::factory()->create();
+
+    $completedAt = now()->subHour();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'target_server_id' => $server->id,
+        'status' => RestoreStatus::CANCELED,
+        'completed_at' => $completedAt,
+    ]);
+    $restore->forceFill(['created_at' => now()->subHours(3)])->saveQuietly();
+
+    $reaped = app(StaleInFlightRestoreReaper::class)->reap($server);
+
+    $restore->refresh();
+
+    expect($reaped)->toBe(0)
+        ->and($restore->status)->toBe(RestoreStatus::CANCELED)
+        ->and($restore->completed_at->getTimestamp())->toBe($completedAt->getTimestamp());
 });
