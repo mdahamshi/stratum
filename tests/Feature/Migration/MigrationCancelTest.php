@@ -30,6 +30,7 @@ use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Restore\StaleInFlightRestoreReaper;
 use App\Services\Shared\RootTree;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
@@ -198,8 +199,13 @@ test('a non-owner cannot cancel', function (): void {
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $otherServer]);
 
-    // Silent ownership rejection: no exception, row untouched, no audit row.
-    $component->call('cancelMigration', $this->restore->id);
+    $instance = $component->instance();
+
+    // Mutating action surfaces 403 (not a silent close) per docs/ui-foundations.md § Authorization.
+    $component->call('cancelMigration', $this->restore->id)->assertForbidden();
+
+    expect(fn () => $instance->cancelMigration($this->restore->id, app(AuditLogger::class)))
+        ->toThrow(AuthorizationException::class);
 
     $this->restore->refresh();
 
@@ -229,8 +235,13 @@ test('a user owning the source but not the target cannot cancel', function (): v
     // Acting as the source owner: source leg passes, target leg rejects.
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // Silent ownership rejection: no exception, row untouched, no audit row.
-    $component->call('cancelMigration', $restore->id);
+    $instance = $component->instance();
+
+    // Mutating action surfaces 403 (not a silent close) per docs/ui-foundations.md § Authorization.
+    $component->call('cancelMigration', $restore->id)->assertForbidden();
+
+    expect(fn () => $instance->cancelMigration($restore->id, app(AuditLogger::class)))
+        ->toThrow(AuthorizationException::class);
 
     $restore->refresh();
 

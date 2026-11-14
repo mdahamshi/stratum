@@ -456,7 +456,10 @@ new #[Title('Migrate')] class extends Component {
             return null;
         }
 
-        // Authorization via RestorePolicy (view ability) — covers source + target ownership
+        // Display filter only: a computed returning null for a foreign row keeps it
+        // out of the UI; this is NOT an authorization failure (no 403). See
+        // docs/ui-foundations.md § Authorization — the 403 contract applies to
+        // mutating actions, not to render-path computed properties.
         if (!Auth::user()?->can('view', $restore)) {
             return null;
         }
@@ -495,12 +498,10 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // Authorization via RestorePolicy (update ability) — covers source + target ownership
-        if (!Auth::user()?->can('update', $restore)) {
-            $this->closeCancelModal();
-
-            return;
-        }
+        // Mutating action: surface 403 for a foreign restore (never a silent close)
+        // per docs/ui-foundations.md § Authorization. RestorePolicy::update covers
+        // source + target ownership.
+        $this->authorize('update', $restore);
 
         if ($target === null && $restore->targetServer instanceof Server) {
             $target = $restore->targetServer;

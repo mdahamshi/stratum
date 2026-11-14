@@ -1017,3 +1017,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-998 The network pre-creation tolerates a name conflict and distinguishes inspect failures
 - 2026-11-14 task-999 A missing binds key resolves the flag conservatively
 - 2026-11-14 task-1000 The stage's probe comment matches its throwing behavior
+- 2026-11-14 task-1001 cancelMigration surfaces 403 for a foreign restore instead of closing silently
