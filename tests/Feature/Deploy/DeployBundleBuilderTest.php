@@ -1064,6 +1064,48 @@ describe('DeployBundleBuilder::stage RootTree routing', function (): void {
         $rootTreeMoves = array_filter($commands, fn (string $c): bool => str_contains($c, 'docker run') && str_contains($c, 'mv '));
         expect($rootTreeMoves)->toBe([]);
     });
+
+    it('throws RuntimeException with exact message when RootTree::move returns false', function (): void {
+        $server = mockServer();
+        $project = buildProject();
+
+        $commands = [];
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands) {
+                $commands[] = $cmd;
+
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                // prepareAll root-container command
+                if (str_contains($cmd, 'docker run') && str_contains($cmd, 'chown') && str_contains($cmd, 'mkdir -p')) {
+                    return new CommandResult(0, '', '');
+                }
+                // conditional move command - echo MOVE to trigger RootTree::move
+                if (str_contains($cmd, 'echo MOVE')) {
+                    return new CommandResult(0, "MOVE\n", '');
+                }
+                // RootTree::move docker command - FAIL here
+                if (str_contains($cmd, 'docker run') && str_contains($cmd, 'mv ')) {
+                    return new CommandResult(1, '', 'mv: cannot move: permission denied');
+                }
+
+                // All other commands succeed
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+
+        expect(fn () => $builder->stage($server, $project))
+            ->toThrow(
+                RuntimeException::class,
+                'deploy bundle stage failed for project test-project: root tree move failed'
+            );
+    });
 });
 
 describe('DeployBundleBuilder::stage external networks', function (): void {
