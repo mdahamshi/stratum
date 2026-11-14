@@ -666,6 +666,12 @@ test('stale storage rows render the classification data_nature and tier labels w
     expect($html)->toContain('Explicit');   // Tier::EXPLICIT label
     // The format is "Persistent / Explicit" with font-mono text-xs text-zinc-500
     expect($html)->toContain('Persistent / Explicit');
+
+    // The classification line in the stale-item row carries the mono provenance treatment.
+    $xpath = serversShowStorageRowsXPath($html);
+    $classificationDivs = $xpath->query('//tr[@data-test="stale-item"]//div[normalize-space(.)="Persistent / Explicit"]');
+    expect($classificationDivs->length)->toBe(1);
+    expect($classificationDivs->item(0)?->getAttribute('class'))->toContain('font-mono');
 });
 
 test('a DISCOVERING server renders the sticky in-flight bar with correct label', function (): void {
