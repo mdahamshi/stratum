@@ -211,6 +211,37 @@ test('a non-owner cannot cancel', function (): void {
     ]);
 });
 
+test('a user owning the source but not the target cannot cancel', function (): void {
+    $otherUser = User::factory()->create();
+    $foreignTarget = Server::factory()->create([
+        'user_id' => $otherUser->id,
+        'name' => 'Foreign Target Server',
+        'connection_status' => ServerConnectionStatus::CONNECTED,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $foreignTarget->id,
+        'status' => RestoreStatus::QUEUED,
+    ]);
+
+    // Acting as the source owner: source leg passes, target leg rejects.
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Silent ownership rejection: no exception, row untouched, no audit row.
+    $component->call('cancelMigration', $restore->id);
+
+    $restore->refresh();
+
+    expect($restore->status)->toBe(RestoreStatus::QUEUED);
+
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::RESTORE_RUN->value,
+        'resource_id' => $restore->id,
+    ]);
+});
+
 test('confirmCancelMigration with a foreign restore id sets the id but the computed returns null', function (): void {
     $otherUser = User::factory()->create();
     $otherServer = Server::factory()->create([

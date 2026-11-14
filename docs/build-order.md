@@ -1003,3 +1003,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-984 Pin the mixed-move-flags flag-write arm
 - 2026-11-14 task-985 Pin the sweeper's PENDING/RUNNING-deployment arm
 - 2026-11-14 task-986 Pin staleness dominating the deploy-source classification arms
+- 2026-11-14 task-987 Pin RestorePolicy's target-server ownership leg
