@@ -997,3 +997,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-976 Document the stale exemption in the deploy-source contract (backup-model §6.1, ADR 0005) and qualify the sweeper docblocks
 - 2026-11-14 task-977 The group-row pattern section acknowledges its screen-reader limitation
 - 2026-11-14 task-978 Scope general.md's styling-assertion rule: color-mapping pins are sanctioned
+- 2026-11-14 task-981 Pin RootTree::move's failure logging

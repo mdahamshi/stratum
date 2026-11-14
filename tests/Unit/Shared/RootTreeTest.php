@@ -5,6 +5,7 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Shared\RootTree;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class);
@@ -330,6 +331,12 @@ it('move runs the root-container move command with provided uid/gid (skips id pr
 });
 
 it('move returns false on a non-zero exit', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree move failed', Mockery::on(function (array $context): bool {
+        return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4';
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
 
     expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
@@ -342,6 +349,12 @@ it('move returns false on a non-zero exit with provided uid/gid', function (): v
 });
 
 it('move swallows throwables and returns false', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree move failed', Mockery::on(function (array $context): bool {
+        return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4';
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
 
     expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
