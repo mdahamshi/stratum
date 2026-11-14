@@ -1217,8 +1217,68 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));
         expect($importCalls)->toBeEmpty();
     });
-});
 
+    it('throws could not be resolved when ps -q returns empty', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, '', ''); // ps -q empty
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'could not be resolved');
+    });
+
+    it('throws could not be resolved when inspect returns empty', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+        $executor->responses[] = new CommandResult(0, '', ''); // inspect empty
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'could not be resolved');
+    });
+});
 describe('DatabaseImporter version-skew client container cleanup', function (): void {
     it('issues docker rm -f before rethrowing when the client container import throws', function (): void {
         $server = mockServerForImporter();
