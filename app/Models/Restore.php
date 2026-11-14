@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use Database\Factories\RestoreFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -126,5 +127,45 @@ class Restore extends Model
     public function deployments(): HasMany
     {
         return $this->hasMany(Deployment::class);
+    }
+
+    /**
+     * Scope to find restores that have a SUCCEEDED deployment with binds_restore_tree true or null.
+     * These restores cannot have their trees deleted/swept because a deployed stack may still use them.
+     *
+     * @param  Builder<Restore>  $query
+     * @return Builder<Restore>
+     */
+    public function scopeHasSucceededDeployment(Builder $query): Builder
+    {
+        return $query->whereHas('deployments', function ($q) {
+            $q->where('status', DeploymentStatus::SUCCEEDED)
+                ->where(function ($q2) {
+                    $q2->where('binds_restore_tree', true)
+                        ->orWhereNull('binds_restore_tree');
+                });
+        });
+    }
+
+    /**
+     * Check if this restore has a SUCCEEDED deployment with binds_restore_tree true or null.
+     * Uses the loaded deployments relationship if available, otherwise queries the database.
+     */
+    public function hasSucceededDeployment(): bool
+    {
+        if ($this->relationLoaded('deployments')) {
+            return $this->deployments->contains(function ($deployment) {
+                return $deployment->status === DeploymentStatus::SUCCEEDED
+                    && $deployment->binds_restore_tree !== false;
+            });
+        }
+
+        return $this->deployments()
+            ->where('status', DeploymentStatus::SUCCEEDED)
+            ->where(function ($q) {
+                $q->where('binds_restore_tree', true)
+                    ->orWhereNull('binds_restore_tree');
+            })
+            ->exists();
     }
 }

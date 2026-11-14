@@ -3,7 +3,6 @@
 namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
-use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Models\Server;
@@ -64,13 +63,7 @@ class RestoreTreeSweeper
                     ->all(),
                 Restore::executingOn($s)
                     ->where('status', RestoreStatus::COMPLETED)
-                    ->whereHas('deployments', fn ($query) => $query
-                        ->where('status', DeploymentStatus::SUCCEEDED)
-                        ->where(function ($q) {
-                            $q->where('binds_restore_tree', true)
-                                ->orWhereNull('binds_restore_tree');
-                        })
-                    )
+                    ->hasSucceededDeployment()
                     ->whereNotNull('target_path')
                     ->pluck('target_path')
                     ->map(fn (string $path) => rtrim($path, '/'))
