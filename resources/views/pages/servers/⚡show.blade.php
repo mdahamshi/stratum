@@ -407,22 +407,7 @@ new #[Title('Server')] class extends Component {
     #[Computed]
     public function staleItems(): Collection
     {
-        $exclusionSet = $this->exclusionSet;
-
-        return $this->server
-            ->storageItems()
-            ->with(['application', 'classifications'])
-            ->staleForDisplay()
-            ->orderBy('mount_path')
-            ->get()
-            ->filter(function (StorageItem $item) use ($exclusionSet): bool {
-                if ($item->application !== null && $exclusionSet->excludes($item->application)) {
-                    return false;
-                }
-
-                return true;
-            })
-            ->values();
+        return $this->server->staleItemsForDisplay($this->exclusionSet, ['application', 'classifications']);
     }
 
     /**

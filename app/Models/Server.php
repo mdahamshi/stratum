@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ServerConnectionStatus;
+use App\Services\Backup\BackupExclusionSet;
 use Database\Factories\ServerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
@@ -71,6 +72,39 @@ class Server extends Model
     public function storageItems(): HasMany
     {
         return $this->hasMany(StorageItem::class);
+    }
+
+    /**
+     * Stale storage items for display, filtered by the given exclusion set.
+     *
+     * Runs the shared stale-for-display query plus the residual exclusion
+     * filter (archived applications and backup-excluded applications) so both
+     * the show and plan pages delegate to a single home. Eager-load relations
+     * may be passed via $with to preserve each call site's loading delta.
+     *
+     * @param  array<int, string>  $with
+     * @return Collection<int, StorageItem>
+     */
+    public function staleItemsForDisplay(BackupExclusionSet $set, array $with = []): Collection
+    {
+        $query = $this->storageItems();
+
+        if ($with !== []) {
+            $query->with($with);
+        }
+
+        return $query
+            ->staleForDisplay()
+            ->orderBy('mount_path')
+            ->get()
+            ->filter(function (StorageItem $item) use ($set): bool {
+                if ($item->application !== null && $set->excludes($item->application)) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->values();
     }
 
     /** @return HasMany<BackupPlan, $this> */

@@ -1007,3 +1007,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-988 Assert the stale-row classification line's mono classes (or drop the comment's claim)
 - 2026-11-14 task-989 The heading-row pins also assert the dark-mode class
 - 2026-11-14 task-990 Pin the staleForDisplay scope's is_not_backable decision
+- 2026-11-14 task-991 One Server-side home for the stale display membership (both computeds delegate)
