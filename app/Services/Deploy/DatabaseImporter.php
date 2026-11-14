@@ -313,9 +313,17 @@ final class DatabaseImporter
                         throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
                     }
 
-                    $inspectCmd = 'docker inspect --format '.ShellQuote::quote('{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}').' '.ShellQuote::quote($containerId);
+                    $inspectCmd = 'docker inspect --format '.ShellQuote::quote('{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}').' '.ShellQuote::quote($containerId);
                     $inspectResult = $this->executor->execute($target, $inspectCmd, self::READINESS_CHECK_TIMEOUT);
-                    $network = trim($inspectResult->stdout);
+                    $lines = explode("\n", $inspectResult->stdout);
+                    $network = '';
+                    foreach ($lines as $line) {
+                        $trimmed = trim($line);
+                        if ($trimmed !== '') {
+                            $network = $trimmed;
+                            break;
+                        }
+                    }
                     if ($inspectResult->failed() || $network === '') {
                         throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
                     }

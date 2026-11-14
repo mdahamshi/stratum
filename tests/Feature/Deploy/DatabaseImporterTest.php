@@ -1106,6 +1106,40 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         expect($clientContainerCmd)->toContain("--network 'custom-net'");
     });
 
+    it('resolves the first network when a db service joins several', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        queueVersionSkewResponses($executor, 'custom-net'.chr(10).'stratum-1-test-project_default');
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        $clientContainerCmd = null;
+        foreach ($commands as $cmd) {
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+                $clientContainerCmd = $cmd;
+            }
+        }
+        expect($clientContainerCmd)->not->toBeNull();
+        expect($clientContainerCmd)->toContain("--network 'custom-net'");
+    });
+
     it('supplies the database password to the version-skew client container', function (): void {
         $server = mockServerForImporter();
         $project = buildImporterProject([

@@ -1030,3 +1030,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1011 The version-skew client container supplies the database password to pg_restore
 - 2026-11-14 task-1012 The import's unresolvable-network throw arm is pinned by named tests
 - 2026-11-14 task-1013 One canned-sequence helper for the version-skew import tests
+- 2026-11-14 task-1014 The import's network resolution takes the first network when a db service joins several
