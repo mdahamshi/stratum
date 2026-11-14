@@ -133,16 +133,27 @@ final class DeploySourceRequirement
     /**
      * Whether a plan item requires a user-provided deploy source path.
      *
-     * Auto-resolvable (no user source needed): data_nature REGENERATABLE or
-     * DERIVED — the deploy creates an empty system directory and the app
-     * rebuilds it. All other natures (PERSISTENT, UNRESOLVED, NOT_BACKABLE)
-     * require a user source. A null classification is treated as persistent
-     * (task-895 convention) and therefore requires a user source; a dangling
+     * Auto-resolvable (no user source needed):
+     * - data_nature REGENERATABLE or DERIVED — the deploy creates an empty
+     *   system directory and the app rebuilds it
+     * - storageItem is_stale = true — the mount no longer exists on the host,
+     *   so demanding its location is meaningless (mirrors the wizard's stale
+     *   filter in deploySourceItems)
+     * All other natures (PERSISTENT, UNRESOLVED, NOT_BACKABLE) require a user
+     * source. A null classification is treated as persistent (task-895
+     * convention) and therefore requires a user source; a dangling
      * classification_id resolves to the same null via the FK's nullOnDelete, so
      * the two states are indistinguishable at load time.
      */
     public function requiresUserDeploySource(BackupPlanItem $item): bool
     {
+        $storageItem = $item->storageItem;
+
+        // Stale mounts no longer exist on the host; no user source is meaningful
+        if ($storageItem !== null && $storageItem->is_stale) {
+            return false;
+        }
+
         $classification = $item->classification;
 
         if ($classification === null) {

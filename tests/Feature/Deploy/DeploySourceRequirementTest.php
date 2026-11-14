@@ -247,6 +247,30 @@ it('a classification deleted after the item was created still requires a user de
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
 });
 
+it('returns false for a stale PERSISTENT item (stale items need no user deploy source)', function (): void {
+    $item = classifiedItem(DataNature::PERSISTENT, [
+        'storage' => ['is_stale' => true],
+    ]);
+
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
+});
+
+it('returns true for a non-stale PERSISTENT item (non-stale behavior unchanged)', function (): void {
+    $item = classifiedItem(DataNature::PERSISTENT, [
+        'storage' => ['is_stale' => false],
+    ]);
+
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeTrue();
+});
+
+it('returns false for a stale REGENERATABLE item (stale items stay auto-resolved)', function (): void {
+    $item = classifiedItem(DataNature::REGENERATABLE, [
+        'storage' => ['is_stale' => true],
+    ]);
+
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
+});
+
 it('does not grow query count with item count (N+1 discriminator)', function (): void {
     $makePlan = function (int $n): BackupPlan {
         $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
