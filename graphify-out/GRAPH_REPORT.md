@@ -1,17 +1,17 @@
 # Graph Report - stratum  (2026-11-14)
 
 ## Corpus Check
-- 1076 files · ~802,287 words
+- 1076 files · ~802,342 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 10661 nodes · 26476 edges · 522 communities (316 shown, 206 thin omitted)
+- 10661 nodes · 26477 edges · 522 communities (316 shown, 206 thin omitted)
 - Extraction: 87% EXTRACTED · 13% INFERRED · 0% AMBIGUOUS · INFERRED: 3340 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b8a4df18`
+- Built from commit: `97fdf3da`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1784,8 +1784,8 @@ Cohesion: 0.07
 Nodes (16): BackupPlan, RecoveryScore, ReportSnapshotBuilder, {closure#21}(), {closure#100}(), {closure#1}(), {closure#2}(), {closure#10}() (+8 more)
 
 ### Community 536 - "serversShowStorageRowsXPath"
-Cohesion: 0.50
-Nodes (3): {closure#30}(), {closure#80}(), serversShowStorageRowsXPath()
+Cohesion: 0.40
+Nodes (4): {closure#29}(), {closure#30}(), {closure#80}(), serversShowStorageRowsXPath()
 
 ## Ambiguous Edges - Review These
 - `Shared Head Partial (links favicons)` → `Apple Touch Icon (Laravel brand mark)`  [AMBIGUOUS]
@@ -1795,7 +1795,7 @@ Nodes (3): {closure#30}(), {closure#80}(), serversShowStorageRowsXPath()
 
 ## Knowledge Gaps
 - **716 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+711 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4057 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4056 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **206 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
