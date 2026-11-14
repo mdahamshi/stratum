@@ -337,13 +337,7 @@ final class DatabaseImporter
                     // behind by a previous (e.g. SSH-partitioned) run, so the
                     // subsequent `docker run --name` does not collide. Only a named
                     // container can be targeted; anonymous containers are skipped.
-                    if ($containerName !== null) {
-                        try {
-                            $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
-                        } catch (\Throwable) {
-                            // Swallow: pre-cleanup is best-effort.
-                        }
-                    }
+                    $this->removeClientContainer($target, $containerName);
 
                     $cmd = 'docker run --rm'
                         .($containerName !== null ? ' --name '.ShellQuote::quote($containerName) : '')
@@ -365,15 +359,7 @@ final class DatabaseImporter
                         // Best-effort cleanup of the named client container on a
                         // throw (typically the SSH timeout case): only a named
                         // container can be targeted.
-                        if ($containerName !== null) {
-                            try {
-                                $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
-                            } catch (\Throwable) {
-                                // Swallow: cleanup is best-effort.
-                            }
-                        } else {
-                            // anonymous container, cleanup impossible — the import proceeds exactly as before the naming
-                        }
+                        $this->removeClientContainer($target, $containerName);
 
                         throw $e;
                     }
@@ -400,6 +386,26 @@ final class DatabaseImporter
         if ($result->failed()) {
             $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
             throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
+        }
+    }
+
+    /**
+     * Best-effort removal of a named client container.
+     *
+     * Returns immediately when $containerName is null (anonymous container,
+     * which cannot be targeted). Otherwise issues `docker rm -f` via the
+     * executor inside a try/catch that swallows any Throwable.
+     */
+    private function removeClientContainer(Server $target, ?string $containerName): void
+    {
+        if ($containerName === null) {
+            return;
+        }
+
+        try {
+            $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
+        } catch (\Throwable) {
+            // Swallow: cleanup is best-effort.
         }
     }
 

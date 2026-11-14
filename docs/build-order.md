@@ -1035,3 +1035,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1016 Drop resolveRestoreId's unused Server parameter
 - 2026-11-14 task-1017 Register the stratum-import- container-name prefix in StratumOwnedContainer
 - 2026-11-14 task-1018 The import's client-container run pre-cleans a stray of its own name
+- 2026-11-14 task-1019 One home for the import's rm-f client-container cleanup pair
