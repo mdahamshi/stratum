@@ -1781,7 +1781,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         ]);
 
         // Compose file with database service using the bind
-        $webComposeYaml = 'services:\\n  db:\\n    image: postgres:15\\n    volumes:\\n      - /data/app:/data/app\\n';
+        $webComposeYaml = "services:\n  db:\n    image: postgres:15\n    volumes:\n      - /data/app:/data/app\n";
 
         $this->backup->update([
             'manifest' => [
@@ -1813,7 +1813,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
         $executor->responses = [
             new CommandResult(0, $webComposeYaml, ''),
-            new CommandResult(0, 'FOO=bar\\n', ''),
+            new CommandResult(0, "FOO=bar\n", ''),
         ];
         $setup = createSuccessfulDeployer($executor);
         $deployer = $setup['deployer'];
@@ -1857,7 +1857,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         ]);
 
         // Compose file with database service using the bind
-        $webComposeYaml = 'services:\\n  db:\\n    image: postgres:15\\n    volumes:\\n      - /var/lib/postgresql/data:/var/lib/postgresql/data\\n';
+        $webComposeYaml = "services:\n  db:\n    image: postgres:15\n    volumes:\n      - /var/lib/postgresql/data:/var/lib/postgresql/data\n";
 
         $this->backup->update([
             'manifest' => [
@@ -1889,7 +1889,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
         $executor->responses = [
             new CommandResult(0, $webComposeYaml, ''),
-            new CommandResult(0, 'FOO=bar\\n', ''),
+            new CommandResult(0, "FOO=bar\n", ''),
         ];
         $setup = createSuccessfulDeployer($executor);
         $deployer = $setup['deployer'];
@@ -1904,6 +1904,70 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         expect($deployment)->not->toBeNull();
         expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
         expect($deployment->binds_restore_tree)->toBeTrue();
+    });
+
+    it('a database-bearing project with a move=false bind and empty db_dumps leaves binds_restore_tree null (planning-failure row)', function (): void {
+        // Application with a postgres image + data-dir bind (move=false); manifest
+        // has compose_files present but db_dumps EMPTY, so the databases[] gate
+        // cannot be the reason binds_restore_tree is true.
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Bind mount at postgres data directory -> move=false
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/var/lib/postgresql/data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        // Compose file with database service using the bind
+        $webComposeYaml = "services:\n  db:\n    image: postgres:15\n    volumes:\n      - /var/lib/postgresql/data:/var/lib/postgresql/data\n";
+
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->binds_restore_tree)->toBeNull();
     });
 
     it('sets binds_restore_tree=true when project array omits binds key entirely', function (): void {
