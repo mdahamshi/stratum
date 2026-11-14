@@ -1229,4 +1229,141 @@ describe('DeployBundleBuilder::stage external networks', function (): void {
         $networkCmds = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network')));
         expect($networkCmds)->toBe([]);
     });
+
+    it('(4) a compose declaring office-net: {external: {name: real-net}} creates real-net, not office-net', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'files' => [['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml']],
+            'env' => null,
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        $composeYaml = "services:\n  web:\n    image: nginx\nnetworks:\n  office-net:\n    external:\n      name: real-net\n";
+
+        $commands = [];
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands, $composeYaml) {
+                $commands[] = $cmd;
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_starts_with(trim($cmd), 'cat ')) {
+                    return new CommandResult(0, $composeYaml, '');
+                }
+                if (str_contains($cmd, 'docker network inspect')) {
+                    return new CommandResult(1, '', 'no such network');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        $builder->stage($server, $project);
+
+        $inspects = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network inspect')));
+        $creates = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network create')));
+
+        expect($inspects)->not->toBe([]);
+        foreach ($inspects as $cmd) {
+            expect($cmd)->toContain("'real-net'");
+        }
+        expect($creates)->not->toBe([]);
+        foreach ($creates as $cmd) {
+            expect($cmd)->toContain("'real-net'");
+        }
+
+        $officeNetNetworkCmds = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network') && str_contains($c, "'office-net'")));
+        expect($officeNetNetworkCmds)->toBe([]);
+    });
+
+    it('(5) two project files declaring the same external network produce exactly ONE inspect and ONE create', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'files' => [
+                ['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml'],
+                ['source' => '/restore/compose/docker-compose.override.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.override.yml'],
+            ],
+            'env' => null,
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        $composeYaml = "services:\n  web:\n    image: nginx\nnetworks:\n  office-net:\n    external: true\n";
+
+        $commands = [];
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands, $composeYaml) {
+                $commands[] = $cmd;
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_starts_with(trim($cmd), 'cat ')) {
+                    return new CommandResult(0, $composeYaml, '');
+                }
+                if (str_contains($cmd, 'docker network inspect')) {
+                    return new CommandResult(1, '', 'no such network');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        $builder->stage($server, $project);
+
+        $inspects = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network inspect')));
+        $creates = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network create')));
+
+        expect($inspects)->toHaveCount(1);
+        expect($creates)->toHaveCount(1);
+    });
+
+    it('(6) a create command exiting non-zero makes stage() throw', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'files' => [['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml']],
+            'env' => null,
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        $composeYaml = "services:\n  web:\n    image: nginx\nnetworks:\n  office-net:\n    external: true\n";
+
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use ($composeYaml) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_starts_with(trim($cmd), 'cat ')) {
+                    return new CommandResult(0, $composeYaml, '');
+                }
+                if (str_contains($cmd, 'docker network inspect')) {
+                    return new CommandResult(1, '', 'no such network');
+                }
+                if (str_contains($cmd, 'docker network create')) {
+                    return new CommandResult(1, '', 'create failed');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        expect(fn () => $builder->stage($server, $project))
+            ->toThrow(RuntimeException::class, 'deploy bundle stage failed for project test-project');
+    });
 });
