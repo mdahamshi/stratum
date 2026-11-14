@@ -1104,6 +1104,47 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         expect($clientContainerCmd)->toContain("--network 'custom-net'");
     });
 
+    it('supplies the database password to the version-skew client container', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+        $executor->responses[] = new CommandResult(0, 'custom-net', ''); // inspect network
+        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        $clientContainerCmd = null;
+        foreach ($commands as $cmd) {
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+                $clientContainerCmd = $cmd;
+            }
+        }
+        expect($clientContainerCmd)->not->toBeNull();
+        expect($clientContainerCmd)->toContain("-e PGPASSWORD='secret'");
+    });
+
     it('keeps the exec path when the target pg_restore matches the dump format', function (): void {
         $server = mockServerForImporter();
         $project = buildImporterProject([

@@ -328,6 +328,7 @@ final class DatabaseImporter
                     $cmd = 'docker run --rm'
                         .($containerName !== null ? ' --name '.ShellQuote::quote($containerName) : '')
                         .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=deploy'
+                        .' -e PGPASSWORD='.ShellQuote::quote($password)
                         .' --network '.ShellQuote::quote($network)
                         .' -v '.ShellQuote::quote($dumpDir).':'.ShellQuote::quote($dumpDir).':ro'
                         .' postgres:'.(int) $requiredMajor

@@ -1027,3 +1027,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1008 The 979 client container reaches the db service on any compose network topology
 - 2026-11-14 task-1009 The database import gets a real timeout and the throwaway client container cannot orphan
 - 2026-11-14 task-1010 The network-conflict test asserts the recorded create attempt
+- 2026-11-14 task-1011 The version-skew client container supplies the database password to pg_restore
