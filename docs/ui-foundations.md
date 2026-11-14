@@ -258,7 +258,7 @@ it's needed, don't rebuild ad hoc per phase:
   carry the "TIER via SOURCE: raw signal" format established in
   `.ai/rules/classification.md`. Render it consistently (e.g. monospace or a subtle
   distinct style) so a user learns to recognize "this is the system explaining itself"
-  at a glance.
+  at a glance. Enum label pairs (data_nature / tier) render in the same mono treatment as reason strings — the classification provenance register (landed with task-964).
 - **Script/code display block** — Phase 4's Disk Layout Advisor scripts need a
   monospace, syntax-highlighted, copyable code block. Build this once; it's likely
   reusable for other "show generated shell output" needs later (e.g. verification
