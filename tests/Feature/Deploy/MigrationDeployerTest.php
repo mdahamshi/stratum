@@ -1905,6 +1905,69 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
         expect($deployment->binds_restore_tree)->toBeTrue();
     });
+
+    it('sets binds_restore_tree=true when project array omits binds key entirely', function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+
+        $mockPlanner = Mockery::mock(DeploymentPlanner::class);
+        $mockPlanner->shouldReceive('build')->andReturn([
+            'deploy_root' => '/mnt/deploy',
+            'projects' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'slug' => 'web-app',
+                    'deploy_path' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-1-web-app',
+                    'compose_dir' => '/mnt/deploy/stratum-'.$this->targetServer->id.'-1-web-app/compose',
+                    'files' => [],
+                    'env' => null,
+                    'services' => [],
+                    'volumes' => [],
+                    'databases' => [],
+                    'error' => null,
+                ],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+
+        $bundle = Mockery::mock(DeployBundleBuilder::class);
+        $bundle->shouldReceive('stage')->andReturnNull();
+
+        $compose = new ComposeCommandBuilder;
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturnNull();
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $mockPlanner,
+            $bundle,
+            $importer,
+            $launcher,
+            new ComposeInputResolver
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->binds_restore_tree)->toBeTrue();
+    });
 });
 
 describe('MigrationDeployer::deploy - error handling', function (): void {

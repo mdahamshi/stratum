@@ -530,7 +530,7 @@ class MigrationDeployer
      *     files: list<array{source: string, destination: string}>,
      *     env: array{source: string, destination: string}|null,
      *     services: list<array{name: string, image: string, engine: string|null}>,
-     *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
+     *     binds?: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *     volumes: list<array{key: string, source: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, volume_keys: list<string>}>,
      * }  $project
@@ -544,12 +544,22 @@ class MigrationDeployer
         // dirname($db['dump_source']) (a path inside the restore tree) read-only into
         // each database service, and that override is applied to every compose invocation
         // including the final START, so the tree stays referenced for the stack's lifetime.
-        $bindsRestoreTree = false;
-        foreach ($project['binds'] as $bind) {
-            if ($bind['move'] === false) {
-                $bindsRestoreTree = true;
-                break;
+        // missing binds ⇒ conservative true; an empty binds array ⇒ false — nothing stays in the tree
+        $bindsRestoreTree = ! array_key_exists('binds', $project);
+        if (is_array($project['binds'] ?? null)) {
+            foreach ($project['binds'] as $bind) {
+                if ($bind['move'] === false) {
+                    $bindsRestoreTree = true;
+                    break;
+                }
             }
+        }
+
+        // Downstream stages (DeployBundleBuilder) require the binds key to exist; a
+        // planner that omits it is treated as having no binds for staging purposes
+        // (the conservative flag above already keeps the tree).
+        if (! is_array($project['binds'] ?? null)) {
+            $project['binds'] = [];
         }
 
         // Database-bearing projects bind the restore tree via the dump mount.
