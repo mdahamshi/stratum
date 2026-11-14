@@ -273,6 +273,55 @@ final class DatabaseImporter
 
         // Use if/else to avoid PHPStan match.alwaysTrue false positive
         if ($engine === 'postgres') {
+            $requiredMajor = null;
+
+            $headerCmd = 'head -c 11 '.ShellQuote::quote($dumpSource);
+            $headerResult = $this->executor->execute($target, $headerCmd, self::READINESS_CHECK_TIMEOUT);
+
+            if ($headerResult->successful()) {
+                $header = $headerResult->stdout;
+                if (strlen($header) >= 7) {
+                    [$formatMajor, $formatMinor] = $this->parseDumpFormatVersion($header, $service);
+                    $requiredMajor = $this->requiredPgMajor($formatMajor, $formatMinor);
+                }
+            }
+
+            if ($requiredMajor !== null) {
+                // Read the target's pg_restore version.
+                $versionCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote($service).' pg_restore --version');
+                $versionResult = $this->executor->execute($target, $versionCmd, self::READINESS_CHECK_TIMEOUT);
+
+                $targetMajor = 0;
+                if ($versionResult->successful() && preg_match('/\\b(\\d+)\\./', $versionResult->stdout, $matches)) {
+                    $targetMajor = (int) $matches[1];
+                }
+
+                if ($targetMajor > 0 && $targetMajor < $requiredMajor) {
+                    // Version skew: run pg_restore from a throwaway version-matched client container.
+                    $dumpDir = dirname($dumpSource);
+                    $network = $project['slug'].'_default';
+
+                    $cmd = 'docker run --rm --network '.ShellQuote::quote($network)
+                        .' -v '.ShellQuote::quote($dumpDir).':'.ShellQuote::quote($dumpDir).':ro'
+                        .' postgres:'.(int) $requiredMajor
+                        .' pg_restore -h '.ShellQuote::quote($service)
+                        .' -U '.ShellQuote::quote($user)
+                        .' -d '.ShellQuote::quote($database)
+                        .' --no-owner --no-privileges '
+                        .ShellQuote::quote($dumpSource);
+
+                    // Execute and handle result below via shared path.
+                    $result = $this->executor->execute($target, $cmd, self::READINESS_CHECK_TIMEOUT);
+
+                    if ($result->failed()) {
+                        $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
+                        throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
+                    }
+
+                    return;
+                }
+            }
+
             $cmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote($service).' pg_restore -U '.ShellQuote::quote($user).' -d '.ShellQuote::quote($database).' --no-owner --no-privileges '.ShellQuote::quote($dumpPath));
         } elseif (in_array($engine, ['mysql', 'mariadb'], true)) {
             $inner = 'MYSQL_PWD='.ShellQuote::quote($password).' mysql -u '.ShellQuote::quote($user).' '.ShellQuote::quote($database).' < '.ShellQuote::quote($dumpPath);
@@ -287,5 +336,35 @@ final class DatabaseImporter
             $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
             throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
         }
+    }
+
+    /**
+     * Parse the PGDMP custom-format header, returning [format major, format minor].
+     *
+     * @return array{0: int, 1: int}
+     *
+     * @throws RuntimeException If the file is not a PostgreSQL custom-format dump.
+     */
+    private function parseDumpFormatVersion(string $header, string $service): array
+    {
+        if (strlen($header) < 7 || substr($header, 0, 5) !== 'PGDMP') {
+            throw new RuntimeException("database import failed for service {$service}: dump is not a PostgreSQL custom-format archive (missing PGDMP header)");
+        }
+
+        return [ord($header[5]), ord($header[6])];
+    }
+
+    /**
+     * Map a custom-format version to the minimum PostgreSQL major whose pg_restore
+     * can read it. Returns null when no version-matched image can be determined.
+     */
+    private function requiredPgMajor(int $formatMajor, int $formatMinor): ?int
+    {
+        $key = $formatMajor.'.'.$formatMinor;
+
+        return match ($key) {
+            '1.15' => 17,
+            default => null,
+        };
     }
 }

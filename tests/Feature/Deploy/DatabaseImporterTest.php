@@ -79,10 +79,45 @@ if (! class_exists(FakeSshConnection::class)) {
 
 } // end if class_exists
 
+if (! class_exists(DbImporterRecordingExecutor::class)) {
+    class DbImporterRecordingExecutor implements ServerExecutor
+    {
+        /** @var array<array{server: Server, command: string, timeout: int|null, result: CommandResult}> */
+        public array $executed = [];
+
+        /** @var array<CommandResult> */
+        public array $responses = [];
+
+        public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
+        {
+            $response = array_shift($this->responses) ?? new CommandResult(0, '', '');
+
+            $this->executed[] = [
+                'server' => $server,
+                'command' => $command,
+                'timeout' => $timeoutSeconds,
+                'result' => $response,
+            ];
+
+            return $response;
+        }
+
+        public function disconnect(Server $server): void {}
+    }
+}
+
 beforeEach(function (): void {
     $this->executor = Mockery::mock(ServerExecutor::class);
     $this->compose = new ComposeCommandBuilder;
     $this->importer = new DatabaseImporter($this->executor, $this->compose);
+
+    // Default: a failed header fetch makes the importer skip the version logic,
+    // preserving today's exec path for the existing tests.
+    $this->executor
+        ->shouldReceive('execute')
+        ->zeroOrMoreTimes()
+        ->with(Mockery::type(Server::class), Mockery::on(fn (string $cmd) => str_starts_with($cmd, 'head -c 11 ')), Mockery::any())
+        ->andReturn(new CommandResult(1, '', ''));
 });
 
 afterEach(function (): void {
@@ -974,5 +1009,125 @@ describe('DatabaseImporter::import', function (): void {
                 expect($tailed)->toContain('***');
             }
         });
+    });
+});
+
+describe('DatabaseImporter version-skew (pg_restore client container)', function (): void {
+    it('routes a version-skewed dump through a version-matched client container', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        // The header fetch must read the dump_source (target-host path), not dump_path.
+        $headerFetchCommands = array_values(array_filter($commands, fn (string $c) => str_contains($c, "head -c 11 '/restore/dumps/db.dump'")));
+        expect($headerFetchCommands)->not->toBeEmpty();
+
+        $hasClientContainer = false;
+        foreach ($commands as $cmd) {
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+                $hasClientContainer = true;
+            }
+        }
+        expect($hasClientContainer)->toBeTrue();
+
+        $importExecCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'compose') && str_contains($c, 'exec') && str_contains($c, 'pg_restore') && str_contains($c, '-U ')));
+        expect($importExecCalls)->toBeEmpty();
+    });
+
+    it('keeps the exec path when the target pg_restore matches the dump format', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 17.4', ''); // target version (matches)
+        $executor->responses[] = new CommandResult(0, '', ''); // exec import
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        $hasClientContainer = false;
+        foreach ($commands as $cmd) {
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+                $hasClientContainer = true;
+            }
+        }
+        expect($hasClientContainer)->toBeFalse();
+
+        $importExecCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'compose') && str_contains($c, 'exec') && str_contains($c, 'pg_restore') && str_contains($c, '-U ')));
+        expect($importExecCalls)->not->toBeEmpty();
+    });
+
+    it('throws a truthful error for a non-custom-format dump', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'not a custom dump file', ''); // header (non-custom)
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'not a PostgreSQL custom-format archive');
+
+        $commands = array_column($executor->executed, 'command');
+        $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));
+        expect($importCalls)->toBeEmpty();
     });
 });

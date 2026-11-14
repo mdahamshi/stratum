@@ -181,6 +181,14 @@ it('fallback calls the importer once when volumeRestored is false', function ():
         ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
         ->andReturn(new CommandResult(0, '0', ''));
 
+    $headCmd = 'head -c 11 '.ShellQuote::quote('/restore/dumps/db.dump');
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $headCmd, Mockery::any())
+        ->andReturn(new CommandResult(1, '', ''));
+
     $this->executor
         ->shouldReceive('execute')
         ->once()

@@ -992,3 +992,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-972 Restore the canned backup executor's strict disconnect default
 - 2026-11-14 task-974 deployProject updates binds_restore_tree on existing deployment rows (the retry path)
 - 2026-11-14 task-980 The free-space card offers a truthful force-delete for legacy untracked deployments
+- 2026-11-14 task-979 The database import runs pg_restore from a dump-version-matched client container
