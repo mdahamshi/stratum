@@ -434,9 +434,8 @@ new #[Title('Migrate')] class extends Component {
             return null;
         }
 
-        $sourceServer = $restore->server;
-
-        if (!$sourceServer instanceof Server || $sourceServer->user_id !== Auth::id()) {
+        // Authorization via RestorePolicy (view ability) — covers source + target ownership
+        if (!Auth::user()?->can('view', $restore)) {
             return null;
         }
 
@@ -474,11 +473,8 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // Ownership: the restore's source server must belong to the actor.
-        // A crafted call must not cancel or render another user's migration.
-        $sourceServer = $restore->server;
-
-        if (!$sourceServer instanceof Server || $sourceServer->user_id !== Auth::id()) {
+        // Authorization via RestorePolicy (update ability) — covers source + target ownership
+        if (!Auth::user()?->can('update', $restore)) {
             $this->closeCancelModal();
 
             return;
