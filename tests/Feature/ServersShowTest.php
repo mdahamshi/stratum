@@ -460,7 +460,7 @@ test('stale storage items render in an always-visible stale group with stale_sin
         ->assertSeeText('active_data_2');
 });
 
-test('stale items expander shows singular label when only one stale item exists', function (): void {
+test('the stale group renders for a single stale item', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
@@ -479,10 +479,23 @@ test('stale items expander shows singular label when only one stale item exists'
         'stale_since' => Carbon::parse('2024-05-01 12:00:00'),
     ]);
 
-    $this->actingAs($user)
-        ->get(route('servers.show', $server))
-        ->assertOk()
-        ->assertSee('Stale');
+    $this->actingAs($user);
+
+    $xpath = serversShowStorageRowsXPath(
+        Livewire::test('pages::servers.show', ['server' => $server])->html()
+    );
+
+    // The stale heading row renders
+    $heading = $xpath->query('//tr[@data-test="stale-heading"]')->item(0);
+    $this->assertNotNull($heading, 'The Stale heading row should render in the storage table.');
+
+    // Exactly one stale-item row follows the heading, containing the fixture's mount path
+    $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
+    expect($staleRows->length)->toBe(1);
+
+    $staleRow = $staleRows->item(0);
+    expect($xpath->query('preceding::tr[@data-test="stale-heading"]', $staleRow)->length)->toBe(1);
+    expect($staleRow->textContent)->toContain('/single');
 });
 
 test('stale items render after every non-stale storage row in the server show table', function (): void {
