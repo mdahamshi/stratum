@@ -1010,3 +1010,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-991 One Server-side home for the stale display membership (both computeds delegate)
 - 2026-11-14 task-992 One validateAbsolutePath home for RootTree's path guards
 - 2026-11-14 task-993 One resolveIdentity home for the uid/gid probe family
+- 2026-11-14 task-994 One runRootContainer home for RootTree's docker invocation shape

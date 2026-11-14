@@ -2,6 +2,7 @@
 
 namespace App\Services\Shared;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Support\ShellQuote;
@@ -50,12 +51,11 @@ final class RootTree
             $parent = dirname($path);
             $quotedParent = ShellQuote::quote($parent);
             $quotedPath = ShellQuote::quote($path);
-            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
 
             $inner = "mkdir -p {$quotedPath} && chown {$uid}:{$gid} {$quotedPath}";
-            $command = "docker run --rm -v {$quotedParent}:{$quotedParent} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
+            $mounts = "-v {$quotedParent}:{$quotedParent} --entrypoint sh";
 
-            $result = $this->executor->execute($server, $command);
+            $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
                 Log::warning('root tree prepare failed', ['path' => $path]);
@@ -184,12 +184,11 @@ final class RootTree
             $quotedPaths = implode(' ', array_map([ShellQuote::class, 'quote'], $normalized));
             $quotedLevels = implode(' ', array_map([ShellQuote::class, 'quote'], $levels));
             $quotedAncestor = ShellQuote::quote($ancestor);
-            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
 
             $inner = "mkdir -p {$quotedPaths} && chown {$uid}:{$gid} {$quotedLevels}";
-            $command = "docker run --rm -v {$quotedAncestor}:{$quotedAncestor} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
+            $mounts = "-v {$quotedAncestor}:{$quotedAncestor} --entrypoint sh";
 
-            $result = $this->executor->execute($server, $command);
+            $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
                 Log::warning('root tree prepare failed', ['paths' => $normalized]);
@@ -248,17 +247,16 @@ final class RootTree
             $quotedDestination = ShellQuote::quote($destination);
             $quotedSourceParent = ShellQuote::quote($sourceParent);
             $quotedDestinationParent = ShellQuote::quote($destinationParent);
-            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
 
             $mounts = "-v {$quotedSourceParent}:{$quotedSourceParent}";
             if ($destinationParent !== $sourceParent) {
                 $mounts .= " -v {$quotedDestinationParent}:{$quotedDestinationParent}";
             }
+            $mounts .= ' --entrypoint sh';
 
             $inner = "mv {$quotedSource} {$quotedDestination} && chown {$uid}:{$gid} {$quotedDestination}";
-            $command = "docker run --rm {$mounts} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
 
-            $result = $this->executor->execute($server, $command);
+            $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
                 Log::warning('root tree move failed', [
@@ -300,11 +298,10 @@ final class RootTree
             $parent = dirname($path);
             $quotedParent = ShellQuote::quote($parent);
             $quotedPath = ShellQuote::quote($path);
-            $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
 
-            $command = "docker run --rm -v {$quotedParent}:{$quotedParent} --entrypoint rm {$imageQuoted} -rf {$quotedPath}";
+            $mounts = "-v {$quotedParent}:{$quotedParent} --entrypoint rm";
 
-            return $this->executor->execute($server, $command)->successful();
+            return $this->runRootContainer($server, $mounts, "-rf {$quotedPath}")->successful();
         } catch (\Throwable) {
             return false;
         }
@@ -332,6 +329,24 @@ final class RootTree
         }
 
         return ['uid' => $uid, 'gid' => $gid];
+    }
+
+    /**
+     * Single home for the root-container docker invocation shape.
+     *
+     * Assembles `docker run --rm {mounts} {image} {inner}` using the configured
+     * restic image, then executes it through the ServerExecutor. The four public
+     * methods build their own `mounts` (including the `--entrypoint ...` clause)
+     * and `inner` tail and delegate here, so the image quote and assembly live
+     * in exactly one place.
+     */
+    private function runRootContainer(Server $server, string $mounts, string $inner): CommandResult
+    {
+        $imageQuoted = ShellQuote::quote((string) Config::get('backup.restic_image'));
+
+        $command = "docker run --rm {$mounts} {$imageQuoted} {$inner}";
+
+        return $this->executor->execute($server, $command);
     }
 
     /**
