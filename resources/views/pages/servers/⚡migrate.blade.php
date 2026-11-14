@@ -1731,12 +1731,12 @@ new #[Title('Migrate')] class extends Component {
                                 @endphp
                                 @if ($startedProjectDeploymentsWithPath->isNotEmpty())
                                     @foreach ($startedProjectDeploymentsWithPath as $deployment)
-                                        <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
+                                        <flux:text size="sm" class="block whitespace-pre-wrap break-words font-mono text-recovery-teal" data-test="deploy-path">
                                             {{ $deployment->deploy_path }}
                                         </flux:text>
                                     @endforeach
                                 @else
-                                    <flux:text size="sm" class="block truncate font-mono text-zinc-500">
+                                    <flux:text size="sm" class="block whitespace-pre-wrap break-words font-mono text-zinc-500">
                                         {{ $restore->target_path ?? '—' }}
                                     </flux:text>
                                 @endif
@@ -1824,7 +1824,7 @@ new #[Title('Migrate')] class extends Component {
                                                         @endif
                                                     </div>
                                                     @if ($showDeployPath && $deployment->deploy_path)
-                                                        <flux:text size="sm" class="block truncate font-mono text-recovery-teal" data-test="deploy-path">
+                                                        <flux:text size="sm" class="block whitespace-pre-wrap break-words font-mono text-recovery-teal" data-test="deploy-path">
                                                             {{ $deployment->deploy_path }}
                                                         </flux:text>
                                                     @endif

@@ -1194,7 +1194,7 @@ test('the migrate tables render as horizontally scrollable regions', function ()
     assertScrollRegion($html, 'Excluded items', 'min-w-[40rem]');
 });
 
-test('recent migrations deploy path renders block truncate', function (): void {
+test('recent migrations deploy path renders wrapped not truncated', function (): void {
     config(['backup.staging_dir' => '/var/tmp/stratum', 'backup.poll_interval_ms' => 1, 'backup.max_run_seconds' => 10, 'restore.browse_max_output_bytes' => 2097152]);
 
     $composeYaml = 'services:
@@ -1240,10 +1240,10 @@ test('recent migrations deploy path renders block truncate', function (): void {
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    // The recent-migration detail row must truncate its own deploy path, not just
-    // rely on the summary line above it carrying the same classes.
+    // The recent-migration detail row must wrap its own deploy path (not truncate),
+    // per docs/ui-foundations.md §135-148: wrap diagnostics.
     expect($component->html())->toMatch(
-        '/data-test="deployment-row".*?block truncate font-mono text-recovery-teal" data-test="deploy-path"[^>]*>\s*'
+        '/data-test="deployment-row".*?block whitespace-pre-wrap break-words font-mono text-recovery-teal" data-test="deploy-path"[^>]*>\s*'
         .preg_quote($deployment->deploy_path, '/').'/s'
     );
 });

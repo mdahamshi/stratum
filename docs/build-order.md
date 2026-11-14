@@ -980,3 +980,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-960 One home for the succeeded-deployment-binds-tree predicate
 - 2026-11-14 task-961 One stale-membership owner for the show and plan computeds
 - 2026-11-14 task-962 Retire the always-empty Actions column on the server storage table
+- 2026-11-14 task-963 Wrap the remaining diagnostic paths in the touched migrate card
