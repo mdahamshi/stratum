@@ -168,4 +168,65 @@ class Restore extends Model
             })
             ->exists();
     }
+
+    /**
+     * Check if this restore has a SUCCEEDED deployment with binds_restore_tree === true.
+     * A true flag means the deployed stack genuinely binds the restore tree and blocks deletion unconditionally.
+     */
+    public function hasSucceededDeploymentWithTrueFlag(): bool
+    {
+        if ($this->relationLoaded('deployments')) {
+            return $this->deployments->contains(function ($deployment) {
+                return $deployment->status === DeploymentStatus::SUCCEEDED
+                    && $deployment->binds_restore_tree === true;
+            });
+        }
+
+        return $this->deployments()
+            ->where('status', DeploymentStatus::SUCCEEDED)
+            ->where('binds_restore_tree', true)
+            ->exists();
+    }
+
+    /**
+     * Check if this restore is blocked ONLY by null-flag SUCCEEDED deployments.
+     * Returns true if there are SUCCEEDED deployments with binds_restore_tree === null
+     * AND no SUCCEEDED deployments with binds_restore_tree === true.
+     * These are legacy rows that predate the binds_restore_tree flag.
+     */
+    public function hasSucceededDeploymentWithOnlyNullFlag(): bool
+    {
+        if ($this->relationLoaded('deployments')) {
+            $hasTrueFlag = $this->deployments->contains(function ($deployment) {
+                return $deployment->status === DeploymentStatus::SUCCEEDED
+                    && $deployment->binds_restore_tree === true;
+            });
+
+            if ($hasTrueFlag) {
+                return false;
+            }
+
+            return $this->deployments->contains(function ($deployment) {
+                return $deployment->status === DeploymentStatus::SUCCEEDED
+                    && $deployment->binds_restore_tree === null;
+            });
+        }
+
+        // Query: has SUCCEEDED with null AND NOT has SUCCEEDED with true
+        $hasNullFlag = $this->deployments()
+            ->where('status', DeploymentStatus::SUCCEEDED)
+            ->whereNull('binds_restore_tree')
+            ->exists();
+
+        if (! $hasNullFlag) {
+            return false;
+        }
+
+        $hasTrueFlag = $this->deployments()
+            ->where('status', DeploymentStatus::SUCCEEDED)
+            ->where('binds_restore_tree', true)
+            ->exists();
+
+        return ! $hasTrueFlag;
+    }
 }

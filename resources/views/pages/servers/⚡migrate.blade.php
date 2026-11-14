@@ -65,6 +65,8 @@ new #[Title('Migrate')] class extends Component {
 
     public ?int $deletingRestoreId = null;
 
+    public ?int $forceDeletingRestoreId = null;
+
     public string $sourceMode = 'fresh';
 
     public ?int $backupId = null;
@@ -414,6 +416,26 @@ new #[Title('Migrate')] class extends Component {
     {
         $this->showFreeSpaceModal = false;
         $this->deletingRestoreId = null;
+        $this->forceDeletingRestoreId = null;
+    }
+
+    public function confirmForceDeleteRestoreTree(int $restoreId): void
+    {
+        $this->forceDeletingRestoreId = $restoreId;
+        $this->showFreeSpaceModal = true;
+    }
+
+    /**
+     * Force delete a restore tree that is blocked only by null-flag SUCCEEDED deployments.
+     * This is for legacy rows that predate the binds_restore_tree flag.
+     */
+    public function forceDeleteRestoreTree(int $restoreId, AuditLogger $audit): void
+    {
+        // Call the same delete logic but with force=true
+        $this->deleteRestoreTree($restoreId, $audit, force: true);
+
+        $this->showFreeSpaceModal = false;
+        $this->forceDeletingRestoreId = null;
     }
 
     /**
@@ -541,7 +563,7 @@ new #[Title('Migrate')] class extends Component {
         $this->cancelingRestoreId = null;
     }
 
-    public function deleteRestoreTree(int $restoreId, AuditLogger $audit): void
+    public function deleteRestoreTree(int $restoreId, AuditLogger $audit, bool $force = false): void
     {
         $this->authorize('update', $this->server);
 
@@ -573,11 +595,22 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // A completed restore with a SUCCEEDED deployment that binds the restore tree
-        // is not deletable — the deployed stack may still bind from its target tree.
-        // Deployments with binds_restore_tree = false (all move=true) do not block deletion.
-        // NULL is treated as true (conservative backfill for existing rows).
-        if ($restore->hasSucceededDeployment()) {
+        // Check for SUCCEEDED deployments that block deletion.
+        // - true flag: unconditionally blocks (stack genuinely binds the tree)
+        // - null flag: blocks unless force=true (legacy rows, conservative backfill)
+        // - false flag: does not block
+        $hasTrueFlagBlock = $restore->hasSucceededDeploymentWithTrueFlag();
+        $hasNullOnlyBlock = $restore->hasSucceededDeploymentWithOnlyNullFlag();
+
+        if ($hasTrueFlagBlock) {
+            // True-flag deployment: unconditionally blocked, even with force
+            Flux::toast(variant: 'warning', text: __('a deployed stack may still use this tree'));
+
+            return;
+        }
+
+        if ($hasNullOnlyBlock && !$force) {
+            // Null-only block: blocked unless force-confirmed
             Flux::toast(variant: 'warning', text: __('a deployed stack may still use this tree'));
 
             return;
@@ -621,6 +654,7 @@ new #[Title('Migrate')] class extends Component {
 
         $this->showFreeSpaceModal = false;
         $this->deletingRestoreId = null;
+        $this->forceDeletingRestoreId = null;
     }
 
     /**
@@ -1661,11 +1695,18 @@ new #[Title('Migrate')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            @if ($restoreTree->hasSucceededDeployment())
+                                            @if ($restoreTree->hasSucceededDeploymentWithTrueFlag())
+                                                {{-- True-flag deployment: unconditionally blocked, no force affordance --}}
                                                 <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ __('a deployed stack may still use this tree') }}" data-test="free-space-blocked-{{ $restoreTree->id }}">
                                                     {{ __('a deployed stack may still use this tree') }}
                                                 </span>
+                                            @elseif ($restoreTree->hasSucceededDeploymentWithOnlyNullFlag())
+                                                {{-- Null-only block: legacy rows, show force-delete affordance --}}
+                                                <x-row-action danger icon="trash" wire:click="confirmForceDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-force-delete-{{ $restoreTree->id }}" class="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20" title="{{ __('Deployment tracking predates this migration — confirm the stack no longer uses this tree') }}">
+                                                    {{ __('Force delete') }}
+                                                </x-row-action>
                                             @else
+                                                {{-- No block: normal delete --}}
                                                 <x-row-action danger icon="trash" wire:click="confirmDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-delete-{{ $restoreTree->id }}">
                                                     {{ __('Delete') }}
                                                 </x-row-action>
@@ -1933,16 +1974,30 @@ new #[Title('Migrate')] class extends Component {
         {{-- Free up space confirmation modal --}}
         <flux:modal name="free-space-confirm" wire:model="showFreeSpaceModal" @close="closeFreeSpaceModal" class="max-w-lg">
             <div class="space-y-6">
-                <div>
-                    <flux:heading size="lg">{{ __('Remove this restore tree?') }}</flux:heading>
-                    <flux:subheading>
-                        {{ __('This permanently deletes the restored data on the target host. The restore record is kept for history.') }}
-                    </flux:subheading>
-                </div>
+                @if ($this->forceDeletingRestoreId !== null)
+                    {{-- Force delete confirmation for legacy null-flag blocks --}}
+                    <div>
+                        <flux:heading size="lg">{{ __('Force remove this restore tree?') }}</flux:heading>
+                        <flux:subheading class="text-red-600 dark:text-red-400">
+                            {{ __('Deployment tracking predates this migration — confirm the stack no longer uses this tree.') }}
+                        </flux:subheading>
+                        <flux:text size="sm" class="mt-2 text-zinc-600 dark:text-zinc-400">
+                            {{ __('This restore was created before the deployment tracking system could determine whether the deployed stack binds the restore tree. Only force-delete if you have verified the stack no longer uses this data.') }}
+                        </flux:text>
+                    </div>
+                @else
+                    {{-- Normal delete confirmation --}}
+                    <div>
+                        <flux:heading size="lg">{{ __('Remove this restore tree?') }}</flux:heading>
+                        <flux:subheading>
+                            {{ __('This permanently deletes the restored data on the target host. The restore record is kept for history.') }}
+                        </flux:subheading>
+                    </div>
+                @endif
 
-                @if ($this->deletingRestoreId !== null)
+                @if ($this->deletingRestoreId !== null || $this->forceDeletingRestoreId !== null)
                     <flux:text size="sm" class="font-mono break-all">
-                        {{ $this->completedRestoresOnTarget->firstWhere('id', $this->deletingRestoreId)?->target_path ?? '—' }}
+                        {{ $this->completedRestoresOnTarget->firstWhere('id', $this->deletingRestoreId ?? $this->forceDeletingRestoreId)?->target_path ?? '—' }}
                     </flux:text>
                 @endif
 
@@ -1951,6 +2006,11 @@ new #[Title('Migrate')] class extends Component {
                     @if ($this->deletingRestoreId !== null)
                         <flux:button variant="danger" wire:click="deleteRestoreTree({{ $this->deletingRestoreId }})" data-test="confirm-free-space-delete">
                             {{ __('Delete') }}
+                        </flux:button>
+                    @endif
+                    @if ($this->forceDeletingRestoreId !== null)
+                        <flux:button variant="danger" wire:click="forceDeleteRestoreTree({{ $this->forceDeletingRestoreId }})" data-test="confirm-free-space-force-delete">
+                            {{ __('Force delete') }}
                         </flux:button>
                     @endif
                 </div>
