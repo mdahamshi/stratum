@@ -2,10 +2,12 @@
 
 use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
+use App\Enums\DataNature;
 use App\Enums\MountType;
 use App\Enums\Policy;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
+use App\Enums\Tier;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
@@ -604,6 +606,53 @@ test('stale storage rows render the mount type and shared badges', function (): 
 
     // The shared badge renders "Shared"
     expect(preg_match('/data-test="storage-shared-badge"[^>]*>\s*Shared\s*</', $html))->toBe(1);
+});
+
+test('stale storage rows render the classification data_nature and tier labels when classified', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    // Create a stale item with a classification
+    $staleItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_classified',
+        'mount_path' => '/stale_classified',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    // Add a classification to the stale item (PERSISTENT / EXPLICIT)
+    Classification::factory()->create([
+        'storage_item_id' => $staleItem->id,
+        'data_nature' => DataNature::PERSISTENT,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'Explicit user classification',
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
+
+    $html = $component->html();
+
+    // Assert the stale item row exists
+    expect($html)->toContain('stale_classified');
+    expect($html)->toContain('Stale');
+
+    // Assert the classification line renders data_nature and tier labels
+    // The blade renders: {{ $classification->data_nature->label() }} / {{ $classification->tier->label() }}
+    expect($html)->toContain('Persistent'); // DataNature::PERSISTENT label
+    expect($html)->toContain('Explicit');   // Tier::EXPLICIT label
+    // The format is "Persistent / Explicit" with font-mono text-xs text-zinc-500
+    expect($html)->toContain('Persistent / Explicit');
 });
 
 test('a DISCOVERING server renders the sticky in-flight bar with correct label', function (): void {

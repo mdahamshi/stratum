@@ -1696,6 +1696,39 @@ test('migration history header badge keeps restore status colour', function (): 
 });
 
 /**
+ * Test: migration history header keeps its status-specific badge colour for CANCELED
+ * The header badge must be rendered from RestoreStatus::badgeColor(), not a hardcoded span.
+ */
+test('migration history header badge keeps restore status colour for canceled', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::CANCELED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    $xpath = migrateDeployRowsXPath($component->html());
+    $badge = $xpath->query(
+        '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "Canceled")]'
+    )->item(0);
+
+    expect($badge)->not->toBeNull('migration history status badge not found');
+    expect($badge->getAttribute('class'))
+        ->toContain('text-amber-700')
+        ->toContain('bg-amber-400/25');
+});
+
+/**
  * Test: deploy-on completed restore with zero deployments renders relaunch command
  * A deploy-on restore (deploy_after_restore=true) with zero deployments should still
  * show the relaunch command because no actual deployment happened.
