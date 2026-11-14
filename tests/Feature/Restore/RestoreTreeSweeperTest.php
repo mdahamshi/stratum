@@ -2,7 +2,9 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
+use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\Restore\RestoreTreeRetention;
@@ -120,6 +122,86 @@ it('skips trees owned by in-flight RUNNING restores', function (): void {
 
     expect($removed)->toHaveCount(1)
         ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree");
+});
+
+it('skips trees owned by a COMPLETED restore whose deployment SUCCEEDED', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/deployed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    // find returns the deployed tree alongside an unowned expired tree
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/deployed-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // A succeeded deployment may still use the tree: only the old tree is removed.
+    // RootTree::remove() swallows executor throwables, so a delegated call would
+    // not fail on its own — pin the deployed tree's rm explicitly as never-called.
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/deployed-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});
+
+it('sweeps a COMPLETED restore tree whose deployment FAILED', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/failed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::FAILED,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, "/var/tmp/stratum/restores/{$server->id}/failed-tree"));
+
+    // A failed deployment does not keep the tree alive.
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/failed-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/failed-tree"]);
 });
 
 it('does not sweep when retention window is non-positive', function (): void {
