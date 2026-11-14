@@ -342,7 +342,9 @@ Screen readers currently announce the heading row as an ordinary data cell; a ro
   (`flux:icon.archive-box-x-mark variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0"`)
 - **Content:** wrapped in `<div class="flex items-center gap-2">` for icon + label alignment
 - **Test convention:** the row carries `data-test="*-heading"` (e.g. `data-test="stale-heading"`);
-  tests assert the row element has the `bg-zinc-50` class.
+  tests assert the row element has the `bg-zinc-50` class — a sanctioned exception under
+  `.ai/rules/general.md` (the scoped utility-string rule), because this documented group-row
+  pattern's classes are the pattern's contract.
 
 Reference implementation: the compose-stack header in `resources/views/pages/servers/⚡show.blade.php`
 (lines 1798-1802) and the stale heading rows in that file and `⚡plan.blade.php`.

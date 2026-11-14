@@ -30,7 +30,9 @@ Run before marking a task done; the three gates (pint, phpstan, pest) run on eve
 - Don't mock ServerExecutor responses with made-up output — base fixtures on real `docker inspect` / `lsblk` / `findmnt` output shapes.
 
 ## UI assertions target behavior, not styling
-- A page/feature test asserts an app-owned hook (`data-test`), visible text, or an ARIA role/value — never a Tailwind utility string (`animate-spin text-zinc-400`, `bg-amber-400/25`).
+- A page/feature test asserts an app-owned hook (`data-test`), visible text, or an ARIA role/value — never a Tailwind utility string (`animate-spin text-zinc-400`, `bg-amber-400/25`). Two sanctioned exceptions:
+  - **Color-mapping pins.** When the behavior under test is an enum's `badgeColor()` mapping (the mapping table in `docs/ui-foundations.md` §"Status/enum color conventions" is the contract), the test may assert the mapped Tailwind color classes, ideally scoped to the app-owned `data-test` hook that owns the badge. The ban still applies to layout/structure/spinner assertions.
+  - **Group-row pattern pins.** The documented group-row pattern in `docs/ui-foundations.md` §"Table group-row pattern" makes its classes (`bg-zinc-50`) the pattern's contract, so a test may assert them on the `data-test="*-heading"` row.
 - A page test never asserts a vendor marker (`data-flux-*`). A component-contract test (the component is the test's subject) may assert the markup the component promises its consumers; prefer an app-owned `data-test` hook when adding one.
 - Removal test: if deleting the asserted markup leaves every gate green and no other test red, the assertion was a change-detector — delete it. Otherwise keep it and rewrite it to a hook/text/ARIA assertion.
 
