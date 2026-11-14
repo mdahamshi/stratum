@@ -167,6 +167,9 @@ test('plan page renders the stale group under a Stale heading while the built pl
     $staleRow = $staleRows->item(0);
     expect($staleRow->textContent)->toContain('/config-stale');
 
+    // The stale row carries the amber Stale badge treatment (storage-item staleness mapping).
+    expect($staleRow->ownerDocument->saveHTML($staleRow))->toContain('bg-amber-400/25');
+
     // The reason copy renders exactly once per stale row.
     expect(substr_count($html, 'mount no longer exists — not part of the plan'))->toBe(1);
 

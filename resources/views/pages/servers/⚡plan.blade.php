@@ -1256,7 +1256,14 @@ new #[Title('Backup plan')] class extends Component {
                         </flux:table.row>
                         @foreach ($this->staleItems as $staleItem)
                             <flux:table.row data-test="stale-item">
-                                <flux:table.cell>{{ $staleItem->application?->displayName() ?? '—' }}</flux:table.cell>
+                                <flux:table.cell>
+                                    <div class="flex flex-col gap-1">
+                                        <div class="flex items-center gap-2">
+                                            {{ $staleItem->application?->displayName() ?? '—' }}
+                                            <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
+                                        </div>
+                                    </div>
+                                </flux:table.cell>
                                 <flux:table.cell>
                                     <div>{{ $staleItem->mount_path }}</div>
                                     <div class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{{ __('mount no longer exists — not part of the plan') }}</div>
