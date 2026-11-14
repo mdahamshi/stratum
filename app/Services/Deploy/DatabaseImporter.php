@@ -299,7 +299,22 @@ final class DatabaseImporter
                 if ($targetMajor > 0 && $targetMajor < $requiredMajor) {
                     // Version skew: run pg_restore from a throwaway version-matched client container.
                     $dumpDir = dirname($dumpSource);
-                    $network = $project['slug'].'_default';
+
+                    // Resolve the network the db service actually joined, by inspecting
+                    // the running container (waitForReady has already passed).
+                    $psCmd = $this->compose->build($project, 'ps -q '.ShellQuote::quote($service));
+                    $psResult = $this->executor->execute($target, $psCmd, self::READINESS_CHECK_TIMEOUT);
+                    $containerId = trim($psResult->stdout);
+                    if ($psResult->failed() || $containerId === '') {
+                        throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
+                    }
+
+                    $inspectCmd = 'docker inspect --format '.ShellQuote::quote('{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}').' '.ShellQuote::quote($containerId);
+                    $inspectResult = $this->executor->execute($target, $inspectCmd, self::READINESS_CHECK_TIMEOUT);
+                    $network = trim($inspectResult->stdout);
+                    if ($inspectResult->failed() || $network === '') {
+                        throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
+                    }
 
                     $cmd = 'docker run --rm --network '.ShellQuote::quote($network)
                         .' -v '.ShellQuote::quote($dumpDir).':'.ShellQuote::quote($dumpDir).':ro'

@@ -1035,6 +1035,8 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
         $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
         $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+        $executor->responses[] = new CommandResult(0, 'stratum-1-test-project_default', ''); // inspect network
         $executor->responses[] = new CommandResult(0, '', ''); // client container import
 
         $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
@@ -1047,15 +1049,59 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         expect($headerFetchCommands)->not->toBeEmpty();
 
         $hasClientContainer = false;
+        $clientContainerCmd = null;
         foreach ($commands as $cmd) {
             if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
                 $hasClientContainer = true;
+                $clientContainerCmd = $cmd;
             }
         }
         expect($hasClientContainer)->toBeTrue();
+        expect($clientContainerCmd)->toContain("--network 'stratum-1-test-project_default'");
 
         $importExecCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'compose') && str_contains($c, 'exec') && str_contains($c, 'pg_restore') && str_contains($c, '-U ')));
         expect($importExecCalls)->toBeEmpty();
+    });
+
+    it('routes a version-skewed dump through a client container on the inspected network', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+        $executor->responses[] = new CommandResult(0, 'custom-net', ''); // inspect network
+        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        $clientContainerCmd = null;
+        foreach ($commands as $cmd) {
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+                $clientContainerCmd = $cmd;
+            }
+        }
+        expect($clientContainerCmd)->not->toBeNull();
+        expect($clientContainerCmd)->toContain("--network 'custom-net'");
     });
 
     it('keeps the exec path when the target pg_restore matches the dump format', function (): void {
