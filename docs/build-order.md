@@ -990,3 +990,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-970 Pin the cancel path's not-cancelable warning guard
 - 2026-11-14 task-971 Wrap runBackupNow's toasts in translatable strings
 - 2026-11-14 task-972 Restore the canned backup executor's strict disconnect default
+- 2026-11-14 task-974 deployProject updates binds_restore_tree on existing deployment rows (the retry path)

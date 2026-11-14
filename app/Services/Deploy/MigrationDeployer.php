@@ -558,6 +558,14 @@ class MigrationDeployer
             ]
         );
 
+        // If the row was NOT freshly created (pre-existing, e.g., from a planning failure)
+        // and its status is not SUCCEEDED, update binds_restore_tree to the computed value.
+        // This fixes the retry path where recordProjectPlanningFailure created the row
+        // without the flag, and firstOrCreate only applies attributes on create.
+        if (! $deployment->wasRecentlyCreated && $deployment->status !== DeploymentStatus::SUCCEEDED) {
+            $deployment->update(['binds_restore_tree' => $bindsRestoreTree]);
+        }
+
         // Skip already succeeded deployments
         if ($deployment->status === DeploymentStatus::SUCCEEDED) {
             return;
