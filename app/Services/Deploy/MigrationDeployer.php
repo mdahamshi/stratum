@@ -540,12 +540,21 @@ class MigrationDeployer
         // Determine if this deployment binds the restore tree:
         // true when any bind has move=false (data directory bind, data stays in the tree)
         // false when every bind has move=true (all data moved out of the tree)
+        // A project with databases[] also binds the tree: DeployBundleBuilder mounts
+        // dirname($db['dump_source']) (a path inside the restore tree) read-only into
+        // each database service, and that override is applied to every compose invocation
+        // including the final START, so the tree stays referenced for the stack's lifetime.
         $bindsRestoreTree = false;
         foreach ($project['binds'] as $bind) {
             if ($bind['move'] === false) {
                 $bindsRestoreTree = true;
                 break;
             }
+        }
+
+        // Database-bearing projects bind the restore tree via the dump mount.
+        if (! empty($project['databases'])) {
+            $bindsRestoreTree = true;
         }
 
         // firstOrCreate deployment row

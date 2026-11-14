@@ -1667,6 +1667,158 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         // The retried row should now have the computed flag: true for move=false bind
         expect($deployment->binds_restore_tree)->toBeTrue();
     });
+
+    it('a database-bearing project with only move=true binds sets binds_restore_tree=true', function (): void {
+        // Database application whose bind is at a NON-data path -> move=true
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Bind mount at a non-data directory -> move=true
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/data/app',
+            'mount_path' => '/data/app',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        // Compose file with database service using the bind
+        $webComposeYaml = 'services:\\n  db:\\n    image: postgres:15\\n    volumes:\\n      - /data/app:/data/app\\n';
+
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, 'FOO=bar\\n', ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->binds_restore_tree)->toBeTrue();
+    });
+
+    it('a database-bearing project with a move=false bind sets binds_restore_tree=true', function (): void {
+        // Add a database application with a bind at the data directory
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Bind mount at postgres data directory -> move=false
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/var/lib/postgresql/data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        // Compose file with database service using the bind
+        $webComposeYaml = 'services:\\n  db:\\n    image: postgres:15\\n    volumes:\\n      - /var/lib/postgresql/data:/var/lib/postgresql/data\\n';
+
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, 'FOO=bar\\n', ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->binds_restore_tree)->toBeTrue();
+    });
 });
 
 describe('MigrationDeployer::deploy - error handling', function (): void {
