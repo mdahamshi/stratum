@@ -170,6 +170,25 @@ function queueVersionSkewResponses(DbImporterRecordingExecutor $executor, string
     $executor->responses[] = new CommandResult(0, '', ''); // client container import
 }
 
+/**
+ * Return the last recorded command that runs a version-matched postgres client
+ * container (docker run ... --network ... postgres:17 ... pg_restore -h), or null
+ * when no such command was issued.
+ *
+ * @param  array<int, string>  $commands
+ */
+function clientContainerCommand(array $commands): ?string
+{
+    $found = null;
+    foreach ($commands as $cmd) {
+        if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
+            $found = $cmd;
+        }
+    }
+
+    return $found;
+}
+
 describe('DatabaseImporter::import', function (): void {
     // (a) postgres happy path
     it('runs postgres happy path: up -d, polls not-ready then ready, empty-table guard, then pg_restore with --no-owner --no-privileges and /stratum-dumps path', function (): void {
@@ -1058,13 +1077,8 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         expect($headerFetchCommands)->not->toBeEmpty();
 
         $hasClientContainer = false;
-        $clientContainerCmd = null;
-        foreach ($commands as $cmd) {
-            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
-                $hasClientContainer = true;
-                $clientContainerCmd = $cmd;
-            }
-        }
+        $clientContainerCmd = clientContainerCommand($commands);
+        $hasClientContainer = $clientContainerCmd !== null;
         expect($hasClientContainer)->toBeTrue();
         expect($clientContainerCmd)->toContain("--network 'stratum-1-test-project_default'");
 
@@ -1096,12 +1110,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
 
         $commands = array_column($executor->executed, 'command');
 
-        $clientContainerCmd = null;
-        foreach ($commands as $cmd) {
-            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
-                $clientContainerCmd = $cmd;
-            }
-        }
+        $clientContainerCmd = clientContainerCommand($commands);
         expect($clientContainerCmd)->not->toBeNull();
         expect($clientContainerCmd)->toContain("--network 'custom-net'");
     });
@@ -1130,12 +1139,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
 
         $commands = array_column($executor->executed, 'command');
 
-        $clientContainerCmd = null;
-        foreach ($commands as $cmd) {
-            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
-                $clientContainerCmd = $cmd;
-            }
-        }
+        $clientContainerCmd = clientContainerCommand($commands);
         expect($clientContainerCmd)->not->toBeNull();
         expect($clientContainerCmd)->toContain("--network 'custom-net'");
     });
@@ -1171,12 +1175,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
 
         $commands = array_column($executor->executed, 'command');
 
-        $clientContainerCmd = null;
-        foreach ($commands as $cmd) {
-            if (str_contains($cmd, 'docker run') && str_contains($cmd, '--network') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
-                $clientContainerCmd = $cmd;
-            }
-        }
+        $clientContainerCmd = clientContainerCommand($commands);
         expect($clientContainerCmd)->not->toBeNull();
         expect($clientContainerCmd)->toContain("-e PGPASSWORD='secret'");
     });
@@ -1210,12 +1209,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
 
         $commands = array_column($executor->executed, 'command');
 
-        $hasClientContainer = false;
-        foreach ($commands as $cmd) {
-            if (str_contains($cmd, 'docker run') && str_contains($cmd, 'postgres:17') && str_contains($cmd, 'pg_restore -h')) {
-                $hasClientContainer = true;
-            }
-        }
+        $hasClientContainer = clientContainerCommand($commands) !== null;
         expect($hasClientContainer)->toBeFalse();
 
         $importExecCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'compose') && str_contains($c, 'exec') && str_contains($c, 'pg_restore') && str_contains($c, '-U ')));
