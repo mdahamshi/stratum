@@ -289,7 +289,7 @@ test('canceling during the fresh-mode backup aborts it, fails the backup row wit
     ]);
 
     $executed = [];
-    [$cannedExecutor] = cannedBackupExecutor($this->source, $executed);
+    [$cannedExecutor] = cannedBackupExecutor($this->source, $executed, [], false);
 
     $flippingExecutor = new class($cannedExecutor, $restore) implements ServerExecutor
     {

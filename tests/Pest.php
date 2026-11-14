@@ -1153,7 +1153,7 @@ function cannedBackupExecutor(
     Server $server,
     array &$executed,
     array $overrides = [],
-    bool $expectDisconnectOnce = false,
+    bool $expectDisconnectOnce = true,
 ): array {
     $defaults = [
         // docker ps -q
