@@ -1177,3 +1177,116 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         expect($importCalls)->toBeEmpty();
     });
 });
+
+describe('DatabaseImporter version-skew client container cleanup', function (): void {
+    it('issues docker rm -f before rethrowing when the client container import throws', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'slug' => 'stratum-1-9-test-project',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = Mockery::mock(ServerExecutor::class);
+        $commands = [];
+
+        $executor->shouldReceive('execute')->andReturnUsing(function ($srv, string $cmd, $timeout = null) use (&$commands) {
+            $commands[] = $cmd;
+
+            if (str_contains($cmd, 'docker rm -f')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($cmd, 'head -c 11 ')) {
+                return new CommandResult(0, 'PGDMP'.chr(1).chr(15), '');
+            }
+            if (str_contains($cmd, 'pg_restore --version')) {
+                return new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', '');
+            }
+            if (str_contains($cmd, 'ps -q ')) {
+                return new CommandResult(0, 'abc123def', '');
+            }
+            if (str_contains($cmd, 'docker inspect ')) {
+                return new CommandResult(0, 'stratum-1-test-project_default', '');
+            }
+            if (str_contains($cmd, 'docker run') && str_contains($cmd, 'postgres:17')) {
+                throw new RuntimeException('ssh timeout');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'ssh timeout');
+
+        $rmCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'docker rm -f')));
+        expect($rmCalls)->not->toBeEmpty();
+
+        $runIndex = null;
+        $rmIndex = null;
+        foreach ($commands as $i => $c) {
+            if ($runIndex === null && str_contains($c, 'docker run') && str_contains($c, 'postgres:17')) {
+                $runIndex = $i;
+            }
+            if ($rmIndex === null && str_contains($c, 'docker rm -f')) {
+                $rmIndex = $i;
+            }
+        }
+        expect($rmIndex)->toBeGreaterThan($runIndex);
+    });
+});
+
+describe('DatabaseImporter import timeout', function (): void {
+    it('records the configured import timeout on the docker-run client container call', function (): void {
+        config(['deploy.import_timeout_seconds' => 4242]);
+
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+        $executor->responses[] = new CommandResult(0, 'stratum-1-test-project_default', ''); // inspect network
+        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $importCall = null;
+        foreach ($executor->executed as $entry) {
+            if (str_contains($entry['command'], 'docker run') && str_contains($entry['command'], 'postgres:17')) {
+                $importCall = $entry;
+                break;
+            }
+        }
+
+        expect($importCall)->not->toBeNull();
+        expect($importCall['timeout'])->toBe(4242);
+    });
+});

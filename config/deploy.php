@@ -44,6 +44,14 @@ return [
     'up_timeout_seconds' => (int) env('DEPLOY_UP_TIMEOUT_SECONDS', 900),
 
     /**
+     * Timeout in seconds for database dump imports (pg_restore / mysql).
+     *
+     * Sized for large dumps; the readiness-check timeout (60s) is not
+     * appropriate here.
+     */
+    'import_timeout_seconds' => (int) env('DEPLOY_IMPORT_TIMEOUT_SECONDS', 900),
+
+    /**
      * Number of lines to tail from container logs on failure.
      *
      * When a compose command fails, this many lines from the container's

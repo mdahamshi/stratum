@@ -6,6 +6,7 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
 use App\Support\ShellQuote;
+use App\Support\StratumOwnedContainer;
 use RuntimeException;
 
 /**
@@ -76,6 +77,8 @@ final class DatabaseImporter
         $dumpSource = $db['dump_source'];
         $dumpMount = $db['dump_mount'];
 
+        $importTimeout = (int) config('deploy.import_timeout_seconds', 900);
+
         // 1. Validate identifiers
         $this->validateIdentifier($database, $service);
         $this->validateIdentifier($user, $service);
@@ -90,7 +93,7 @@ final class DatabaseImporter
         $this->assertTargetEmpty($target, $project, $service, $engine, $database, $user, $password);
 
         // 5. Import the dump
-        $this->importDump($target, $project, $service, $engine, $database, $user, $password, $dumpSource, $dumpMount);
+        $this->importDump($target, $project, $service, $engine, $database, $user, $password, $dumpSource, $dumpMount, $importTimeout);
     }
 
     /**
@@ -267,6 +270,7 @@ final class DatabaseImporter
         string $password,
         string $dumpSource,
         string $dumpMount,
+        int $importTimeout = 900,
     ): void {
         $dumpBasename = basename($dumpSource);
         $dumpPath = $dumpMount.'/'.$dumpBasename;
@@ -316,7 +320,15 @@ final class DatabaseImporter
                         throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
                     }
 
-                    $cmd = 'docker run --rm --network '.ShellQuote::quote($network)
+                    $restoreId = $this->resolveRestoreId($target, $project);
+                    $containerName = $restoreId !== null
+                        ? 'stratum-import-'.$restoreId.'-'.$service
+                        : null;
+
+                    $cmd = 'docker run --rm'
+                        .($containerName !== null ? ' --name '.ShellQuote::quote($containerName) : '')
+                        .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=deploy'
+                        .' --network '.ShellQuote::quote($network)
                         .' -v '.ShellQuote::quote($dumpDir).':'.ShellQuote::quote($dumpDir).':ro'
                         .' postgres:'.(int) $requiredMajor
                         .' pg_restore -h '.ShellQuote::quote($service)
@@ -326,7 +338,24 @@ final class DatabaseImporter
                         .ShellQuote::quote($dumpSource);
 
                     // Execute and handle result below via shared path.
-                    $result = $this->executor->execute($target, $cmd, self::READINESS_CHECK_TIMEOUT);
+                    try {
+                        $result = $this->executor->execute($target, $cmd, $importTimeout);
+                    } catch (\Throwable $e) {
+                        // Best-effort cleanup of the named client container on a
+                        // throw (typically the SSH timeout case): only a named
+                        // container can be targeted.
+                        if ($containerName !== null) {
+                            try {
+                                $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
+                            } catch (\Throwable) {
+                                // Swallow: cleanup is best-effort.
+                            }
+                        } else {
+                            // anonymous container, cleanup impossible — the import proceeds exactly as before the naming
+                        }
+
+                        throw $e;
+                    }
 
                     if ($result->failed()) {
                         $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
@@ -345,12 +374,32 @@ final class DatabaseImporter
             throw new RuntimeException("unsupported database engine: {$engine}");
         }
 
-        $result = $this->executor->execute($target, $cmd, self::READINESS_CHECK_TIMEOUT);
+        $result = $this->executor->execute($target, $cmd, $importTimeout);
 
         if ($result->failed()) {
             $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
             throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
         }
+    }
+
+    /**
+     * Resolve the restore id used to name the throwaway client container.
+     *
+     * @param  array<string, mixed>  $project
+     */
+    private function resolveRestoreId(Server $target, array $project): ?int
+    {
+        $restoreId = $project['restore_id'] ?? null;
+        if (is_numeric($restoreId)) {
+            return (int) $restoreId;
+        }
+
+        $slug = (string) ($project['slug'] ?? '');
+        if (preg_match('/^stratum-\d+-(\d+)/', $slug, $matches)) {
+            return (int) $matches[1];
+        }
+
+        return null;
     }
 
     /**
