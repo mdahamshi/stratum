@@ -985,3 +985,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-965 Write the landed badge-color mappings into the UI foundations table
 - 2026-11-14 task-966 Pin the builder's RootTree::move failure throw
 - 2026-11-14 task-967 Pin the span's badge-color and classification-line rendering
+- 2026-11-14 task-968 Restore the StaleApp intent with a scoped assertion

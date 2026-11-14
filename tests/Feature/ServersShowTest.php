@@ -2005,7 +2005,7 @@ test('an item-less application with a pending proposal is listed and its prompt 
         ->and($proposal->fresh()->resolved_at)->not()->toBeNull();
 });
 
-test('applications without a pending proposal and without non-stale items remain hidden', function (): void {
+test('applications without a pending proposal and without non-stale items remain hidden; StaleApp renders only in the stale group', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
@@ -2030,13 +2030,30 @@ test('applications without a pending proposal and without non-stale items remain
         'resolved_at' => now(),
     ]);
 
-    $this->actingAs($user)
+    $html = $this->actingAs($user)
         ->get(route('servers.show', $server))
         ->assertOk()
         ->assertSee('Applications')
         ->assertSee('VisibleApp')
         ->assertDontSee('InvisibleApp')
-        ->assertDontSee('RejectedProposalApp');
+        ->assertDontSee('RejectedProposalApp')
+        ->getContent();
+
+    // StaleApp appears exactly once and ONLY inside a tr carrying data-test="stale-item"
+    // — no tr WITHOUT data-test="stale-item" contains the string.
+    $xpath = serversShowStorageRowsXPath($html);
+
+    // Count rows containing "StaleApp"
+    $staleAppRows = $xpath->query('//tr[contains(., "StaleApp")]');
+    expect($staleAppRows->length)->toBe(1);
+
+    // That one row must have data-test="stale-item"
+    $staleItemRows = $xpath->query('//tr[@data-test="stale-item"][contains(., "StaleApp")]');
+    expect($staleItemRows->length)->toBe(1);
+
+    // And no row WITHOUT data-test="stale-item" contains "StaleApp"
+    $nonStaleItemRows = $xpath->query('//tr[not(@data-test="stale-item")][contains(., "StaleApp")]');
+    expect($nonStaleItemRows->length)->toBe(0);
 });
 
 test('dismissing a stale application sets archived_at and hides its stale rows', function (): void {
