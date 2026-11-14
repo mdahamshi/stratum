@@ -667,3 +667,56 @@ test('(task-934 ii) canceling a RUNNING migration does not touch its backup row'
     expect($restore->status)->toBe(RestoreStatus::CANCELED)
         ->and($backup->status)->toBe(BackupStatus::RUNNING);
 });
+
+test('canceling a COMPLETED restore produces warning toast, closes modal, no audit, status untouched', function (): void {
+    $completedRestore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'completed_at' => now()->subHour(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('cancelMigration', $completedRestore->id);
+
+    // Warning toast should appear
+    $component->assertDispatched('toast-show', function (string $name, array $params): bool {
+        return ($params['dataset']['variant'] ?? '') === 'warning'
+            && str_contains((string) ($params['slots']['text'] ?? ''), 'no longer cancelable');
+    });
+
+    // Modal should close
+    expect($component->get('showCancelModal'))->toBeFalse();
+
+    // No audit row recorded
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::RESTORE_RUN->value,
+        'resource_id' => $completedRestore->id,
+    ]);
+
+    // Status remains COMPLETED
+    $completedRestore->refresh();
+    expect($completedRestore->status)->toBe(RestoreStatus::COMPLETED);
+});
+
+test('canceling a non-existent restore id closes modal silently, no audit', function (): void {
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->call('cancelMigration', 999999); // Non-existent ID
+
+    // No toast should appear (silent close)
+    $component->assertNotDispatched('toast-show');
+
+    // Modal should close
+    expect($component->get('showCancelModal'))->toBeFalse();
+
+    // No audit row recorded
+    $this->assertDatabaseMissing('audit_logs', [
+        'action' => AuditAction::RESTORE_RUN->value,
+        'resource_id' => 999999,
+    ]);
+});
