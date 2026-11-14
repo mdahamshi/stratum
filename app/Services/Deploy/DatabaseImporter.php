@@ -328,7 +328,7 @@ final class DatabaseImporter
                         throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
                     }
 
-                    $restoreId = $this->resolveRestoreId($target, $project);
+                    $restoreId = $this->resolveRestoreId($project);
                     $containerName = $restoreId !== null
                         ? 'stratum-import-'.$restoreId.'-'.$service
                         : null;
@@ -396,7 +396,7 @@ final class DatabaseImporter
      *
      * @param  array<string, mixed>  $project
      */
-    private function resolveRestoreId(Server $target, array $project): ?int
+    private function resolveRestoreId(array $project): ?int
     {
         $restoreId = $project['restore_id'] ?? null;
         if (is_numeric($restoreId)) {
