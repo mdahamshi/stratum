@@ -139,9 +139,10 @@ class Restore extends Model
     public function scopeHasSucceededDeployment(Builder $query): Builder
     {
         // Query-side encoding of the succeeded-deployment-binds predicate.
-        // The other encoding lives in hasSucceededDeployment()'s loaded-branch
-        // collection form (deployments->contains with !== false); its semantics
-        // differ legitimately on the loaded relation, so it is not delegated.
+        // The other encoding lives in hasSucceededDeploymentWithTrueFlag()'s
+        // loaded-branch collection form (deployments->contains with === true);
+        // its semantics differ legitimately on the loaded relation, so it is
+        // not delegated.
         return $query->whereHas('deployments', function ($q) {
             $q->where('status', DeploymentStatus::SUCCEEDED)
                 ->where(function ($q2) {
@@ -152,29 +153,10 @@ class Restore extends Model
     }
 
     /**
-     * Check if this restore has a SUCCEEDED deployment with binds_restore_tree true or null.
-     * Uses the loaded deployments relationship if available, otherwise queries the database.
-     */
-    public function hasSucceededDeployment(): bool
-    {
-        if ($this->relationLoaded('deployments')) {
-            // Loaded-branch encoding: collection form on the already-loaded
-            // relation. Its semantics differ legitimately (uses !== false
-            // rather than an explicit true-or-null check), so it is NOT
-            // delegated to the scope. See scopeHasSucceededDeployment for the
-            // query-side encoding.
-            return $this->deployments->contains(function ($deployment) {
-                return $deployment->status === DeploymentStatus::SUCCEEDED
-                    && $deployment->binds_restore_tree !== false;
-            });
-        }
-
-        return self::query()->whereKey($this->getKey())->hasSucceededDeployment()->exists();
-    }
-
-    /**
      * Check if this restore has a SUCCEEDED deployment with binds_restore_tree === true.
      * A true flag means the deployed stack genuinely binds the restore tree and blocks deletion unconditionally.
+     * See scopeHasSucceededDeployment for the broader true-or-null query-side predicate;
+     * the two differ intentionally (true-only here vs true-or-null there).
      */
     public function hasSucceededDeploymentWithTrueFlag(): bool
     {
