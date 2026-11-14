@@ -40,6 +40,29 @@ function cannedRootTreeExecutor(array &$executed, ?Throwable $throw = null, int 
     return $executor;
 }
 
+function cannedRootTreeExecutorWithUidGid(array &$executed, string $uid, string $gid, ?Throwable $throw = null, int $exitCode = 0): ServerExecutor
+{
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, $throw, $exitCode): CommandResult {
+            $executed[] = $command;
+
+            if ($throw !== null) {
+                throw $throw;
+            }
+
+            // Should NOT be called since uid/gid are passed explicitly
+            if ($command === 'id -u' || $command === 'id -g') {
+                throw new RuntimeException('id -u/id -g should not be called when uid/gid are provided');
+            }
+
+            return new CommandResult($exitCode, '');
+        });
+
+    return $executor;
+}
+
 it('prepare resolves uid/gid and runs the root-container preparation command', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 
@@ -106,6 +129,136 @@ it('prepare refuses the filesystem root', function (): void {
         ->and($this->executed)->toBe([]);
 });
 
+it('prepareAll resolves uid/gid and runs the root-container preparation command for multiple paths', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    $result = $rootTree->prepareAll($this->server, [
+        '/var/tmp/stratum/restores/1/2/3',
+        '/var/tmp/stratum/restores/1/2/4',
+        '/var/tmp/stratum/restores/1/3/5',
+    ]);
+
+    expect($result)->toBeTrue()
+        ->and($this->executed)->toContain('id -u')
+        ->and($this->executed)->toContain('id -g');
+
+    $prep = collect($this->executed)->first(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($prep)->toContain('docker run')
+        ->toContain('mkdir -p')
+        ->toContain('chown 1000:1000')
+        ->toContain("'/var/tmp/stratum/restores/1/2/3'")
+        ->toContain("'/var/tmp/stratum/restores/1/2/4'")
+        ->toContain("'/var/tmp/stratum/restores/1/3/5'");
+});
+
+it('prepareAll runs the root-container preparation command with provided uid/gid (skips id probes)', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000'));
+
+    $result = $rootTree->prepareAll($this->server, [
+        '/var/tmp/stratum/restores/1/2/3',
+        '/var/tmp/stratum/restores/1/2/4',
+    ], '1000', '1000');
+
+    expect($result)->toBeTrue();
+
+    $prep = collect($this->executed)->first(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($prep)->toContain('docker run')
+        ->toContain('mkdir -p')
+        ->toContain('chown 1000:1000')
+        ->toContain("'/var/tmp/stratum/restores/1/2/3'")
+        ->toContain("'/var/tmp/stratum/restores/1/2/4'");
+
+    // id -u and id -g should NOT have been called
+    $idCalls = array_filter($this->executed, fn (string $c): bool => $c === 'id -u' || $c === 'id -g');
+    expect($idCalls)->toBe([]);
+});
+
+it('prepareAll returns false on a non-zero exit', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
+});
+
+it('prepareAll returns false on a non-zero exit with provided uid/gid', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000', null, 1));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3'], '1000', '1000'))->toBeFalse();
+});
+
+it('prepareAll returns false on a throwable', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
+});
+
+it('prepareAll returns false on a throwable with provided uid/gid', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000', new RuntimeException('boom')));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3'], '1000', '1000'))->toBeFalse();
+});
+
+it('prepareAll returns false for an invalid uid without running the docker command', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'not-a-number'));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('prepareAll returns false for an invalid provided uid without running the docker command', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, 'not-a-number', '1000'));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3'], 'not-a-number', '1000'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('prepareAll returns true for an empty array', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, []))->toBeTrue()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepareAll refuses an empty path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, ['']))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepareAll refuses the filesystem root', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, ['/']))->toBeFalse()
+        ->and($rootTree->prepareAll($this->server, ['///']))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepareAll refuses a relative path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, ['relative/path']))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepareAll refuses a dot-segment path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/./stratum']))->toBeFalse()
+        ->and($rootTree->prepareAll($this->server, ['/var/tmp/../stratum']))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('prepareAll refuses a non-string path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->prepareAll($this->server, [123]))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
 it('remove runs the root-container removal command and returns success', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0));
 
@@ -159,10 +312,33 @@ it('move runs the root-container move command and returns success', function ():
     );
 });
 
+it('move runs the root-container move command with provided uid/gid (skips id probes)', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000'));
+
+    $result = $rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4', '1000', '1000');
+
+    expect($result)->toBeTrue();
+
+    $mv = collect($this->executed)->first(fn (string $c): bool => str_contains($c, '--entrypoint sh') && str_contains($c, 'mv '));
+    expect($mv)->toBe(
+        "docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint sh 'restic/restic:0.19.1' -c 'mv '\''/var/tmp/stratum/restores/1/2/3'\'' '\''/var/tmp/stratum/restores/1/2/4'\'' && chown 1000:1000 '\''/var/tmp/stratum/restores/1/2/4'\'''"
+    );
+
+    // id -u and id -g should NOT have been called
+    $idCalls = array_filter($this->executed, fn (string $c): bool => $c === 'id -u' || $c === 'id -g');
+    expect($idCalls)->toBe([]);
+});
+
 it('move returns false on a non-zero exit', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
 
     expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+});
+
+it('move returns false on a non-zero exit with provided uid/gid', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000', null, 1));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4', '1000', '1000'))->toBeFalse();
 });
 
 it('move swallows throwables and returns false', function (): void {
@@ -171,10 +347,25 @@ it('move swallows throwables and returns false', function (): void {
     expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
 });
 
+it('move swallows throwables and returns false with provided uid/gid', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, '1000', '1000', new RuntimeException('boom')));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4', '1000', '1000'))->toBeFalse();
+});
+
 it('move returns false for an invalid uid without running the docker command', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'not-a-number'));
 
     expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('move returns false for an invalid provided uid without running the docker command', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutorWithUidGid($this->executed, 'not-a-number', '1000'));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4', 'not-a-number', '1000'))->toBeFalse();
 
     $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
     expect($hasDocker)->toBeFalse();

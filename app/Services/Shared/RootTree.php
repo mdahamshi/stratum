@@ -95,9 +95,13 @@ final class RootTree
      * `root tree prepare failed` on refused/invalid paths, non-zero exit, or
      * throwable; never throws.
      *
+     * When $uid and $gid are provided, the id -u / id -g probes are skipped.
+     * DeployBundleBuilder probes once per stage and passes them through to
+     * amortize the SSH round-trip cost.
+     *
      * @param  array<int, mixed>  $paths
      */
-    public function prepareAll(Server $server, array $paths): bool
+    public function prepareAll(Server $server, array $paths, ?string $uid = null, ?string $gid = null): bool
     {
         $normalized = [];
 
@@ -130,8 +134,10 @@ final class RootTree
         }
 
         try {
-            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            if ($uid === null || $gid === null) {
+                $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+                $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            }
 
             if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
                 return false;
@@ -221,8 +227,12 @@ final class RootTree
      * snapshot-owned, matching every other root-written tree. Returns true on
      * success; false on refused/invalid paths, non-zero exit, or throwable.
      * Best-effort, never throws.
+     *
+     * When $uid and $gid are provided, the id -u / id -g probes are skipped.
+     * DeployBundleBuilder probes once per stage and passes them through to
+     * amortize the SSH round-trip cost.
      */
-    public function move(Server $server, string $source, string $destination): bool
+    public function move(Server $server, string $source, string $destination, ?string $uid = null, ?string $gid = null): bool
     {
         $source = rtrim($source, '/');
         $destination = rtrim($destination, '/');
@@ -244,8 +254,10 @@ final class RootTree
         }
 
         try {
-            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            if ($uid === null || $gid === null) {
+                $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+                $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            }
 
             if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
                 return false;
@@ -268,8 +280,26 @@ final class RootTree
             $inner = "mv {$quotedSource} {$quotedDestination} && chown {$uid}:{$gid} {$quotedDestination}";
             $command = "docker run --rm {$mounts} --entrypoint sh {$imageQuoted} -c ".ShellQuote::quote($inner);
 
-            return $this->executor->execute($server, $command)->successful();
-        } catch (\Throwable) {
+            $result = $this->executor->execute($server, $command);
+
+            if (! $result->successful()) {
+                Log::warning('root tree move failed', [
+                    'source' => $source,
+                    'destination' => $destination,
+                    'exit_code' => $result->exitCode,
+                ]);
+
+                return false;
+            }
+
+            return true;
+        } catch (\Throwable $e) {
+            Log::warning('root tree move failed', [
+                'source' => $source,
+                'destination' => $destination,
+                'exception' => get_class($e),
+            ]);
+
             return false;
         }
     }

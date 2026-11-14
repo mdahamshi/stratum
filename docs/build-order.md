@@ -974,3 +974,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-954 Give the Stale heading rows the sanctioned group-row treatment
 - 2026-11-14 task-955 Update the claim sites the umbrella's behavior changes left stale
 - 2026-11-14 task-956 Scope the succeeded-deployment tree retention to deployments that still bind the restore tree
+- 2026-11-14 task-957 Align RootTree::move with the service's logging and batching conventions

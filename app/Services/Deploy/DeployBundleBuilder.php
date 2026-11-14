@@ -67,7 +67,14 @@ class DeployBundleBuilder
             $pathsToPrepare[] = dirname($volume['destination']);
         }
         $this->rootTree ??= new RootTree($this->executor);
-        $this->rootTree->prepareAll($target, $pathsToPrepare);
+
+        // Probe uid/gid once for RootTree::prepareAll and RootTree::move calls (amortizes the SSH round trip).
+        $uidResult = $this->executeChecked($target, 'id -u');
+        $gidResult = $this->executeChecked($target, 'id -g');
+        $uid = trim($uidResult->stdout);
+        $gid = trim($gidResult->stdout);
+
+        $this->rootTree->prepareAll($target, $pathsToPrepare, $uid, $gid);
 
         // 1. Create directories
         $this->executeChecked($target, 'mkdir -p '.ShellQuote::quote($composeDir).' '.ShellQuote::quote($volumesDir));
@@ -149,7 +156,7 @@ class DeployBundleBuilder
                 $cmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
                 $result = $this->executeChecked($target, $cmd);
                 if (str_contains($result->stdout, 'MOVE')) {
-                    if (! $this->rootTree->move($target, $bind['source'], $bind['destination'])) {
+                    if (! $this->rootTree->move($target, $bind['source'], $bind['destination'], $uid, $gid)) {
                         throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
                     }
                 }
@@ -170,7 +177,7 @@ class DeployBundleBuilder
             $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && echo MOVE; else true; fi';
             $result = $this->executeChecked($target, $cmd);
             if (str_contains($result->stdout, 'MOVE')) {
-                if (! $this->rootTree->move($target, $volume['source'], $volume['destination'])) {
+                if (! $this->rootTree->move($target, $volume['source'], $volume['destination'], $uid, $gid)) {
                     throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
                 }
             }

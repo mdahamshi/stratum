@@ -69,16 +69,18 @@ function buildProject(array $overrides = []): array
  */
 function setupCommonMocks(MockInterface $executor, Server $server, array $project, ?string $firstFileYaml = null): void
 {
+    // id -u / id -g are now probed ONCE at the start of stage (not per move)
     $executor
         ->shouldReceive('execute')
-        ->zeroOrMoreTimes()
+        ->once()
         ->with(Mockery::type(Server::class), 'id -u')
         ->andReturn(new CommandResult(0, "1000\n", ''));
     $executor
         ->shouldReceive('execute')
-        ->zeroOrMoreTimes()
+        ->once()
         ->with(Mockery::type(Server::class), 'id -g')
         ->andReturn(new CommandResult(0, "1000\n", ''));
+
     $executor
         ->shouldReceive('execute')
         ->once()
@@ -153,6 +155,7 @@ function setupCommonMocks(MockInterface $executor, Server $server, array $projec
     }
 
     // RootTree::move root-container commands (one per moved bind/volume)
+    // Note: these now receive uid/gid from the single probe at stage start
     $executor
         ->shouldReceive('execute')
         ->zeroOrMoreTimes()
