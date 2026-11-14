@@ -100,6 +100,10 @@ class StorageItem extends Model
      *   - is_stale = true
      *   - application not archived (archived_at IS NULL or no application)
      *
+     * is_not_backable is intentionally NOT a filter — a stale mount renders
+     * with its frozen verdict regardless of backability, per the task-947
+     * design.
+     *
      * The exclusion set filter (backup_excluded_at / ComposeStack exclusion)
      * is applied in the computed property after the scope, as it requires
      * the resolved BackupExclusionSet which is request-scoped.

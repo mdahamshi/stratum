@@ -498,6 +498,41 @@ test('the stale group renders for a single stale item', function (): void {
     expect($staleRow->textContent)->toContain('/single');
 });
 
+test('a stale mount with is_not_backable=true still renders in the stale group', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'os' => 'Linux',
+        'kernel' => '6.8.0-51-generic',
+        'probed_at' => now()->subDay(),
+    ]);
+
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'stale_sock',
+        'mount_path' => '/stale_sock',
+        'is_stale' => true,
+        'stale_since' => Carbon::parse('2024-05-01 12:00:00'),
+        'is_not_backable' => true,
+    ]);
+
+    $this->actingAs($user);
+
+    $xpath = serversShowStorageRowsXPath(
+        Livewire::test('pages::servers.show', ['server' => $server])->html()
+    );
+
+    // is_not_backable is intentionally NOT a filter on the stale group: a stale
+    // mount renders with its frozen verdict regardless of backability.
+    $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
+    expect($staleRows->length)->toBe(1);
+
+    $staleRow = $staleRows->item(0);
+    expect($staleRow->textContent)->toContain('/stale_sock');
+});
+
 test('stale items render after every non-stale storage row in the server show table', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
