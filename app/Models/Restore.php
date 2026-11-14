@@ -138,6 +138,10 @@ class Restore extends Model
      */
     public function scopeHasSucceededDeployment(Builder $query): Builder
     {
+        // Query-side encoding of the succeeded-deployment-binds predicate.
+        // The other encoding lives in hasSucceededDeployment()'s loaded-branch
+        // collection form (deployments->contains with !== false); its semantics
+        // differ legitimately on the loaded relation, so it is not delegated.
         return $query->whereHas('deployments', function ($q) {
             $q->where('status', DeploymentStatus::SUCCEEDED)
                 ->where(function ($q2) {
@@ -154,19 +158,18 @@ class Restore extends Model
     public function hasSucceededDeployment(): bool
     {
         if ($this->relationLoaded('deployments')) {
+            // Loaded-branch encoding: collection form on the already-loaded
+            // relation. Its semantics differ legitimately (uses !== false
+            // rather than an explicit true-or-null check), so it is NOT
+            // delegated to the scope. See scopeHasSucceededDeployment for the
+            // query-side encoding.
             return $this->deployments->contains(function ($deployment) {
                 return $deployment->status === DeploymentStatus::SUCCEEDED
                     && $deployment->binds_restore_tree !== false;
             });
         }
 
-        return $this->deployments()
-            ->where('status', DeploymentStatus::SUCCEEDED)
-            ->where(function ($q) {
-                $q->where('binds_restore_tree', true)
-                    ->orWhereNull('binds_restore_tree');
-            })
-            ->exists();
+        return self::query()->whereKey($this->getKey())->hasSucceededDeployment()->exists();
     }
 
     /**
