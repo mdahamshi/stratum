@@ -994,3 +994,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-980 The free-space card offers a truthful force-delete for legacy untracked deployments
 - 2026-11-14 task-979 The database import runs pg_restore from a dump-version-matched client container
 - 2026-11-14 task-975 Database-bearing projects set binds_restore_tree conservatively (the dump mount references the tree)
+- 2026-11-14 task-976 Document the stale exemption in the deploy-source contract (backup-model §6.1, ADR 0005) and qualify the sweeper docblocks

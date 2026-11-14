@@ -21,11 +21,13 @@ use App\Services\Shared\RemoteTreeSweeper;
  * This sweeper walks `base_dir/{server}` remotely through `ServerExecutor`
  * (AGENTS.md rule 1 — no direct SSH anywhere else), deleting trees older than
  * `RestoreTreeRetention::retentionDays()` that are NOT owned by an in-flight
- * restore or a SUCCEEDED deployment. It reuses `RestoreTreeRetention`'s
+ * restore or a SUCCEEDED deployment that still binds the restore tree
+ * (binds_restore_tree true or null). It reuses `RestoreTreeRetention`'s
  * directory-naming convention.
  *
  * Never deletes a tree an in-flight (QUEUED/RUNNING, unexpired) restore
- * references, nor a tree owned by a restore with a SUCCEEDED deployment.
+ * references, nor a tree owned by a restore with a SUCCEEDED deployment that
+ * still binds the restore tree (binds_restore_tree true or null).
  * Rule 9: restores are never in-place — the sweeper only ever
  * touches trees under `restore.base_dir`.
  *
@@ -41,7 +43,8 @@ class RestoreTreeSweeper
 
     /**
      * Remove expired restore target trees for the given server that are not
-     * owned by an in-flight restore or a SUCCEEDED deployment.
+     * owned by an in-flight restore or a SUCCEEDED deployment that still
+     * binds the restore tree (binds_restore_tree true or null).
      *
      * @return list<string> The tree paths removed, in the order `find` reported them.
      */
