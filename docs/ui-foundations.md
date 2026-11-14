@@ -332,7 +332,9 @@ unlayered in `resources/css/app.css` so they override Flux's outline utilities.
 
 When a table uses a heading row to visually separate groups of data rows (e.g., a "Stale"
 heading above stale storage items), apply the **sanctioned group-row treatment** so the
-separator is distinguishable from data rows and accessible to screen readers:
+separator is distinguishable from data rows:
+
+Screen readers currently announce the heading row as an ordinary data cell; a rowgroup/aria-label affordance is a known gap — extend the pattern when one lands.
 
 - **Row:** `class="bg-zinc-50 dark:bg-zinc-800/50"` on `<flux:table.row>`
 - **Cell:** `class="px-3 py-2 font-medium"` on `<flux:table.cell>`
