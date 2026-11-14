@@ -154,6 +154,22 @@ function buildImporterProject(array $overrides = []): array
     ], $overrides);
 }
 
+/**
+ * Push the 8-response canned version-skew queue onto a recording executor.
+ * The only varying input is the inspected network name returned by `docker inspect`.
+ */
+function queueVersionSkewResponses(DbImporterRecordingExecutor $executor, string $inspectNetwork): void
+{
+    $executor->responses[] = new CommandResult(0, '', ''); // up -d
+    $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+    $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+    $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+    $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
+    $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
+    $executor->responses[] = new CommandResult(0, $inspectNetwork, ''); // inspect network
+    $executor->responses[] = new CommandResult(0, '', ''); // client container import
+}
+
 describe('DatabaseImporter::import', function (): void {
     // (a) postgres happy path
     it('runs postgres happy path: up -d, polls not-ready then ready, empty-table guard, then pg_restore with --no-owner --no-privileges and /stratum-dumps path', function (): void {
@@ -1030,14 +1046,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         ]);
 
         $executor = new DbImporterRecordingExecutor;
-        $executor->responses[] = new CommandResult(0, '', ''); // up -d
-        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
-        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
-        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
-        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
-        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
-        $executor->responses[] = new CommandResult(0, 'stratum-1-test-project_default', ''); // inspect network
-        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+        queueVersionSkewResponses($executor, 'stratum-1-test-project_default');
 
         $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
         $importer->import($server, $project);
@@ -1080,14 +1089,7 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         ]);
 
         $executor = new DbImporterRecordingExecutor;
-        $executor->responses[] = new CommandResult(0, '', ''); // up -d
-        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
-        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
-        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
-        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
-        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
-        $executor->responses[] = new CommandResult(0, 'custom-net', ''); // inspect network
-        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+        queueVersionSkewResponses($executor, 'custom-net');
 
         $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
         $importer->import($server, $project);
@@ -1367,14 +1369,7 @@ describe('DatabaseImporter import timeout', function (): void {
         ]);
 
         $executor = new DbImporterRecordingExecutor;
-        $executor->responses[] = new CommandResult(0, '', ''); // up -d
-        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
-        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
-        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
-        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''); // target version
-        $executor->responses[] = new CommandResult(0, 'abc123def', ''); // ps -q container id
-        $executor->responses[] = new CommandResult(0, 'stratum-1-test-project_default', ''); // inspect network
-        $executor->responses[] = new CommandResult(0, '', ''); // client container import
+        queueVersionSkewResponses($executor, 'stratum-1-test-project_default');
 
         $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
         $importer->import($server, $project);
