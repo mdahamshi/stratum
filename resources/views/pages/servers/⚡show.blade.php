@@ -1940,7 +1940,7 @@ new #[Title('Server')] class extends Component {
                                         <x-storage-type :item="$item" />
                                         <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
                                         @if ($classification)
-                                            <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ $classification->data_nature->label() }} / {{ $classification->tier->label() }}{{-- blade-formatter-enable --}}</flux:text>
+                                            <div class="font-mono text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ $classification->data_nature->label() }} / {{ $classification->tier->label() }}{{-- blade-formatter-enable --}}</div>
                                         @endif
                                         @if ($item->stale_since)
                                             <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
