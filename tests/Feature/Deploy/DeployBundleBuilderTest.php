@@ -1379,9 +1379,11 @@ describe('DeployBundleBuilder::stage external networks', function (): void {
 
         $composeYaml = "services:\n  web:\n    image: nginx\nnetworks:\n  office-net:\n    external: true\n";
 
+        $commands = [];
         $executor = Mockery::mock(ServerExecutor::class);
         $executor->shouldReceive('execute')
-            ->andReturnUsing(function ($srv, $cmd) use ($composeYaml) {
+            ->andReturnUsing(function ($srv, $cmd) use (&$commands, $composeYaml) {
+                $commands[] = $cmd;
                 if ($cmd === 'id -u') {
                     return new CommandResult(0, "1000\n", '');
                 }
@@ -1404,6 +1406,11 @@ describe('DeployBundleBuilder::stage external networks', function (): void {
         $builder = new DeployBundleBuilder($executor);
         // should not throw
         $builder->stage($server, $project);
-        expect(true)->toBeTrue();
+
+        $creates = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network create')));
+        $inspects = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network inspect')));
+
+        expect($creates)->toHaveCount(1);
+        expect($inspects)->toHaveCount(1);
     });
 });
