@@ -371,3 +371,197 @@ it('skips a COMPLETED restore tree whose deployment is PENDING', function (): vo
 
     expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
 });
+
+it('releases a COMPLETED restore tree whose binding stack is gone', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/deployed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => true,
+        'project' => 'binding-project',
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker ps -aq --filter label=com.docker.compose.project='binding-project'")
+        ->andReturn(new CommandResult(0, ''));
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, "/var/tmp/stratum/restores/{$server->id}/deployed-tree"));
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/deployed-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/deployed-tree"]);
+});
+
+it('keeps a COMPLETED restore tree whose binding stack still has containers', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/deployed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => true,
+        'project' => 'binding-project',
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker ps -aq --filter label=com.docker.compose.project='binding-project'")
+        ->andReturn(new CommandResult(0, "abc123\n"));
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/deployed-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/deployed-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});
+
+it('keeps a COMPLETED restore tree when the binding-stack probe fails', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/deployed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => true,
+        'project' => 'binding-project',
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker ps -aq --filter label=com.docker.compose.project='binding-project'")
+        ->andReturn(new CommandResult(1, ''));
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/deployed-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/deployed-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});
+
+it('keeps a COMPLETED restore tree when at least one binding stack is alive', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/deployed-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => true,
+        'project' => 'dead-project',
+    ]);
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => true,
+        'project' => 'alive-project',
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker ps -aq --filter label=com.docker.compose.project='dead-project'")
+        ->andReturn(new CommandResult(0, ''));
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker ps -aq --filter label=com.docker.compose.project='alive-project'")
+        ->andReturn(new CommandResult(0, "abc123\n"));
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/deployed-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/deployed-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});
