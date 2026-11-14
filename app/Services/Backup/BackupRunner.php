@@ -556,6 +556,7 @@ class BackupRunner
         /** @var list<string> $paths */
         $paths = $plan->items()
             ->where('included', true)
+            ->orderBy('id')
             ->with('storageItem')
             ->get()
             ->map(fn ($item) => $item->storageItem?->host_path)

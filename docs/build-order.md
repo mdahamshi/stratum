@@ -1021,3 +1021,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1002 The compose-stack header matches the group-row citation (font-medium + accurate lines)
 - 2026-11-14 task-1003 The plan page's stale rows carry the amber staleness treatment
 - 2026-11-14 task-1004 The mono provenance convention covers enum labels in the foundations doc
+- 2026-11-14 task-1005 getIncludedPaths returns a deterministic order (the E2E restic-command order flake)
