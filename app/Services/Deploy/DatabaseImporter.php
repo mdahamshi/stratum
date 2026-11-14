@@ -333,6 +333,18 @@ final class DatabaseImporter
                         ? 'stratum-import-'.$restoreId.'-'.$service
                         : null;
 
+                    // Best-effort pre-cleanup of a stray named client container left
+                    // behind by a previous (e.g. SSH-partitioned) run, so the
+                    // subsequent `docker run --name` does not collide. Only a named
+                    // container can be targeted; anonymous containers are skipped.
+                    if ($containerName !== null) {
+                        try {
+                            $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
+                        } catch (\Throwable) {
+                            // Swallow: pre-cleanup is best-effort.
+                        }
+                    }
+
                     $cmd = 'docker run --rm'
                         .($containerName !== null ? ' --name '.ShellQuote::quote($containerName) : '')
                         .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=deploy'

@@ -1368,6 +1368,8 @@ describe('DatabaseImporter version-skew client container cleanup', function (): 
 
         $rmCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'docker rm -f')));
         expect($rmCalls)->not->toBeEmpty();
+        // Pre-run + throw-path: two rm -f calls now.
+        expect(count($rmCalls))->toBe(2);
 
         $runCmd = null;
         $rmCmd = null;
@@ -1375,12 +1377,61 @@ describe('DatabaseImporter version-skew client container cleanup', function (): 
             if ($runCmd === null && str_contains($c, 'docker run') && str_contains($c, 'postgres:17')) {
                 $runCmd = $c;
             }
-            if ($rmCmd === null && str_contains($c, 'docker rm -f')) {
-                $rmCmd = $c;
-            }
         }
+        // Last rm -f is the throw-path cleanup (after the run).
+        $rmCallsAll = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'docker rm -f')));
+        $rmCmd = end($rmCallsAll) ?: null;
         expect($runCmd)->toContain("--name 'stratum-import-9-db'");
         expect($rmCmd)->toContain("docker rm -f 'stratum-import-9-db'");
+
+        $runIndex = null;
+        $firstRmIndex = null;
+        $lastRmIndex = null;
+        foreach ($commands as $i => $c) {
+            if ($runIndex === null && str_contains($c, 'docker run') && str_contains($c, 'postgres:17')) {
+                $runIndex = $i;
+            }
+            if (str_contains($c, 'docker rm -f')) {
+                if ($firstRmIndex === null) {
+                    $firstRmIndex = $i;
+                }
+                $lastRmIndex = $i;
+            }
+        }
+        // One rm before the run (pre-clean) and one after (throw-path).
+        expect($firstRmIndex)->toBeLessThan($runIndex);
+        expect($lastRmIndex)->toBeGreaterThan($runIndex);
+    });
+});
+
+describe('DatabaseImporter version-skew client container pre-clean (success path)', function (): void {
+    it('issues exactly one docker rm -f before the docker run on the success path', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'slug' => 'stratum-1-9-test-project',
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        queueVersionSkewResponses($executor, 'stratum-1-test-project_default');
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+        $importer->import($server, $project);
+
+        $commands = array_column($executor->executed, 'command');
+
+        $rmCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'docker rm -f')));
+        expect($rmCalls)->toHaveCount(1);
 
         $runIndex = null;
         $rmIndex = null;
@@ -1392,7 +1443,7 @@ describe('DatabaseImporter version-skew client container cleanup', function (): 
                 $rmIndex = $i;
             }
         }
-        expect($rmIndex)->toBeGreaterThan($runIndex);
+        expect($rmIndex)->toBeLessThan($runIndex);
     });
 });
 
