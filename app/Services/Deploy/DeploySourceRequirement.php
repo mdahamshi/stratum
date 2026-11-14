@@ -162,4 +162,17 @@ final class DeploySourceRequirement
 
         return ! in_array($classification->data_nature, [DataNature::REGENERATABLE, DataNature::DERIVED], true);
     }
+
+    /**
+     * Single resolution for whether a plan item's underlying storage item is
+     * stale (no longer present on the host). Used by the migration wizard's
+     * excluded-items and deploy-source-items filters so the is_stale check has
+     * one home.
+     */
+    public function isStaleForDeploy(BackupPlanItem $item): bool
+    {
+        $storageItem = $item->storageItem;
+
+        return $storageItem !== null && $storageItem->is_stale;
+    }
 }
