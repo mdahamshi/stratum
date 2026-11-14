@@ -976,3 +976,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-956 Scope the succeeded-deployment tree retention to deployments that still bind the restore tree
 - 2026-11-14 task-957 Align RootTree::move with the service's logging and batching conventions
 - 2026-11-14 task-958 Route the migration cancel ownership guard through RestorePolicy
+- 2026-11-14 task-959 Extract DeployBundleBuilder's duplicated conditional-move block

@@ -150,16 +150,7 @@ class DeployBundleBuilder
         // 4. Move bind data
         foreach ($project['binds'] as $bind) {
             if ($bind['move']) {
-                // Conditional move: if dest exists, skip; elif source exists, move via
-                // RootTree (root mv + non-recursive chown); else skip. Existence checks
-                // run as the SSH user (world-readable tree); the dirname mkdir stays.
-                $cmd = 'if [ -e '.ShellQuote::quote($bind['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($bind['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($bind['destination'])).' && echo MOVE; else true; fi';
-                $result = $this->executeChecked($target, $cmd);
-                if (str_contains($result->stdout, 'MOVE')) {
-                    if (! $this->rootTree->move($target, $bind['source'], $bind['destination'], $uid, $gid)) {
-                        throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
-                    }
-                }
+                $this->conditionalMove($target, $bind['source'], $bind['destination'], $uid, $gid);
             } else {
                 // move=false: always rm -rf && mkdir -p (clean destination for database dump import)
                 $this->executeChecked($target, 'rm -rf '.ShellQuote::quote($bind['destination']).' && mkdir -p '.ShellQuote::quote($bind['destination']));
@@ -174,13 +165,7 @@ class DeployBundleBuilder
                 continue;
             }
 
-            $cmd = 'if [ -e '.ShellQuote::quote($volume['destination']).' ]; then true; elif [ -e '.ShellQuote::quote($volume['source']).' ]; then mkdir -p '.ShellQuote::quote(dirname($volume['destination'])).' && echo MOVE; else true; fi';
-            $result = $this->executeChecked($target, $cmd);
-            if (str_contains($result->stdout, 'MOVE')) {
-                if (! $this->rootTree->move($target, $volume['source'], $volume['destination'], $uid, $gid)) {
-                    throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
-                }
-            }
+            $this->conditionalMove($target, $volume['source'], $volume['destination'], $uid, $gid);
         }
 
         // 6. Write docker-compose.override.yml. Verification always writes its
@@ -271,5 +256,28 @@ class DeployBundleBuilder
         }
 
         return $result;
+    }
+
+    /**
+     * Conditionally move a source path to a destination via RootTree.
+     *
+     * Runs an existence-conditional command as the SSH user:
+     * - If destination exists: skip (no-op)
+     * - If source exists: prepare parent dir and emit MOVE sentinel
+     * - Else: skip (no-op)
+     *
+     * On MOVE sentinel, invokes RootTree::move (root mv + non-recursive chown).
+     *
+     * @throws RuntimeException If RootTree::move fails.
+     */
+    private function conditionalMove(Server $target, string $source, string $destination, string $uid, string $gid): void
+    {
+        $cmd = 'if [ -e '.ShellQuote::quote($destination).' ]; then true; elif [ -e '.ShellQuote::quote($source).' ]; then mkdir -p '.ShellQuote::quote(dirname($destination)).' && echo MOVE; else true; fi';
+        $result = $this->executeChecked($target, $cmd);
+        if (str_contains($result->stdout, 'MOVE')) {
+            if (! $this->rootTree->move($target, $source, $destination, $uid, $gid)) {
+                throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: root tree move failed");
+            }
+        }
     }
 }
