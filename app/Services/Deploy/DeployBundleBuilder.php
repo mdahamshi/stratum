@@ -69,10 +69,10 @@ class DeployBundleBuilder
         $this->rootTree ??= new RootTree($this->executor);
 
         // Probe uid/gid once for RootTree::prepareAll and RootTree::move calls (amortizes the SSH round trip).
-        $uidResult = $this->executeChecked($target, 'id -u');
-        $gidResult = $this->executeChecked($target, 'id -g');
-        $uid = trim($uidResult->stdout);
-        $gid = trim($gidResult->stdout);
+        $identity = $this->rootTree->resolveIdentity($target, null, null);
+
+        $uid = $identity['uid'] ?? '';
+        $gid = $identity['gid'] ?? '';
 
         $this->rootTree->prepareAll($target, $pathsToPrepare, $uid, $gid);
 

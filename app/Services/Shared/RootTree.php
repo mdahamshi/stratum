@@ -38,12 +38,14 @@ final class RootTree
         }
 
         try {
-            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            $identity = $this->resolveIdentity($server, null, null);
 
-            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
+            if ($identity === null) {
                 return false;
             }
+
+            $uid = $identity['uid'];
+            $gid = $identity['gid'];
 
             $parent = dirname($path);
             $quotedParent = ShellQuote::quote($parent);
@@ -114,10 +116,14 @@ final class RootTree
         }
 
         try {
-            if ($uid === null || $gid === null) {
-                $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-                $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            $identity = $this->resolveIdentity($server, $uid, $gid);
+
+            if ($identity === null) {
+                return false;
             }
+
+            $uid = $identity['uid'];
+            $gid = $identity['gid'];
 
             if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
                 return false;
@@ -222,10 +228,14 @@ final class RootTree
         }
 
         try {
-            if ($uid === null || $gid === null) {
-                $uid = trim($this->executor->execute($server, 'id -u')->stdout);
-                $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+            $identity = $this->resolveIdentity($server, $uid, $gid);
+
+            if ($identity === null) {
+                return false;
             }
+
+            $uid = $identity['uid'];
+            $gid = $identity['gid'];
 
             if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
                 return false;
@@ -298,6 +308,30 @@ final class RootTree
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Resolve the SSH user's uid/gid for root-container ownership transfer.
+     *
+     * When $uid or $gid is null, probes both via `id -u` / `id -g` (trimmed).
+     * Validates both are non-empty digit strings. Returns null on invalid input
+     * or (when probing) a non-numeric probe result. Never throws from validation;
+     * probe exceptions propagate to the caller.
+     *
+     * @return array{uid: string, gid: string}|null
+     */
+    public function resolveIdentity(Server $server, ?string $uid, ?string $gid): ?array
+    {
+        if ($uid === null || $gid === null) {
+            $uid = trim($this->executor->execute($server, 'id -u')->stdout);
+            $gid = trim($this->executor->execute($server, 'id -g')->stdout);
+        }
+
+        if (! preg_match('/^\\d+$/', $uid) || ! preg_match('/^\\d+$/', $gid)) {
+            return null;
+        }
+
+        return ['uid' => $uid, 'gid' => $gid];
     }
 
     /**
