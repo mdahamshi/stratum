@@ -290,17 +290,6 @@ test('canceling during the fresh-mode backup aborts it, fails the backup row wit
 
     $executed = [];
     [$cannedExecutor] = cannedBackupExecutor($this->source, $executed);
-    // The cannedBackupExecutor helper is defined first in BackupRunnerTest with a
-    // strict `disconnect` expectation keyed on instance identity; the backup
-    // runner's finally calls disconnect with a freshly loaded Server instance,
-    // so add a lenient type-keyed expectation that the finally actually reaches.
-    $cannedExecutor->shouldReceive('disconnect')
-        ->zeroOrMoreTimes()
-        ->with(Mockery::type(Server::class));
-
-    // Satisfy the helper's strict instance-keyed expectation (created first in
-    // BackupRunnerTest) which can never match the runner's freshly loaded Server.
-    $cannedExecutor->disconnect($this->source);
 
     $flippingExecutor = new class($cannedExecutor, $restore) implements ServerExecutor
     {
