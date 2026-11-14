@@ -271,6 +271,13 @@ it('returns false for a stale REGENERATABLE item (stale items stay auto-resolved
     expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
 });
 
+it('returns false for a stale item with no classification (staleness wins before the null-as-persistent branch)', function (): void {
+    $item = classifiedItem(null, [
+        'storage' => ['is_stale' => true],
+    ]);
+
+    expect((new DeploySourceRequirement)->requiresUserDeploySource($item))->toBeFalse();
+});
 it('does not grow query count with item count (N+1 discriminator)', function (): void {
     $makePlan = function (int $n): BackupPlan {
         $plan = BackupPlan::factory()->create(['server_id' => $this->server->id]);
