@@ -33,18 +33,8 @@ final class RootTree
     {
         $path = rtrim($path, '/');
 
-        if ($path === '' || $path === '/') {
+        if (! $this->validateAbsolutePath($path)) {
             return false;
-        }
-
-        if (! str_starts_with($path, '/')) {
-            return false;
-        }
-
-        foreach (explode('/', $path) as $segment) {
-            if ($segment === '.' || $segment === '..') {
-                return false;
-            }
         }
 
         try {
@@ -112,18 +102,8 @@ final class RootTree
 
             $p = rtrim($path, '/');
 
-            if ($p === '' || $p === '/') {
+            if (! $this->validateAbsolutePath($p)) {
                 return false;
-            }
-
-            if (! str_starts_with($p, '/')) {
-                return false;
-            }
-
-            foreach (explode('/', $p) as $segment) {
-                if ($segment === '.' || $segment === '..') {
-                    return false;
-                }
             }
 
             $normalized[] = $p;
@@ -237,20 +217,8 @@ final class RootTree
         $source = rtrim($source, '/');
         $destination = rtrim($destination, '/');
 
-        if ($source === '' || $source === '/' || $destination === '' || $destination === '/') {
+        if (! $this->validateAbsolutePath($source) || ! $this->validateAbsolutePath($destination)) {
             return false;
-        }
-
-        if (! str_starts_with($source, '/') || ! str_starts_with($destination, '/')) {
-            return false;
-        }
-
-        foreach ([$source, $destination] as $p) {
-            foreach (explode('/', $p) as $segment) {
-                if ($segment === '.' || $segment === '..') {
-                    return false;
-                }
-            }
         }
 
         try {
@@ -314,7 +282,7 @@ final class RootTree
     {
         $path = rtrim($path, '/');
 
-        if ($path === '' || $path === '/') {
+        if (! $this->validateAbsolutePath($path)) {
             return false;
         }
 
@@ -330,5 +298,30 @@ final class RootTree
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Validate that a path is an absolute, non-root, non-empty path without
+     * `.` or `..` segments. Trailing slashes are trimmed before validation.
+     */
+    private function validateAbsolutePath(string $path): bool
+    {
+        $path = rtrim($path, '/');
+
+        if ($path === '' || $path === '/') {
+            return false;
+        }
+
+        if (! str_starts_with($path, '/')) {
+            return false;
+        }
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '.' || $segment === '..') {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

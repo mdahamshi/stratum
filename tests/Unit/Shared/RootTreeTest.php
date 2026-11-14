@@ -300,6 +300,21 @@ it('remove refuses the filesystem root', function (): void {
         ->and($this->executed)->toBe([]);
 });
 
+it('remove refuses a relative path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->remove($this->server, 'relative/path'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
+it('remove refuses a dot-segment path', function (): void {
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
+
+    expect($rootTree->remove($this->server, '/var/tmp/./stratum'))->toBeFalse()
+        ->and($rootTree->remove($this->server, '/var/tmp/../stratum'))->toBeFalse()
+        ->and($this->executed)->toBe([]);
+});
+
 it('move runs the root-container move command and returns success', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 
