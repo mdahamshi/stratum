@@ -1777,7 +1777,7 @@ new #[Title('Server')] class extends Component {
                                 $isEditingStack = $this->editingStackKey === $stackKey;
                             @endphp
                             <flux:table.row :key="'stack-header-'.crc32($key)" data-test="compose-stack-header" class="bg-zinc-50 dark:bg-zinc-800/50">
-                                <flux:table.cell colspan="3" class="px-3 py-2">
+                                <flux:table.cell colspan="3" class="px-3 py-2 font-medium">
                                     <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                                         <div class="flex items-center gap-2">
                                             <flux:icon.server-stack variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />

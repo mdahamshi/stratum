@@ -347,4 +347,4 @@ Screen readers currently announce the heading row as an ordinary data cell; a ro
   pattern's classes are the pattern's contract.
 
 Reference implementation: the compose-stack header in `resources/views/pages/servers/⚡show.blade.php`
-(lines 1798-1802) and the stale heading rows in that file and `⚡plan.blade.php`.
+(lines 1779-1783) and the stale heading rows in that file and `⚡plan.blade.php`.
