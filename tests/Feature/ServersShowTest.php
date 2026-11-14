@@ -375,7 +375,7 @@ test('not_backable storage items are hidden from the storage table', function ()
         ->assertDontSeeText('/var/run/docker.sock');
 });
 
-test('stale storage items are collapsed behind a stale mounts expander with stale_since date', function (): void {
+test('stale storage items render in an always-visible stale group with stale_since date', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 

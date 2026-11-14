@@ -9,13 +9,13 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Root-written tree ownership transfer and removal for restic backup/restore.
+ * Root-written tree ownership transfer, move, and removal for restic backup/restore.
  *
  * Any tree a root container writes (restic restores/backups) has SSH-user-writable
  * boundary directories and snapshot-owned data. This service prepares boundaries
  * with `mkdir -p` + non-recursive `chown` through a root container; never chowns
- * recursively, never runs restic as the SSH user, and removes root-written trees
- * through a root container. The service owns the protocol for backup, restore,
+ * recursively, never runs restic as the SSH user, and moves or removes root-written
+ * trees through a root container. The service owns the protocol for backup, restore,
  * and verification trees.
  */
 final class RootTree
@@ -214,12 +214,6 @@ final class RootTree
     }
 
     /**
-     * Remove a root-written tree.
-     *
-     * Returns whether the root-container removal succeeded; refuses empty/root
-     * paths with false.
-     */
-    /**
      * Move a root-written tree entry from $source to $destination.
      *
      * The move runs through a root container (root `mv`), then a NON-RECURSIVE
@@ -280,6 +274,12 @@ final class RootTree
         }
     }
 
+    /**
+     * Remove a root-written tree.
+     *
+     * Returns whether the root-container removal succeeded; refuses empty/root
+     * paths with false.
+     */
     public function remove(Server $server, string $path): bool
     {
         $path = rtrim($path, '/');

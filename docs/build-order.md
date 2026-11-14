@@ -972,3 +972,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-952 Stale plan items require no user deploy source at the deploy side
 - 2026-11-14 task-953 Delete the stale disconnect fixup in MigrationCancelTest
 - 2026-11-14 task-954 Give the Stale heading rows the sanctioned group-row treatment
+- 2026-11-14 task-955 Update the claim sites the umbrella's behavior changes left stale

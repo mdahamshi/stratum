@@ -23,6 +23,7 @@ use App\Services\Reaping\InFlightReaper;
  * the same rows the reaper clears:
  *   - `RunRestoreJob::handle()`, before its adoption guard (the in-job arm).
  *   - `RunMigrationJob::handle()`, before its in-flight restore guard.
+ *   - `confirmMigration`, before its in-flight restore guard.
  *   - The Restore wizard's `serverHasActiveRestore` computed property (via
  *     `Restore::executingOn()`).
  */

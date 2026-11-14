@@ -316,7 +316,7 @@ The following decisions (M1–M5 from str-065) govern the migration helper:
 
 - **M4 freshness + destination** — the wizard offers two source modes. Fresh backup (default): at confirm the migration runs a NEW backup (copies current state; restic incremental makes it cheap when the server is already backed up) and the transport destination is the source server's `preferred_backup_destination_id` (no destination picker in the wizard). Existing backup (added 2026-10-25): the user picks one COMPLETED backup (latest 50, any destination) and the migration reuses that snapshot unchanged — the supported path when the source host is down — with the chosen backup's destination as the transport destination.
 
-- **M5 safety** — the restore lands in a fresh directory on the target (`restore.base_dir`, keyed by target server id); the source is never modified (architecture rule 9 — never in-place). Shared guards: target owned by the same user; target not the source; target `connection_status` CONNECTED; no QUEUED/RUNNING Restore executing on the target. Fresh-backup mode additionally requires: source latest plan finalized (`finalized_at` set, `blocked_reason` null); preferred destination set; no RUNNING Backup for (source, destination). Existing-backup mode instead requires: the chosen backup belongs to the source and the same user, is COMPLETED, carries a snapshot id, and is not pruned (`pruned_at` null).
+- **M5 safety** — the restore lands in a fresh directory on the target (`restore.base_dir`, keyed by target server id); the source is never modified (architecture rule 9 — never in-place). Shared guards: target owned by the same user; target not the source; target `connection_status` CONNECTED; a reap-before-guard sequence clears stale QUEUED/RUNNING rows on the target via `StaleInFlightRestoreReaper::reap()`, then the QUEUED/RUNNING guard enforces no in-flight restore on the target. Fresh-backup mode additionally requires: source latest plan finalized (`finalized_at` set, `blocked_reason` null); preferred destination set; no RUNNING Backup for (source, destination). Existing-backup mode instead requires: the chosen backup belongs to the source and the same user, is COMPLETED, carries a snapshot id, and is not pruned (`pruned_at` null).
 
 ### 6.1 Excluded-mount deploy source contract
 
@@ -351,15 +351,16 @@ The provided path is **never staged, copied, moved, or deleted** by the system. 
 
 **Consistency with ADR.** This contract is mirrored in `docs/adr/0005-one-click-migration-deploy.md` decision 4.
 
-Implementation: `app/Jobs/RunMigrationJob.php` owns both source modes (sourceServerId, targetServerId, backupId, restoreId, deployAfterRestore — both rows pre-created by confirmMigration); `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
+Implementation: `app/Jobs/RunMigrationJob.php` owns both source modes (sourceServerId, targetServerId, backupId, restoreId — both rows pre-created by confirmMigration); `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
 Deploy implementation: app/Services/Deploy/DeploymentPlanner.php (pure plan), app/Services/Deploy/DeployBundleBuilder.php, app/Services/Deploy/DatabaseImporter.php, app/Services/Deploy/ComposeStackLauncher.php, app/Services/Deploy/MigrationDeployer.php; trigger app/Jobs/RunDeploymentJob.php; decision docs/adr/0005-one-click-migration-deploy.md.
 
 ## 7. Run provenance
 
-Backups carry a `trigger` and `triggered_by` (migration `database/migrations/2026_10_24_120000_add_trigger_to_backups_table.php`: nullable string + nullable users FK with `nullOnDelete`). `App\Enums\BackupTrigger` stores `scheduled` and `manual`; labels are `Scheduled`/`Manual`.
+Backups carry a `trigger` and `triggered_by` (migration `database/migrations/2026_10_24_120000_add_trigger_to_backups_table.php`: nullable string + nullable users FK with `nullOnDelete`). `App\Enums\BackupTrigger` stores `scheduled`, `manual`, and `migration`; labels are `Scheduled`/`Manual`/`Migration`.
 
 - Scheduled rows are created by `app/Services/DuePlanScheduler.php` (`QUEUED`, trigger `SCHEDULED`, `triggered_by` null).
 - Manual rows are created by the server plan page's run-backup action (`resources/views/pages/servers/⚡plan.blade.php` — `QUEUED`, trigger `MANUAL`, `triggered_by` `Auth::id()`), consumed by `app/Jobs/RunBackupPlanJob.php`.
+- Migration rows are created by `app/Models/Backup.php::createQueuedRow()` called from `confirmMigration` (`QUEUED`, trigger `MIGRATION`, `triggered_by` `Auth::id()`).
 - Rows created through `app/Services/Backup/BackupRunner.php::createBackupRow()` carry neither value, so run history renders `—`.
 
 ## 8. Backup savings model

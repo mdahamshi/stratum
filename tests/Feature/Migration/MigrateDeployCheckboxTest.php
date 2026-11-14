@@ -66,9 +66,9 @@ beforeEach(function (): void {
 });
 
 /**
- * Test: Checkbox renders checked by default and confirmMigration dispatches RunMigrationJob with deployAfterRestore = true
+ * Test: Checkbox renders checked by default and confirmMigration dispatches RunMigrationJob
  */
-test('deploy after restore checkbox renders checked by default and dispatches RunMigrationJob with fourth argument true', function (): void {
+test('deploy after restore checkbox renders checked by default and dispatches RunMigrationJob', function (): void {
     Queue::fake();
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -99,9 +99,9 @@ test('deploy after restore checkbox renders checked by default and dispatches Ru
 });
 
 /**
- * Test: Unticking the checkbox dispatches RunMigrationJob with deployAfterRestore = false
+ * Test: Unticking the checkbox dispatches RunMigrationJob
  */
-test('unticking deploy after restore checkbox dispatches RunMigrationJob with fourth argument false', function (): void {
+test('unticking deploy after restore checkbox dispatches RunMigrationJob', function (): void {
     Queue::fake();
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
@@ -180,9 +180,9 @@ test('source with dokploy label renders checkbox unchecked and callout with Dokp
 });
 
 /**
- * Test: Ticking the box on a managed source dispatches true
+ * Test: Ticking the box on a managed source dispatches RunMigrationJob
  */
-test('ticking deploy after restore on managed source dispatches RunMigrationJob with deployAfterRestore = true', function (): void {
+test('ticking deploy after restore on managed source dispatches RunMigrationJob', function (): void {
     Queue::fake();
 
     Application::factory()->create([

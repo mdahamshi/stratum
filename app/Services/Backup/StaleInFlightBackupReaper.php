@@ -19,9 +19,9 @@ use App\Services\Reaping\InFlightReaper;
  * behavior. The RUNNING arm keys on heartbeat age (`updated_at`, refreshed on
  * every poll iteration before its round trip); the QUEUED arm on `created_at`.
  *
- * `BackupRunner::run()` and `DuePlanScheduler` call this immediately before their
- * one-in-flight guard — reaping after the guard would let a stranded row refuse
- * the very run that could clear it.
+ * `BackupRunner::run()`, `DuePlanScheduler`, and `confirmMigration` call this
+ * immediately before their one-in-flight guard — reaping after the guard would
+ * let a stranded row refuse the very run that could clear it.
  */
 class StaleInFlightBackupReaper
 {

@@ -26,7 +26,7 @@ interface ServerExecutor {
 - Implementation: `app/Contracts/ServerExecutor.php`, `app/Contracts/CommandResult.php`, `app/Services/SshServerExecutor.php`.
 - Every phase below (discovery, classification signal-gathering, backup, restore, verification) calls `ServerExecutor::execute()` — none of them know or care whether it's SSH or an agent underneath.
 
-Root-written host trees: any tree a root container writes (restic backups/restores, verification scratch targets) has SSH-user-writable boundary directories with snapshot-owned data beneath them. Boundaries are prepared with `App\Services\Shared\RootTree` (`mkdir -p` plus a non-recursive `chown` through a root container); never `chown` recursively, never run restic as the SSH user, and removal of such a tree goes through `RootTree` as well. The service owns the protocol. This applies to backup, restore, and verification trees.
+Root-written host trees: any tree a root container writes (restic backups/restores, verification scratch targets) has SSH-user-writable boundary directories with snapshot-owned data beneath them. Boundaries are prepared with `App\Services\Shared\RootTree` (`mkdir -p` plus a non-recursive `chown` through a root container); never `chown` recursively, never run restic as the SSH user, and moving or removing such a tree goes through `RootTree` as well. The service owns the protocol. This applies to backup, restore, and verification trees.
 
 ## Host connection & discovery flow (Phases 2–3)
 
