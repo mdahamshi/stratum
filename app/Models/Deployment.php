@@ -31,6 +31,7 @@ use Illuminate\Support\Carbon;
     'status',
     'phase',
     'deploy_path',
+    'binds_restore_tree',
     'error',
     'log_tail',
     'started_at',
@@ -51,6 +52,7 @@ class Deployment extends Model
         return [
             'status' => DeploymentStatus::class,
             'phase' => DeploymentPhase::class,
+            'binds_restore_tree' => 'boolean',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

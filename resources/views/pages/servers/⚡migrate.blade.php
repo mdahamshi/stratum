@@ -577,11 +577,19 @@ new #[Title('Migrate')] class extends Component {
             return;
         }
 
-        // A completed restore with a SUCCEEDED deployment is not deletable
-        // either — the deployed stack may still bind from its target tree.
-        $hasSucceededDeployment = $restore->deployments()->where('status', DeploymentStatus::SUCCEEDED)->exists();
+        // A completed restore with a SUCCEEDED deployment that binds the restore tree
+        // is not deletable — the deployed stack may still bind from its target tree.
+        // Deployments with binds_restore_tree = false (all move=true) do not block deletion.
+        // NULL is treated as true (conservative backfill for existing rows).
+        $hasSucceededDeploymentBindingTree = $restore
+            ->deployments()
+            ->where('status', DeploymentStatus::SUCCEEDED)
+            ->where(function ($query) {
+                $query->where('binds_restore_tree', true)->orWhereNull('binds_restore_tree');
+            })
+            ->exists();
 
-        if ($hasSucceededDeployment) {
+        if ($hasSucceededDeploymentBindingTree) {
             Flux::toast(variant: 'warning', text: __('a deployed stack may still use this tree'));
 
             return;
@@ -1665,7 +1673,7 @@ new #[Title('Migrate')] class extends Component {
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
-                                            @if ($restoreTree->deployments->where('status', DeploymentStatus::SUCCEEDED)->isNotEmpty())
+                                            @if ($restoreTree->deployments->contains(fn($d): bool => $d->status === DeploymentStatus::SUCCEEDED && $d->binds_restore_tree !== false))
                                                 <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ __('a deployed stack may still use this tree') }}" data-test="free-space-blocked-{{ $restoreTree->id }}">
                                                     {{ __('a deployed stack may still use this tree') }}
                                                 </span>

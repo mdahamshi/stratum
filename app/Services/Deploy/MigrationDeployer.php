@@ -537,12 +537,24 @@ class MigrationDeployer
      */
     private function deployProject(Restore $restore, Server $target, array $project): void
     {
+        // Determine if this deployment binds the restore tree:
+        // true when any bind has move=false (data directory bind, data stays in the tree)
+        // false when every bind has move=true (all data moved out of the tree)
+        $bindsRestoreTree = false;
+        foreach ($project['binds'] as $bind) {
+            if ($bind['move'] === false) {
+                $bindsRestoreTree = true;
+                break;
+            }
+        }
+
         // firstOrCreate deployment row
         $deployment = Deployment::firstOrCreate(
             ['restore_id' => $restore->getKey(), 'project' => $project['project']],
             [
                 'status' => DeploymentStatus::PENDING,
                 'deploy_path' => $project['deploy_path'],
+                'binds_restore_tree' => $bindsRestoreTree,
             ]
         );
 

@@ -248,3 +248,84 @@ it('does not sweep outside the server root', function (): void {
     expect($removed)->toHaveCount(1)
         ->and($removed[0])->toBe("/var/tmp/stratum/restores/{$server->id}/old-tree");
 });
+
+it('sweeps a COMPLETED restore tree whose deployment SUCCEEDED with move=true-only (binds_restore_tree=false)', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/move-true-tree",
+    ]);
+
+    // Deployment with binds_restore_tree = false (all move=true)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => false,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, "/var/tmp/stratum/restores/{$server->id}/move-true-tree"));
+
+    // A move=true-only deployment does not keep the tree alive.
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/move-true-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/move-true-tree"]);
+});
+
+it('skips a COMPLETED restore tree whose deployment SUCCEEDED with binds_restore_tree=NULL (conservative backfill)', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/null-flag-tree",
+    ]);
+
+    // Deployment with binds_restore_tree = NULL (legacy row, conservative backfill)
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => null,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/null-flag-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // NULL flag is treated as true (conservative): the deployed tree is kept.
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/null-flag-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});

@@ -64,7 +64,13 @@ class RestoreTreeSweeper
                     ->all(),
                 Restore::executingOn($s)
                     ->where('status', RestoreStatus::COMPLETED)
-                    ->whereHas('deployments', fn ($query) => $query->where('status', DeploymentStatus::SUCCEEDED))
+                    ->whereHas('deployments', fn ($query) => $query
+                        ->where('status', DeploymentStatus::SUCCEEDED)
+                        ->where(function ($q) {
+                            $q->where('binds_restore_tree', true)
+                                ->orWhereNull('binds_restore_tree');
+                        })
+                    )
                     ->whereNotNull('target_path')
                     ->pluck('target_path')
                     ->map(fn (string $path) => rtrim($path, '/'))

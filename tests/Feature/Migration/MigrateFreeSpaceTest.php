@@ -482,3 +482,83 @@ test('a completed restore with a FAILED deployment remains deletable', function 
 
     expect($this->recording->rootTreeCalls)->toHaveCount(1);
 });
+
+test('the free-space delete succeeds when the succeeded deployment does not bind the restore tree', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        'binds_restore_tree' => false,
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee("free-space-delete-{$restore->id}", escape: false);
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toHaveCount(1);
+    expect($this->recording->rootTreeCalls[0]['method'])->toBe('remove');
+    expect($this->recording->rootTreeCalls[0]['path'])->toBe('/var/tmp/stratum/restores/1/1');
+
+    $this->assertDatabaseHas('audit_logs', [
+        'user_id' => $this->user->id,
+        'result' => AuditResult::SUCCESS->value,
+        'resource_id' => $restore->id,
+    ]);
+
+    $component->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+        && str_contains($params['slots']['text'] ?? '', 'Restore tree removed.'));
+});
+
+test('the free-space delete stays blocked when the succeeded deployment\'s flag is unset', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::SUCCEEDED,
+        // binds_restore_tree left null (conservative backfill)
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertDontSee("free-space-delete-{$restore->id}", escape: false);
+    $component->assertSee('a deployed stack may still use this tree');
+
+    $component->call('deleteRestoreTree', $restore->id);
+
+    expect($this->recording->rootTreeCalls)->toBe([]);
+    $this->assertDatabaseMissing('audit_logs', [
+        'resource_id' => $restore->id,
+    ]);
+
+    $component->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'warning'
+        && str_contains($params['slots']['text'] ?? '', 'a deployed stack may still use this tree'));
+});
