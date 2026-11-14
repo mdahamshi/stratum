@@ -329,3 +329,45 @@ it('skips a COMPLETED restore tree whose deployment SUCCEEDED with binds_restore
 
     expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
 });
+
+it('skips a COMPLETED restore tree whose deployment is PENDING', function (): void {
+    $server = Server::factory()->create();
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => "/var/tmp/stratum/restores/{$server->id}/pending-deploy-tree",
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'status' => DeploymentStatus::PENDING,
+    ]);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $retention = new RestoreTreeRetention($executor, new RootTree($executor));
+    config(['restore.scratch_failed_retention_days' => 7]);
+
+    $sweeper = new RestoreTreeSweeper($executor, $retention);
+
+    $findOutput = "/var/tmp/stratum/restores/{$server->id}/pending-deploy-tree\n/var/tmp/stratum/restores/{$server->id}/old-tree";
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "find '/var/tmp/stratum/restores/{$server->id}' -mindepth 1 -maxdepth 1 -type d -mtime +7 2>/dev/null || true")
+        ->andReturn(new CommandResult(0, $findOutput));
+
+    // A PENDING deployment keeps the tree alive (automated path at least as
+    // conservative as the operator delete guard): the deployed tree is never removed.
+    $executor->shouldReceive('execute')
+        ->never()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/pending-deploy-tree'");
+
+    $executor->shouldReceive('execute')
+        ->once()
+        ->with($server, "docker run --rm -v '/var/tmp/stratum/restores/{$server->id}':'/var/tmp/stratum/restores/{$server->id}' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/{$server->id}/old-tree'")
+        ->andReturn(new CommandResult(0));
+
+    $removed = $sweeper->sweep($server);
+
+    expect($removed)->toBe(["/var/tmp/stratum/restores/{$server->id}/old-tree"]);
+});

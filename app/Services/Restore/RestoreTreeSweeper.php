@@ -3,6 +3,7 @@
 namespace App\Services\Restore;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\DeploymentStatus;
 use App\Enums\RestoreStatus;
 use App\Models\Restore;
 use App\Models\Server;
@@ -21,13 +22,15 @@ use App\Services\Shared\RemoteTreeSweeper;
  * This sweeper walks `base_dir/{server}` remotely through `ServerExecutor`
  * (AGENTS.md rule 1 — no direct SSH anywhere else), deleting trees older than
  * `RestoreTreeRetention::retentionDays()` that are NOT owned by an in-flight
- * restore or a SUCCEEDED deployment that still binds the restore tree
- * (binds_restore_tree true or null). It reuses `RestoreTreeRetention`'s
+ * restore, a SUCCEEDED deployment that still binds the restore tree
+ * (binds_restore_tree true or null), or a COMPLETED restore whose deployment
+ * is PENDING or RUNNING. It reuses `RestoreTreeRetention`'s
  * directory-naming convention.
  *
  * Never deletes a tree an in-flight (QUEUED/RUNNING, unexpired) restore
  * references, nor a tree owned by a restore with a SUCCEEDED deployment that
- * still binds the restore tree (binds_restore_tree true or null).
+ * still binds the restore tree (binds_restore_tree true or null), nor a tree
+ * owned by a COMPLETED restore whose deployment is PENDING or RUNNING.
  * Rule 9: restores are never in-place — the sweeper only ever
  * touches trees under `restore.base_dir`.
  *
@@ -43,8 +46,9 @@ class RestoreTreeSweeper
 
     /**
      * Remove expired restore target trees for the given server that are not
-     * owned by an in-flight restore or a SUCCEEDED deployment that still
-     * binds the restore tree (binds_restore_tree true or null).
+     * owned by an in-flight restore, a SUCCEEDED deployment that still
+     * binds the restore tree (binds_restore_tree true or null), or a
+     * COMPLETED restore whose deployment is PENDING or RUNNING.
      *
      * @return list<string> The tree paths removed, in the order `find` reported them.
      */
@@ -67,6 +71,15 @@ class RestoreTreeSweeper
                 Restore::executingOn($s)
                     ->where('status', RestoreStatus::COMPLETED)
                     ->hasSucceededDeployment()
+                    ->whereNotNull('target_path')
+                    ->pluck('target_path')
+                    ->map(fn (string $path) => rtrim($path, '/'))
+                    ->all(),
+                Restore::executingOn($s)
+                    ->where('status', RestoreStatus::COMPLETED)
+                    ->whereHas('deployments', function ($q) {
+                        $q->whereIn('status', [DeploymentStatus::PENDING, DeploymentStatus::RUNNING]);
+                    })
                     ->whereNotNull('target_path')
                     ->pluck('target_path')
                     ->map(fn (string $path) => rtrim($path, '/'))

@@ -1001,3 +1001,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-982 Pin the network create command's resolved name
 - 2026-11-14 task-983 Cover the network parser's long-form name, cross-file dedupe, and create-failure arms
 - 2026-11-14 task-984 Pin the mixed-move-flags flag-write arm
+- 2026-11-14 task-985 Pin the sweeper's PENDING/RUNNING-deployment arm
