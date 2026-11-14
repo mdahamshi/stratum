@@ -159,6 +159,7 @@ test('plan page renders the stale group under a Stale heading while the built pl
     $heading = $xpath->query('//*[@data-test="stale-heading"]')->item(0);
     expect($heading)->not()->toBeNull();
     expect($heading->getAttribute('class'))->toContain('bg-zinc-50');
+    expect($heading->getAttribute('class'))->toContain('dark:bg-zinc-800/50');
 
     $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
     expect($staleRows->length)->toBe(1);

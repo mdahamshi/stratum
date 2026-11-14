@@ -1005,3 +1005,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-986 Pin staleness dominating the deploy-source classification arms
 - 2026-11-14 task-987 Pin RestorePolicy's target-server ownership leg
 - 2026-11-14 task-988 Assert the stale-row classification line's mono classes (or drop the comment's claim)
+- 2026-11-14 task-989 The heading-row pins also assert the dark-mode class

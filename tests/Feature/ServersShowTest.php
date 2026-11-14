@@ -548,6 +548,7 @@ test('stale items render after every non-stale storage row in the server show ta
     $heading = $xpath->query('//tr[@data-test="stale-heading"]')->item(0);
     $this->assertNotNull($heading, 'The Stale heading row should render in the storage table.');
     expect($heading->getAttribute('class'))->toContain('bg-zinc-50');
+    expect($heading->getAttribute('class'))->toContain('dark:bg-zinc-800/50');
 
     // Every non-stale storage row comes before the Stale heading.
     foreach (['/active1', '/active2'] as $mountPath) {
