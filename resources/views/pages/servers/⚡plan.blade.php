@@ -413,7 +413,7 @@ new #[Title('Backup plan')] class extends Component {
                 return Backup::createQueuedRow($plan->server, $plan, $repository, BackupTrigger::MANUAL, Auth::id());
             });
         } catch (UniqueConstraintViolationException $e) {
-            $this->dispatch('toast', text: 'A backup is already queued or running for this server and destination', variant: 'error');
+            $this->dispatch('toast', text: __('A backup is already queued or running for this server and destination'), variant: 'error');
 
             return;
         }
@@ -421,7 +421,7 @@ new #[Title('Backup plan')] class extends Component {
         // Dispatch the backup job, handing off the QUEUED row's identity
         RunBackupPlanJob::dispatch($plan->id, $destination->id, $backup->id);
 
-        $this->dispatch('toast', text: 'Backup queued', variant: 'success');
+        $this->dispatch('toast', text: __('Backup queued'), variant: 'success');
         $this->showRunBackupModal = false;
         $this->runningBackupPlan = null;
         $this->selectedDestinationId = null;
