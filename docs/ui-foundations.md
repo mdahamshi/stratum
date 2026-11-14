@@ -325,3 +325,20 @@ unlayered in `resources/css/app.css` so they override Flux's outline utilities.
   quick one" — inconsistency compounds fast across 13 phases of UI work.
 - Don't over-build this doc itself. If a real gap shows up in a later phase that this
   doc doesn't cover, add a short section then — don't try to anticipate everything now.
+
+## Table group-row pattern (heading rows inside flux:table)
+
+When a table uses a heading row to visually separate groups of data rows (e.g., a "Stale"
+heading above stale storage items), apply the **sanctioned group-row treatment** so the
+separator is distinguishable from data rows and accessible to screen readers:
+
+- **Row:** `class="bg-zinc-50 dark:bg-zinc-800/50"` on `<flux:table.row>`
+- **Cell:** `class="px-3 py-2 font-medium"` on `<flux:table.cell>`
+- **Icon:** a small Flux icon from the same family as the compose-stack header
+  (`flux:icon.archive-box-x-mark variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0"`)
+- **Content:** wrapped in `<div class="flex items-center gap-2">` for icon + label alignment
+- **Test convention:** the row carries `data-test="*-heading"` (e.g. `data-test="stale-heading"`);
+  tests assert the row element has the `bg-zinc-50` class.
+
+Reference implementation: the compose-stack header in `resources/views/pages/servers/⚡show.blade.php`
+(lines 1798-1802) and the stale heading rows in that file and `⚡plan.blade.php`.

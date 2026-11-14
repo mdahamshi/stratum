@@ -156,7 +156,9 @@ test('plan page renders the stale group under a Stale heading while the built pl
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
     $xpath = planDetailPageXPath($html);
 
-    expect($xpath->query('//*[@data-test="stale-heading"]')->length)->toBe(1);
+    $heading = $xpath->query('//*[@data-test="stale-heading"]')->item(0);
+    expect($heading)->not()->toBeNull();
+    expect($heading->getAttribute('class'))->toContain('bg-zinc-50');
 
     $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
     expect($staleRows->length)->toBe(1);
