@@ -1031,3 +1031,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1012 The import's unresolvable-network throw arm is pinned by named tests
 - 2026-11-14 task-1013 One canned-sequence helper for the version-skew import tests
 - 2026-11-14 task-1014 The import's network resolution takes the first network when a db service joins several
+- 2026-11-14 task-1015 The import-cleanup test pins the container name on both the run and the rm

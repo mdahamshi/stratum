@@ -1369,6 +1369,19 @@ describe('DatabaseImporter version-skew client container cleanup', function (): 
         $rmCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'docker rm -f')));
         expect($rmCalls)->not->toBeEmpty();
 
+        $runCmd = null;
+        $rmCmd = null;
+        foreach ($commands as $c) {
+            if ($runCmd === null && str_contains($c, 'docker run') && str_contains($c, 'postgres:17')) {
+                $runCmd = $c;
+            }
+            if ($rmCmd === null && str_contains($c, 'docker rm -f')) {
+                $rmCmd = $c;
+            }
+        }
+        expect($runCmd)->toContain("--name 'stratum-import-9-db'");
+        expect($rmCmd)->toContain("docker rm -f 'stratum-import-9-db'");
+
         $runIndex = null;
         $rmIndex = null;
         foreach ($commands as $i => $c) {
