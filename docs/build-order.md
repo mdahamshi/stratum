@@ -1012,3 +1012,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-993 One resolveIdentity home for the uid/gid probe family
 - 2026-11-14 task-994 One runRootContainer home for RootTree's docker invocation shape
 - 2026-11-14 task-995 Restore::hasSucceededDeployment() delegates to its own scope
+- 2026-11-14 task-996 The compose external-network extraction moves to DeployComposeRewriter

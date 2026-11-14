@@ -267,6 +267,62 @@ class DeployComposeRewriter
     }
 
     /**
+     * Extract the deduped names of the external networks declared in a compose
+     * document.
+     *
+     * Parses in PHP (never on the host) using the same PARSE_CUSTOM_TAGS
+     * convention as parseCompose(). Unparseable documents are silently skipped.
+     * Resolution per entry: `name` override > `external.name` > the network key.
+     *
+     * @return list<string>
+     */
+    public static function externalNetworks(string $yaml): array
+    {
+        try {
+            $parsed = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        if (! is_array($parsed) || ! isset($parsed['networks']) || ! is_array($parsed['networks'])) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($parsed['networks'] as $networkKey => $networkDef) {
+            if (! is_string($networkKey) || $networkKey === '') {
+                continue;
+            }
+
+            $isExternal = false;
+            $networkName = $networkKey;
+
+            if (is_array($networkDef)) {
+                if (array_key_exists('external', $networkDef)) {
+                    $external = $networkDef['external'];
+                    if ($external === true || is_array($external)) {
+                        $isExternal = true;
+                    }
+                }
+                if (isset($networkDef['name']) && is_string($networkDef['name']) && $networkDef['name'] !== '') {
+                    $networkName = $networkDef['name'];
+                } elseif (is_array($networkDef['external'] ?? null)
+                    && isset($networkDef['external']['name'])
+                    && is_string($networkDef['external']['name'])
+                    && $networkDef['external']['name'] !== '') {
+                    $networkName = $networkDef['external']['name'];
+                }
+            }
+
+            if ($isExternal) {
+                $names[] = $networkName;
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
      * Build the labels every Stratum-owned verification resource carries.
      *
      * @return array<string, string>
