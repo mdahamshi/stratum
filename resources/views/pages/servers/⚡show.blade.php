@@ -1890,7 +1890,6 @@ new #[Title('Server')] class extends Component {
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                     <flux:table.column>{{ __('Type') }}</flux:table.column>
-                    <flux:table.column class="w-40">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -1905,12 +1904,11 @@ new #[Title('Server')] class extends Component {
                             <flux:table.cell>
                                 <x-storage-type :item="$item" />
                             </flux:table.cell>
-                            <flux:table.cell></flux:table.cell>
                         </flux:table.row>
                     @empty
                         @if ($this->staleItems->isEmpty())
                             <flux:table.row>
-                                <flux:table.cell colspan="6">{{ __('No storage items discovered yet.') }}
+                                <flux:table.cell colspan="5">{{ __('No storage items discovered yet.') }}
                                 </flux:table.cell>
                             </flux:table.row>
                         @endif
@@ -1918,7 +1916,7 @@ new #[Title('Server')] class extends Component {
 
                     @if ($this->staleItems->isNotEmpty())
                         <flux:table.row data-test="stale-heading" class="bg-zinc-50 dark:bg-zinc-800/50">
-                            <flux:table.cell colspan="6" class="px-3 py-2 font-medium">
+                            <flux:table.cell colspan="5" class="px-3 py-2 font-medium">
                                 <div class="flex items-center gap-2">
                                     <flux:icon.archive-box-x-mark variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
                                     {{ __('Stale') }}
@@ -1947,14 +1945,12 @@ new #[Title('Server')] class extends Component {
                                         @if ($item->stale_since)
                                             <flux:text class="text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ __('Stale since') }} {{ \App\Support\LocalTime::format($item->stale_since, 'M j, Y') }}{{-- blade-formatter-enable --}}</flux:text>
                                         @endif
+                                        @if ($canDismiss && $item->application)
+                                            <x-row-action danger icon="trash" wire:click="confirmDismissApplication({{ $item->application->id }})" data-test="application-dismiss">
+                                                {{ __('Dismiss') }}
+                                            </x-row-action>
+                                        @endif
                                     </div>
-                                </flux:table.cell>
-                                <flux:table.cell>
-                                    @if ($canDismiss && $item->application)
-                                        <x-row-action danger icon="trash" wire:click="confirmDismissApplication({{ $item->application->id }})" data-test="application-dismiss">
-                                            {{ __('Dismiss') }}
-                                        </x-row-action>
-                                    @endif
                                 </flux:table.cell>
                             </flux:table.row>
                         @endforeach
