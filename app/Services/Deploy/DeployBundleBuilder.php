@@ -56,9 +56,14 @@ class DeployBundleBuilder
 
         // 0. Prepare the deploy root boundary through RootTree (root-written tree
         //    protocol): compose_dir, volumes dir, every bind destination dirname,
-        //    and every volume destination dirname. Best-effort; the stage's own
-        //    mkdir -p below remains as an idempotent no-op and still surfaces
-        //    the original error if preparation failed.
+        //    and every volume destination dirname. The uid/gid probes run through
+        //    RootTree::resolveIdentity (best-effort: a failed or invalid probe
+        //    yields null, prepareAll returns false with its bool deliberately
+        //    ignored, and the checked mkdir -p below surfaces connection
+        //    failures; a dead connection propagates from the probe itself). The
+        //    prep itself stays best-effort: its result is ignored and the
+        //    stage's own mkdir -p below remains an idempotent no-op that still
+        //    surfaces the original error if preparation failed.
         $pathsToPrepare = [$composeDir, $volumesDir];
         foreach ($project['binds'] as $bind) {
             $pathsToPrepare[] = dirname($bind['destination']);
