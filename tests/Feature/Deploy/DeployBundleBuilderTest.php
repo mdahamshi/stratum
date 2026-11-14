@@ -1146,11 +1146,10 @@ describe('DeployBundleBuilder::stage external networks', function (): void {
         $builder->stage($server, $project);
 
         $inspects = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network inspect')));
-        $creates = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network create')));
+        $creates = array_values(array_filter($commands, fn (string $c): bool => str_contains($c, 'docker network create') && str_contains($c, "'office-net'")));
 
         expect($inspects)->not->toBe([]);
         expect($creates)->not->toBe([]);
-        expect(implode("\n", $commands))->toContain('office-net');
     });
 
     it('(2) an existing network records NO create', function (): void {
