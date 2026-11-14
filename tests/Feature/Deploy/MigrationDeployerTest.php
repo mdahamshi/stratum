@@ -1438,6 +1438,92 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         expect($deployment->binds_restore_tree)->toBeTrue();
     });
 
+    it('sets binds_restore_tree=true for deployment with mixed move=false and move=true binds', function (): void {
+        // Database application carrying BOTH a data-directory bind (move=false)
+        // and a non-data bind (move=true): the any-move-false-wins arm.
+        $dbApp = Application::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'compose_project' => 'web-app',
+            'container_name' => 'web-app-db-1',
+            'image' => 'postgres:15',
+            'slug' => 'web-app-db',
+            'metadata' => [
+                'labels' => [
+                    'com.docker.compose.service' => 'db',
+                    'com.docker.compose.project' => 'web-app',
+                ],
+            ],
+            'runtime_env' => ['POSTGRES_DB=app', 'POSTGRES_USER=app', 'POSTGRES_PASSWORD=secret'],
+        ]);
+
+        // Bind mount at postgres data directory -> move=false
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/var/lib/postgresql/data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        // Regular bind mount (not a data directory) -> move=true
+        StorageItem::factory()->create([
+            'server_id' => $this->sourceServer->id,
+            'application_id' => $dbApp->id,
+            'host_path' => '/zzz/app',
+            'mount_path' => '/zzz/app',
+            'mount_type' => MountType::BIND,
+        ]);
+
+        // Compose file with database service using both binds
+        $webComposeYaml = "services:\n  db:\n    image: postgres:15\n    volumes:\n      - /var/lib/postgresql/data:/var/lib/postgresql/data\n      - /zzz/app:/zzz/app\n";
+
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [
+                    [
+                        'compose_project' => 'web-app',
+                        'service' => 'db',
+                        'container_name' => 'web-app-db-1',
+                        'engine' => 'postgres',
+                        'database' => 'app',
+                        'user' => 'app',
+                        'password' => 'secret',
+                        'dump_path' => '/var/tmp/stratum/restores/1/1/1/db/app.sql',
+                        'dump_mount' => '/mnt/restore',
+                        'status' => 'ok',
+                    ],
+                ],
+            ],
+        ]);
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, "FOO=bar\n", ''),
+        ];
+        $setup = createSuccessfulDeployer($executor);
+        $deployer = $setup['deployer'];
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->binds_restore_tree)->toBeTrue();
+    });
+
     it('sets binds_restore_tree=false for deployment with only move=true binds', function (): void {
         // Regular application (non-database) with a bind mount that is NOT a data directory
         $app = Application::factory()->create([
