@@ -1366,4 +1366,44 @@ describe('DeployBundleBuilder::stage external networks', function (): void {
         expect(fn () => $builder->stage($server, $project))
             ->toThrow(RuntimeException::class, 'deploy bundle stage failed for project test-project');
     });
+
+    it('(7) a create command exiting non-zero with already exists stderr succeeds', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'files' => [['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml']],
+            'env' => null,
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        $composeYaml = "services:\n  web:\n    image: nginx\nnetworks:\n  office-net:\n    external: true\n";
+
+        $executor = Mockery::mock(ServerExecutor::class);
+        $executor->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use ($composeYaml) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_starts_with(trim($cmd), 'cat ')) {
+                    return new CommandResult(0, $composeYaml, '');
+                }
+                if (str_contains($cmd, 'docker network inspect')) {
+                    return new CommandResult(1, '', 'no such network');
+                }
+                if (str_contains($cmd, 'docker network create')) {
+                    return new CommandResult(1, '', 'network with name office-net already exists');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $builder = new DeployBundleBuilder($executor);
+        // should not throw
+        $builder->stage($server, $project);
+        expect(true)->toBeTrue();
+    });
 });

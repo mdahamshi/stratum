@@ -164,7 +164,11 @@ class DeployBundleBuilder
             foreach (array_keys($externalNetworks) as $networkName) {
                 $inspectResult = $this->executor->execute($target, 'docker network inspect '.ShellQuote::quote($networkName));
                 if ($inspectResult->failed()) {
-                    $this->executeChecked($target, 'docker network create '.ShellQuote::quote($networkName));
+                    $createResult = $this->executor->execute($target, 'docker network create '.ShellQuote::quote($networkName));
+                    if ($createResult->failed() && ! str_contains(strtolower($createResult->stderr), 'already exists')) {
+                        $errorTail = ResticJsonParser::tailErrorOutput($createResult->stderr);
+                        throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: {$errorTail}");
+                    }
                 }
             }
         }
