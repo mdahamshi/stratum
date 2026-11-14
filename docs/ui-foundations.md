@@ -72,11 +72,13 @@ land on and don't drift from it):
 | | USER_CONFIRMED_RUN | blue (access-blue) — in progress |
 | | RESTORE_VERIFIED | teal (recovery-teal) — done, verified |
 | | STALE | red — needs re-review |
+| **StorageItem** | staleness | amber — the mount no longer exists |
 | **BackupStatus** | QUEUED | gray — waiting |
 | | RUNNING | blue (access-blue) — in progress |
 | | COMPLETED | teal (recovery-teal) — done, verified |
 | | FAILED | red — failed |
 | | CANCELED | amber — canceled |
+| **RestoreStatus** | CANCELED | amber — canceled before or during the run |
 | **VerificationRunStatus** | QUEUED | zinc — waiting |
 | | RUNNING | blue (access-blue) — in progress |
 | | PASSED | teal (recovery-teal) — passed, verified |
