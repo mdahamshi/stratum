@@ -6,6 +6,7 @@ use App\Enums\MountType;
 use App\Enums\SizeUnresolvedReason;
 use Database\Factories\StorageItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -90,6 +91,29 @@ class StorageItem extends Model
     public function sizeSnapshots(): HasMany
     {
         return $this->hasMany(StorageItemSizeSnapshot::class);
+    }
+
+    /**
+     * Scope for stale storage items that should be displayed to the user.
+     *
+     * Filters:
+     *   - is_stale = true
+     *   - application not archived (archived_at IS NULL or no application)
+     *
+     * The exclusion set filter (backup_excluded_at / ComposeStack exclusion)
+     * is applied in the computed property after the scope, as it requires
+     * the resolved BackupExclusionSet which is request-scoped.
+     *
+     * @param  Builder<StorageItem>  $query
+     * @return Builder<StorageItem>
+     */
+    public function scopeStaleForDisplay(Builder $query): Builder
+    {
+        return $query->where('is_stale', true)
+            ->where(function (Builder $q) {
+                $q->whereNull('application_id')
+                    ->orWhereHas('application', fn (Builder $aq) => $aq->whereNull('archived_at'));
+            });
     }
 
     /**

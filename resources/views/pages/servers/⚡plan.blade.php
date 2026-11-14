@@ -17,6 +17,8 @@ use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupExclusionResolver;
+use App\Services\Backup\BackupExclusionSet;
 use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\BackupPlanBuilder;
@@ -59,16 +61,44 @@ new #[Title('Backup plan')] class extends Component {
     }
 
     /**
+     * The resolved backup exclusion set for this server.
+     *
+     * Loads all stack exclusions and application-level exclusions once per render
+     * for fast O(1) lookups in the template.
+     */
+    #[Computed]
+    public function exclusionSet(): BackupExclusionSet
+    {
+        return app(BackupExclusionResolver::class)->forServer($this->server);
+    }
+
+    /**
      * Stale storage items for this server (mounts that no longer exist).
      *
      * Display-only: these are excluded from the built plan by BackupPlanBuilder.
+     * Items belonging to archived applications or excluded from backups are filtered out.
      *
      * @return Collection<int, StorageItem>
      */
     #[Computed]
     public function staleItems(): Collection
     {
-        return $this->server->storageItems()->with('application')->where('is_stale', true)->orderBy('mount_path')->get();
+        $exclusionSet = $this->exclusionSet;
+
+        return $this->server
+            ->storageItems()
+            ->with('application')
+            ->staleForDisplay()
+            ->orderBy('mount_path')
+            ->get()
+            ->filter(function (StorageItem $item) use ($exclusionSet): bool {
+                if ($item->application !== null && $exclusionSet->excludes($item->application)) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->values();
     }
 
     /**

@@ -3288,3 +3288,44 @@ test('stale list hides an excluded application item but keeps a non-excluded one
     expect($html)->toContain('kept_stale_item')
         ->and($html)->not->toContain('excluded_stale_item');
 });
+
+test('stale list hides an archived application item but keeps a non-archived one', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $archivedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'ArchivedApp',
+        'archived_at' => now(),
+    ]);
+
+    $activeApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'name' => 'ActiveApp',
+        'archived_at' => null,
+    ]);
+
+    StorageItem::factory()->forApplication($archivedApp, 'archived_data', '/archived')->create([
+        'server_id' => $server->id,
+        'name' => 'archived_stale_item',
+        'mount_path' => '/archived',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    StorageItem::factory()->forApplication($activeApp, 'active_data', '/active')->create([
+        'server_id' => $server->id,
+        'name' => 'active_stale_item',
+        'mount_path' => '/active',
+        'is_stale' => true,
+        'stale_since' => now()->subDay(),
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::servers.show', ['server' => $server]);
+
+    $html = $component->html();
+    expect($html)->toContain('active_stale_item')
+        ->and($html)->not->toContain('archived_stale_item');
+});

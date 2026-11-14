@@ -172,3 +172,60 @@ test('plan page renders the stale group under a Stale heading while the built pl
     // No rendered plan item row carries the stale mount path.
     expect($xpath->query('//tr[contains(., "/config-stale") and not(@data-test="stale-item")]')->length)->toBe(0);
 });
+
+test('plan page stale group hides an archived application item but keeps a non-archived one', function (): void {
+    $archivedApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'archived',
+        'name' => 'ArchivedApp',
+        'archived_at' => now(),
+    ]);
+
+    $activeApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'active',
+        'name' => 'ActiveApp',
+        'archived_at' => null,
+    ]);
+
+    $archivedStaleItem = StorageItem::factory()->forApplication($archivedApp, 'archived_stale', '/archived-stale')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => 1073741824,
+            'is_stale' => true,
+            'stale_since' => now()->subDays(3),
+        ]);
+
+    $activeStaleItem = StorageItem::factory()->forApplication($activeApp, 'active_stale', '/active-stale')
+        ->create([
+            'server_id' => $this->server->id,
+            'size_bytes' => 1073741824,
+            'is_stale' => true,
+            'stale_since' => now()->subDays(3),
+        ]);
+
+    // Also need a non-stale item with classification to have a valid plan
+    $configItem = StorageItem::factory()->forApplication($activeApp, 'active_config', '/active-config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: active:/active-config',
+    ]);
+
+    $plan = app(BackupPlanBuilder::class)->build($this->server);
+    app(PlanFinalization::class)->finalize($plan);
+
+    $this->actingAs($this->user);
+
+    $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
+    $xpath = planDetailPageXPath($html);
+
+    $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
+    // Only the active app's stale item should appear (archived app's stale item is filtered out)
+    expect($staleRows->length)->toBe(1);
+
+    $staleRow = $staleRows->item(0);
+    expect($staleRow->textContent)->toContain('/active-stale');
+    expect($staleRow->textContent)->not->toContain('/archived-stale');
+});

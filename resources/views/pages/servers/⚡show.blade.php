@@ -400,26 +400,22 @@ new #[Title('Server')] class extends Component {
      * Stale storage items (those with is_stale = true).
      *
      * Items belonging to archived applications are excluded.
+     * Items excluded from backups via the exclusion set are also excluded.
      *
      * @return Collection<int, StorageItem>
      */
     #[Computed]
     public function staleItems(): Collection
     {
-        $archivedApplicationIds = Application::query()->where('server_id', $this->server->id)->whereNotNull('archived_at')->pluck('id')->toArray();
-
         $exclusionSet = $this->exclusionSet;
 
-        return $this->storageItems
-            ->filter(function (StorageItem $item) use ($archivedApplicationIds, $exclusionSet): bool {
-                if (!$item->is_stale) {
-                    return false;
-                }
-
-                if ($item->application_id && in_array($item->application_id, $archivedApplicationIds, true)) {
-                    return false;
-                }
-
+        return $this->server
+            ->storageItems()
+            ->with(['application', 'classifications'])
+            ->staleForDisplay()
+            ->orderBy('mount_path')
+            ->get()
+            ->filter(function (StorageItem $item) use ($exclusionSet): bool {
                 if ($item->application !== null && $exclusionSet->excludes($item->application)) {
                     return false;
                 }
