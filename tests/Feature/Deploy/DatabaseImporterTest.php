@@ -1212,6 +1212,72 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));
         expect($importCalls)->toBeEmpty();
     });
+
+    it('throws when pg_restore --version probe exits non-zero', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(1, '', 'boom'); // version probe non-zero
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'database import failed for service db: could not determine pg_restore version; refusing import without a version-skew check');
+
+        $commands = array_column($executor->executed, 'command');
+        $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));
+        expect($importCalls)->toBeEmpty();
+    });
+
+    it('throws when pg_restore --version output does not match the version regex', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                ],
+            ],
+        ]);
+
+        $executor = new DbImporterRecordingExecutor;
+        $executor->responses[] = new CommandResult(0, '', ''); // up -d
+        $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
+        $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
+        $executor->responses[] = new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''); // header (format 1.15)
+        $executor->responses[] = new CommandResult(0, 'pg_restore (PostgreSQL) garbage', ''); // version probe unparseable
+
+        $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
+
+        expect(fn () => $importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'database import failed for service db: could not determine pg_restore version; refusing import without a version-skew check');
+
+        $commands = array_column($executor->executed, 'command');
+        $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));
+        expect($importCalls)->toBeEmpty();
+    });
 });
 
 describe('DatabaseImporter import timeout', function (): void {

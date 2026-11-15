@@ -316,8 +316,14 @@ final class DatabaseImporter
                 $versionResult = $this->executor->execute($target, $versionCmd, self::READINESS_CHECK_TIMEOUT);
 
                 $targetMajor = 0;
-                if ($versionResult->successful() && preg_match('/\\b(\\d+)\\./', $versionResult->stdout, $matches)) {
+                $probeResolved = $versionResult->successful()
+                    && preg_match('/\\b(\\d+)\\./', $versionResult->stdout, $matches);
+                if ($probeResolved) {
                     $targetMajor = (int) $matches[1];
+                }
+
+                if (! $probeResolved) {
+                    throw new RuntimeException("database import failed for service {$service}: could not determine pg_restore version; refusing import without a version-skew check");
                 }
 
                 if ($targetMajor > 0 && $targetMajor < $requiredMajor) {
