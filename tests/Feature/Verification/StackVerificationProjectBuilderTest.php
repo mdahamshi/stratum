@@ -37,7 +37,20 @@ final class StackVerificationFakeExecutor implements ServerExecutor
 
     public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
     {
-        $this->commands[] = $command;
+        $isRootTreeDocker = str_contains($command, 'docker run --rm')
+            && (str_contains($command, '--entrypoint sh') || str_contains($command, '--entrypoint rm'));
+
+        if (! $isRootTreeDocker) {
+            $this->commands[] = $command;
+        }
+
+        if ($command === 'id -u') {
+            return new CommandResult(0, "1000\n", '');
+        }
+
+        if ($command === 'id -g') {
+            return new CommandResult(0, "1000\n", '');
+        }
 
         if (preg_match("/^cat '([^']*)'$/", $command, $matches) === 1) {
             $path = $matches[1];

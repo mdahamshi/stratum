@@ -1061,3 +1061,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1042 Truth up force-delete copy and rely on the row-action danger class
 - 2026-11-15 task-1043 Pin the version-skew throw end-to-end through StackDatabaseBooter
 - 2026-11-15 task-1044 Scope the non-custom-format dump refusal truthfully
+- 2026-11-16 task-1045 Fail closed when the root-tree identity probe yields no numeric identity

@@ -85,7 +85,9 @@ final class RootTree
      * path, so the SSH user can write files and directories at every level.
      * Never `chown -R`. Best-effort: returns false and logs
      * `root tree prepare failed` on refused/invalid paths, non-zero exit, or
-     * throwable; never throws.
+     * throwable; never throws. A missing numeric identity (a failed-but-alive
+     * probe) is treated the same way: it logs the warning with its reason and
+     * returns false, so the caller's checked mkdir -p surfaces the failure.
      *
      * When $uid and $gid are provided, the id -u / id -g probes are skipped.
      * DeployBundleBuilder probes once per stage and passes them through to
@@ -119,6 +121,12 @@ final class RootTree
             $identity = $this->resolveIdentity($server, $uid, $gid);
 
             if ($identity === null) {
+                Log::warning('root tree prepare failed', [
+                    'paths' => $normalized,
+                    'server' => $server->id,
+                    'reason' => 'identity probe returned no numeric uid/gid',
+                ]);
+
                 return false;
             }
 

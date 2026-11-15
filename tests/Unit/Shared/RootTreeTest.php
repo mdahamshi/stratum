@@ -216,6 +216,24 @@ it('prepareAll returns false for an invalid provided uid without running the doc
     expect($hasDocker)->toBeFalse();
 });
 
+it('prepareAll logs and returns false when the identity probe returns non-numeric output (garbage identity)', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+            return ($context['paths'] ?? null) === ['/var/tmp/stratum/restores/1/2/3']
+                && ($context['server'] ?? null) === $this->server->id
+                && ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
+        }));
+
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'nobody', 'nobody'));
+
+    expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
 it('prepareAll returns true for an empty array', function (): void {
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed));
 

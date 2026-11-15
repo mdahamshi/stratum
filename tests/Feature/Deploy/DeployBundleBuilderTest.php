@@ -7,6 +7,7 @@ use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\Deploy\DeployComposeRewriter;
 use App\Support\ShellQuote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use Symfony\Component\Yaml\Yaml;
 
@@ -1007,6 +1008,36 @@ describe('DeployBundleBuilder::stage prepareAll integration', function (): void 
         expect(fn () => $this->builder->stage($server, $project))
             ->toThrow(RuntimeException::class, 'deploy bundle stage failed for project test-project');
     });
+
+    it('(c) garbage identity probe is best-effort: stage() succeeds and logs the warning', function (): void {
+        Log::spy();
+        Log::shouldReceive('warning')
+            ->once()
+            ->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+                return ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
+            }));
+
+        $server = mockServer();
+        $project = buildProject([
+            'binds' => [],
+            'volumes' => [],
+        ]);
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "nobody\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "nobody\n", '');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        expect($this->builder->stage($server, $project))->toBe([]);
+    });
 });
 
 describe('DeployBundleBuilder::stage RootTree routing', function (): void {
@@ -1054,6 +1085,13 @@ describe('DeployBundleBuilder::stage RootTree routing', function (): void {
         $executor->shouldReceive('execute')
             ->andReturnUsing(function ($srv, $cmd) use (&$commands) {
                 $commands[] = $cmd;
+
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
 
                 return new CommandResult(0, '', '');
             });
