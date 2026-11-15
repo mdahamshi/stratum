@@ -1,17 +1,17 @@
 # Graph Report - stratum  (2026-11-15)
 
 ## Corpus Check
-- 1084 files · ~819,054 words
+- 1085 files · ~819,066 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 10898 nodes · 27178 edges · 543 communities (318 shown, 225 thin omitted)
+- 10899 nodes · 27178 edges · 544 communities (318 shown, 226 thin omitted)
 - Extraction: 87% EXTRACTED · 13% INFERRED · 0% AMBIGUOUS · INFERRED: 3412 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `cf1aa417`
+- Built from commit: `e00e56ee`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -541,7 +541,7 @@
 - **Laravel best-practices rule index** — skills_laravel_best_practices_skill, skills_laravel_best_practices_rules_advanced_queries, skills_laravel_best_practices_rules_architecture, skills_laravel_best_practices_rules_blade_views, skills_laravel_best_practices_rules_caching, skills_laravel_best_practices_rules_collections, skills_laravel_best_practices_rules_config, skills_laravel_best_practices_rules_db_performance, skills_laravel_best_practices_rules_eloquent, skills_laravel_best_practices_rules_error_handling, skills_laravel_best_practices_rules_events_notifications, skills_laravel_best_practices_rules_http_client, skills_laravel_best_practices_rules_mail, skills_laravel_best_practices_rules_migrations, skills_laravel_best_practices_rules_queue_jobs, skills_laravel_best_practices_rules_routing [INFERRED 0.95]
 - **Testing Best Practices Rule Suite** — _agents_skills_testing_best_practices_skill_skill, _agents_skills_testing_best_practices_rules_finding_features_finding_features, _agents_skills_testing_best_practices_rules_naming_naming, _agents_skills_testing_best_practices_rules_assertions_assertions, _agents_skills_testing_best_practices_rules_endpoint_tests_endpoint_tests, _agents_skills_testing_best_practices_rules_isolation_isolation, _agents_skills_testing_best_practices_rules_performance_performance, _agents_skills_testing_best_practices_rules_review_review [INFERRED 0.95]
 
-## Communities (543 total, 225 thin omitted)
+## Communities (544 total, 226 thin omitted)
 
 ### Community 0 - "Backup"
 Cohesion: 0.03
@@ -1823,8 +1823,8 @@ Nodes (3): {closure#63}(), {closure#66}(), restoreLsFixture()
 
 ## Knowledge Gaps
 - **722 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+717 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4156 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **225 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4157 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **226 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -1838,7 +1838,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Backup` be split into smaller, more focused modules?**
   _Cohesion score 0.033934707903780066 - nodes in this community are weakly interconnected._
 - **Why does `ServerExecutor` connect `ServerExecutor` to `Backup`, `AuditLogger`, `StorageDiscoveryService`, `RestoreTestRunner.php`, `StackVerificationProjectBuilderTest.php`, `.run`, `DatabaseDumpEngineTest.php`, `MigrationDeployerTest.php`, `MigrationCancelTest.php`, `RunDeploymentJobTest.php`, `ClassificationEngineTest.php`, `StackRestoreTesterTest.php`, `cannedComposeBackupExecutor`, `VerificationRun`, `User`, `VerificationLogCaptureTest.php`, `ComposeStackLauncherTest.php`, `Policy`, `CollectStorageMeasurementsJob`, `TargetHostResticBrowserTest.php`, `DestinationConnectionTesterTest.php`, `User`, `BackupRunnerTest.php`, `StackVerificationProjectInputsTest.php`, `Docs Index`, `ReportPreviewPageTest.php`, `Server`, `MigrateDeployRowsTest.php`, `StackProjectPlanBuilder`, `recordingRootTree`, `IntegrityRunnerTest.php`, `BackupRepositoryTest.php`, `CommandResult`, `DeployRecordingExecutor`, `ReportSnapshotBuilderTest.php`, `ServersCreateTest.php`, `MigrateFreeSpaceTest.php`, `RestoreRunnerTest.php`, `RestoreTestRunnerTest.php`, `.quote`, `ReportExportsTest.php`, `ResticWrapper`, `RestoreAdversarialSweepTest.php`, `ConnectionException`, `DeployBundleBuilderTest.php`, `RestoresCreatePageTest.php`, `HostConnectionTesterTest.php`, `ComposeStagingEngine`, `RemoteContainerProbeTest.php`, `RestoreFileBrowserTest.php`, `ComposeBundleBuilderTest.php`, `StorageMeasurementStore`, `MigrateResetRetainedDatabaseTest.php`, `AlertType`, `Application`, `ImageDigestResolver`, `ResticWrapperListDirectoryTest.php`, `RunBackupPlanJob`, `RootTree`, `BackupPipelineLiveE2ETest.php`, `SshServerExecutor`, `1.8 — Per-user SSH key management ✅`, `InFlightReaper`, `Services/StorageDiscoveryServiceTest.php`, `StorageItem`, `Session: Full backup-pipeline review (design / bugs / gaps / holes) + end-to-end verification — REPORT + TESTS ONLY`, `SizeUnresolvedReason`, `TestCase`, `MigrationWizardPageTest.php`, `ResticWrapperRestoreHeartbeatTest.php`, `ResticWrapperForgetSnapshotTest.php`, `RuntimeException`, `ResticWrapper`, `ConnectionProbe`, `ProxmoxGuestDetectorTest.php`, `4. New findings`, `ResticWrapperPurgeTest.php`, `Illuminate\Support\Facades\Log`, `AuditLog`, `StackDatabaseBooterTest.php`, `ResticWrapper.php`, `MountScopeDetectorTest.php`, `ResticWrapperInitTest.php`, `Carbon\Carbon`, `ResticWrapperForgetTest.php`, `Audit — frozen docs vs code (2026-11-03)`, `8. Design improvement candidates`, `CleanupOldBackupsJob`, `.disconnect`, `ServerPreferredDestinationTest.php`, `{closure#6}`?**
-  _High betweenness centrality (0.075) - this node is a cross-community bridge._
+  _High betweenness centrality (0.082) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._

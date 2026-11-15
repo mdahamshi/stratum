@@ -374,5 +374,6 @@
   "539": "cannedComposeBackupExecutor",
   "540": "{closure#63}",
   "541": "HostFactSeeder",
-  "542": "UserSshKeySeeder"
+  "542": "UserSshKeySeeder",
+  "543": "stale-badge.blade.php"
 }
