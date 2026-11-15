@@ -138,7 +138,7 @@ test('a failed probe renders sizes as unknown, not already removed', function ()
     $component->assertSee('—');
 });
 
-test('a tree the probe omits renders already removed', function (): void {
+test('a tree the probe omits is filtered from the listing', function (): void {
     $backup = Backup::factory()->create([
         'server_id' => $this->source->id,
         'status' => BackupStatus::COMPLETED,
@@ -163,7 +163,7 @@ test('a tree the probe omits renders already removed', function (): void {
 
     $inner = Mockery::mock(ServerExecutor::class);
     $inner->shouldReceive('execute')->andReturnUsing(function ($srv, $command): CommandResult {
-        return new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1");
+        return new CommandResult(1, "1024\t/var/tmp/stratum/restores/1/1");
     });
 
     [$rootTree, $recording] = recordingRootTree($inner);
@@ -173,7 +173,7 @@ test('a tree the probe omits renders already removed', function (): void {
         ->set('targetServerId', $this->target->id);
 
     $component->assertSee('1 KB');
-    $component->assertSee('already removed', escape: false);
+    $component->assertDontSee("free-space-delete-{$second->id}", escape: false);
 });
 
 test('a confirmed delete issues the sanctioned removal commands and writes an audit row', function (): void {
@@ -703,4 +703,120 @@ test('force path without confirmation (guard called without force) still refuses
     // Should show warning toast
     $component->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'warning'
         && str_contains($params['slots']['text'] ?? '', 'a deployed stack may still use this tree'));
+});
+
+test('deleting one restore tree removes it from the listing while the survivor keeps its size', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $first = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $second = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/2/2',
+    ]);
+
+    $duCall = 0;
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use (&$duCall): CommandResult {
+        if (str_contains($command, 'du -sb')) {
+            $duCall++;
+
+            if ($duCall === 1) {
+                return new CommandResult(0, "1024\t/var/tmp/stratum/restores/1/1\n2048\t/var/tmp/stratum/restores/2/2");
+            }
+
+            return new CommandResult(1, "2048\t/var/tmp/stratum/restores/2/2");
+        }
+
+        return new CommandResult(0, '');
+    });
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee("free-space-delete-{$first->id}", escape: false)
+        ->assertSee("free-space-delete-{$second->id}", escape: false);
+
+    $component->call('deleteRestoreTree', $first->id);
+
+    $component->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success'
+        && str_contains($params['slots']['text'] ?? '', 'Restore tree removed.'));
+
+    $component->assertSee("free-space-delete-{$second->id}", escape: false)
+        ->assertSee('2 KB')
+        ->assertDontSee("free-space-delete-{$first->id}", escape: false);
+});
+
+test('zero parseable rows with a du-class nonzero exit empties the listing', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturn(new CommandResult(1, ''));
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('No completed restore trees on this target.');
+});
+
+test('zero parseable rows with exit 255 keeps rows listed as unknown', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+    ]);
+
+    $inner = Mockery::mock(ServerExecutor::class);
+    $inner->shouldReceive('execute')->andReturn(new CommandResult(255, ''));
+
+    [$rootTree, $recording] = recordingRootTree($inner);
+    app()->instance(ServerExecutor::class, $recording);
+
+    Log::shouldReceive('warning')->once();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->set('targetServerId', $this->target->id);
+
+    $component->assertSee('—')
+        ->assertSee("free-space-delete-{$restore->id}", escape: false);
 });

@@ -157,6 +157,10 @@ new #[Title('Migrate')] class extends Component {
      * never included. A COMPLETED restore with a PENDING or RUNNING deployment is
      * never included either — deployed containers bind from its target tree.
      *
+     * This is memoized per request; filtering of confirmed-absent trees (a present
+     * null in $restoreTreeSizes) happens at render time via listableRestoreTrees(),
+     * which re-reads the (possibly refreshed) sizes.
+     *
      * @return Collection<int, Restore>
      */
     #[Computed]
@@ -176,6 +180,26 @@ new #[Title('Migrate')] class extends Component {
     }
 
     /**
+     * COMPLETED restore trees on the selected target that are still listed in the
+     * Free up space card: completedRestoresOnTarget with any row whose probe
+     * confirmed the tree absent (a present key with null in $restoreTreeSizes)
+     * filtered out. Computed (not folded into completedRestoresOnTarget, which is
+     * memoized per request) so render-time access reflects a fresh post-delete
+     * probe.
+     *
+     * @return Collection<int, Restore>
+     */
+    #[Computed]
+    public function listableRestoreTrees(): Collection
+    {
+        return $this->completedRestoresOnTarget
+            ->reject(function (Restore $restore): bool {
+                return array_key_exists($restore->id, $this->restoreTreeSizes) && $this->restoreTreeSizes[$restore->id] === null;
+            })
+            ->values();
+    }
+
+    /**
      * Probe on-host sizes of every COMPLETED restore tree on the selected
      * target with a single batched `du -sb` exec, writing the result into the
      * $restoreTreeSizes state property. The render path reads that property and
@@ -188,9 +212,10 @@ new #[Title('Migrate')] class extends Component {
      *
      * Keying: restore id => size in bytes. A present key with an int is a
      * measured size; a present key with null means the probe ran and produced no
-     * line for that path (the tree is confirmed absent / already removed); an
-     * absent key means the size is unknown (the probe never ran, threw, or
-     * returned unusable output) and renders as '—'.
+     * line for that path (the tree is confirmed absent, filtered from the
+     * listing via listableRestoreTrees()); an absent key means the size is
+     * unknown (the probe never ran, threw, or returned unusable output) and
+     * renders as '—'.
      */
     public function probeRestoreTreeSizes(): void
     {
@@ -223,22 +248,32 @@ new #[Title('Migrate')] class extends Component {
 
             $result = $executor->execute($this->selectedTarget, $command);
 
-            if (!$result->successful()) {
-                throw new \RuntimeException('du probe failed with exit code ' . $result->exitCode);
-            }
-
             $rows = \App\Services\StorageDiscovery\DuSizeParser::parseAll($result->stdout);
 
-            if (trim($result->stdout) !== '' && $rows === []) {
-                throw new \RuntimeException('du probe returned unusable output');
+            if ($rows !== []) {
+                $sizeByPath = collect($rows)->mapWithKeys(fn(array $row): array => [$row['path'] => $row['size_bytes']]);
+
+                $sizes = [];
+
+                foreach ($pathsById as $id => $path) {
+                    $sizes[$id] = $sizeByPath->has($path) ? $sizeByPath[$path] : null;
+                }
+
+                $this->restoreTreeSizes = $sizes;
+
+                return;
             }
 
-            $sizeByPath = collect($rows)->mapWithKeys(fn(array $row): array => [$row['path'] => $row['size_bytes']]);
+            // Zero parseable rows: du's own missing-path exits (1 or 2) mean every
+            // probed path is confirmed absent; anything else is a probe failure.
+            if ($result->exitCode !== 1 && $result->exitCode !== 2) {
+                throw new \RuntimeException('du probe failed with exit code ' . $result->exitCode);
+            }
 
             $sizes = [];
 
             foreach ($pathsById as $id => $path) {
-                $sizes[$id] = $sizeByPath->has($path) ? $sizeByPath[$path] : null;
+                $sizes[$id] = null;
             }
 
             $this->restoreTreeSizes = $sizes;
@@ -1662,7 +1697,7 @@ new #[Title('Migrate')] class extends Component {
                     {{ __('Completed restore trees on :target. Removing one frees disk space; the restore record is kept.', ['target' => $this->selectedTarget->name]) }}
                 </flux:text>
 
-                @if ($this->completedRestoresOnTarget->isEmpty())
+                @if ($this->listableRestoreTrees->isEmpty())
                     <flux:text size="sm" class="mt-3 text-zinc-500 dark:text-zinc-400">
                         {{ __('No completed restore trees on this target.') }}
                     </flux:text>
@@ -1677,7 +1712,7 @@ new #[Title('Migrate')] class extends Component {
                                 <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
                             </flux:table.columns>
                             <flux:table.rows>
-                                @foreach ($this->completedRestoresOnTarget as $restoreTree)
+                                @foreach ($this->listableRestoreTrees as $restoreTree)
                                     <flux:table.row :key="$restoreTree->id">
                                         <flux:table.cell>#{{ $restoreTree->id }}</flux:table.cell>
                                         <flux:table.cell>#{{ $restoreTree->backup_id }}</flux:table.cell>
@@ -1689,10 +1724,8 @@ new #[Title('Migrate')] class extends Component {
                                         <flux:table.cell align="end">
                                             @if (!array_key_exists($restoreTree->id, $this->restoreTreeSizes))
                                                 {{ \App\Support\ByteSize::from(null)->toNullableHuman() }}
-                                            @elseif ($this->restoreTreeSizes[$restoreTree->id] !== null)
-                                                {{ \App\Support\ByteSize::from($this->restoreTreeSizes[$restoreTree->id])->toNullableHuman() }}
                                             @else
-                                                <span class="text-zinc-400">{{ __('already removed') }}</span>
+                                                {{ \App\Support\ByteSize::from($this->restoreTreeSizes[$restoreTree->id])->toNullableHuman() }}
                                             @endif
                                         </flux:table.cell>
                                         <flux:table.cell align="end">
