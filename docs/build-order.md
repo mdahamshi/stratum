@@ -1052,3 +1052,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1033 Record the 7th compose-manifest-walk site in the AUD-04 cleanup audit
 - 2026-11-15 task-1034 Reap stale PENDING/RUNNING deployment rows (StaleInFlightDeploymentReaper)
 - 2026-11-15 task-1035 Delegate requiresUserDeploySource to isStaleForDeploy; fix the backwards docblock
+- 2026-11-15 task-1036 Sanction the font-mono typography pin as a third .ai/rules exception
