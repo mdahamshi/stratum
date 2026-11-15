@@ -182,12 +182,7 @@ class Restore extends Model
     public function hasSucceededDeploymentWithOnlyNullFlag(): bool
     {
         if ($this->relationLoaded('deployments')) {
-            $hasTrueFlag = $this->deployments->contains(function ($deployment) {
-                return $deployment->status === DeploymentStatus::SUCCEEDED
-                    && $deployment->binds_restore_tree === true;
-            });
-
-            if ($hasTrueFlag) {
+            if ($this->hasSucceededDeploymentWithTrueFlag()) {
                 return false;
             }
 

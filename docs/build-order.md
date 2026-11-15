@@ -1055,3 +1055,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1036 Sanction the font-mono typography pin as a third .ai/rules exception
 - 2026-11-15 task-1037 Amend the foundations 403 contract with the task-1001 render-path carve-out
 - 2026-11-15 task-1038 Fail closed when the pg_restore version probe cannot resolve the client major
+- 2026-11-15 task-1039 Delegate the null-flag predicate's duplicate branch to the true-flag encoding
