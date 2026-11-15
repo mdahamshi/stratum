@@ -1059,3 +1059,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1040 Extend executeChecked with a tolerated-substring parameter; delegate the network-create block
 - 2026-11-15 task-1041 Extract x-stale-badge and unify the stale badge/heading block
 - 2026-11-15 task-1042 Truth up force-delete copy and rely on the row-action danger class
+- 2026-11-15 task-1043 Pin the version-skew throw end-to-end through StackDatabaseBooter

@@ -231,3 +231,59 @@ it('throws DbBoot when no restored volume and no dump source', function (): void
         expect($e->getMessage())->toContain('db');
     }
 });
+
+it('surfaces the version-skew throw through the booter when dump major mismatches client major', function (): void {
+    $server = mockServerForBooter();
+    $project = buildBooterProject();
+
+    $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+    $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+    $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+    $headCmd = 'head -c 11 '.ShellQuote::quote('/restore/dumps/db.dump');
+    $versionCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_restore --version');
+    $downCmd = $this->compose->build($project, 'down -v --remove-orphans');
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '0', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $headCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, 'PGDMP'.chr(1).chr(15), ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $versionCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, 'pg_restore (PostgreSQL) 15.4', ''));
+
+    $this->executor
+        ->shouldReceive('execute')
+        ->once()
+        ->with(Mockery::type(Server::class), $downCmd, Mockery::any())
+        ->andReturn(new CommandResult(0, '', ''));
+
+    try {
+        $this->booter->boot($server, $project, ['db' => false]);
+        $this->fail('expected RestoreTestStageException');
+    } catch (RestoreTestStageException $e) {
+        expect($e->failureClass)->toBe(RestoreTestFailureClass::DbBoot);
+        expect($e->getMessage())->toContain('re-dump the source database with a version-matched client');
+    }
+});
