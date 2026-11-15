@@ -1042,3 +1042,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1023 The postgres dump sidecar runs a client matched to the source server's probed major version
 - 2026-11-15 task-1024 The import fails with a version-naming message when the dump is newer than the target server (doomed client-container arm removed)
 - 2026-11-15 task-1025 Deploy skips projects whose pinned containers are already running (Skipped status with a visible note)
+- 2026-11-15 task-1026 One home for the compose container-name extraction (the deployer stops re-parsing staged compose text)

@@ -752,10 +752,11 @@ it('hands stratum_run to the bundle stage call for the compose rewriter', functi
     {
         public ?array $capturedOptions = null;
 
-        public function stage(Server $target, array $project, ?array $verificationOptions = null): void
+        public function stage(Server $target, array $project, ?array $verificationOptions = null): array
         {
             $this->capturedOptions = $verificationOptions;
-            parent::stage($target, $project, $verificationOptions);
+
+            return parent::stage($target, $project, $verificationOptions);
         }
     };
     $builder = new StackVerificationProjectBuilder($bundle, new ComposeInputResolver);

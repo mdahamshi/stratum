@@ -381,7 +381,20 @@ function createDeployerWithFailingStage(DeployRecordingExecutor $executor): Migr
     $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
     $bundleExecutor = Mockery::mock(ServerExecutor::class);
-    $bundleExecutor->shouldReceive('execute')->andThrow(new RuntimeException('stage failed: volume not found'));
+    // Bundle stage needs to cat the compose files to extract container_names
+    // Allow cat commands to succeed with a minimal valid compose
+    $defaultComposeYaml = "services:\n  web:\n    image: nginx\n";
+    $bundleExecutor->shouldReceive('execute')
+        ->withArgs(function ($server, $cmd) {
+            return str_starts_with(trim($cmd), 'cat ');
+        })
+        ->andReturn(new CommandResult(0, $defaultComposeYaml, ''));
+    // Throw on the first non-cat command (e.g., mkdir, write, etc.)
+    $bundleExecutor->shouldReceive('execute')
+        ->withArgs(function ($server, $cmd) {
+            return ! str_starts_with(trim($cmd), 'cat ');
+        })
+        ->andThrow(new RuntimeException('stage failed: volume not found'));
     $bundle = new DeployBundleBuilder($bundleExecutor);
 
     $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -1996,7 +2009,7 @@ describe('MigrationDeployer::deploy - project phases and deployment rows', funct
         $executor = new DeployRecordingExecutor;
 
         $bundle = Mockery::mock(DeployBundleBuilder::class);
-        $bundle->shouldReceive('stage')->andReturnNull();
+        $bundle->shouldReceive('stage')->andReturn([]);
 
         $compose = new ComposeCommandBuilder;
         $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -3640,11 +3653,21 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
         ];
-
         $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
         $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        // Bundle stage needs to cat the compose files to extract container_names
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, $composeYaml, ''));
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return ! str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
         $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -6592,9 +6615,10 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             // Mock compose file reading - the staged compose should have pinned digests
             // The deployer reads compose files from the restore target_path
             // We simulate the staged compose having the pinned digests
+            $composeYaml = "services:\n  web:\n    image: nginx@sha256:stageddigest123\n  db:\n    image: postgres@sha256:dbstageddigest456\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n";
             $executor->responses = [
                 // cat docker-compose.yml (staged with pinned digests)
-                new CommandResult(0, "services:\n  web:\n    image: nginx@sha256:stageddigest123\n  db:\n    image: postgres@sha256:dbstageddigest456\n    volumes:\n      - db_data:/var/lib/postgresql/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+                new CommandResult(0, $composeYaml, ''),
                 // cat .env
                 new CommandResult(0, "FOO=bar\n", ''),
             ];
@@ -6603,7 +6627,17 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
             $bundleExecutor = Mockery::mock(ServerExecutor::class);
-            $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+            // Bundle stage needs to cat the compose files to extract container_names
+            $bundleExecutor->shouldReceive('execute')
+                ->withArgs(function ($server, $cmd) {
+                    return str_starts_with(trim($cmd), 'cat ');
+                })
+                ->andReturn(new CommandResult(0, $composeYaml, ''));
+            $bundleExecutor->shouldReceive('execute')
+                ->withArgs(function ($server, $cmd) {
+                    return ! str_starts_with(trim($cmd), 'cat ');
+                })
+                ->andReturn(new CommandResult(0, '', ''));
             $bundle = new DeployBundleBuilder($bundleExecutor);
 
             $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -6687,7 +6721,17 @@ describe('MigrationDeployer::deploy - SKIPPED status for already-running project
         $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        // Bundle stage needs to cat the compose files to extract container_names
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, $composeYaml, ''));
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return ! str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
         $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -6774,7 +6818,17 @@ describe('MigrationDeployer::deploy - SKIPPED status for already-running project
         $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        // Bundle stage needs to cat the compose files to extract container_names
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, $composeYaml, ''));
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return ! str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
         $importerExecutor = Mockery::mock(ServerExecutor::class);
@@ -6849,7 +6903,39 @@ describe('MigrationDeployer::deploy - SKIPPED status for already-running project
         $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
 
         $bundleExecutor = Mockery::mock(ServerExecutor::class);
-        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        // Bundle stage needs to cat the compose files to extract container_names
+        // web-app project files contain /opt/web/, api-service project files contain /opt/api/
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                if (! str_starts_with(trim($cmd), 'cat ')) {
+                    return false;
+                }
+                // Match web-app compose file
+                if (str_contains($cmd, '/opt/web/docker-compose.yml') || str_contains($cmd, '/opt/web\\.yml')) {
+                    return true;
+                }
+                // Match api-service compose file
+                if (str_contains($cmd, '/opt/api/docker-compose.yml') || str_contains($cmd, '/opt/api\\.yml')) {
+                    return true;
+                }
+
+                return false;
+            })
+            ->andReturnUsing(function ($server, $cmd) use ($webComposeYaml, $apiComposeYaml) {
+                if (str_contains($cmd, '/opt/web/')) {
+                    return new CommandResult(0, $webComposeYaml, '');
+                }
+                if (str_contains($cmd, '/opt/api/')) {
+                    return new CommandResult(0, $apiComposeYaml, '');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return ! str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, '', ''));
         $bundle = new DeployBundleBuilder($bundleExecutor);
 
         $importerExecutor = Mockery::mock(ServerExecutor::class);

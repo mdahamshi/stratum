@@ -20,7 +20,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
-use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
 /**
@@ -43,9 +42,6 @@ class MigrationDeployer
     ) {}
 
     private ?RootTree $rootTree = null;
-
-    /** @var array<string, string> Map of restored compose file path => contents */
-    private array $composeYaml = [];
 
     /**
      * Deploy a completed restore to the target server.
@@ -105,8 +101,6 @@ class MigrationDeployer
 
             return;
         }
-
-        $this->composeYaml = $composeYaml;
 
         // Build the deployment plan
         try {
@@ -644,7 +638,7 @@ class MigrationDeployer
         try {
             // Phase: VOLUMES - stage the bundle first, so assertNotRunning runs
             // against the staged compose/.env/override files.
-            $this->bundle->stage($target, $project);
+            $stagedNames = $this->bundle->stage($target, $project);
 
             // Run assertNotRunning AFTER staging. If this fails (foreign stack),
             // started_at remains null and retry won't run down.
@@ -664,7 +658,6 @@ class MigrationDeployer
                 }
             }
 
-            $stagedNames = $this->stagedContainerNames($project);
             $matching = array_values(array_intersect($runningNames, $stagedNames));
 
             if ($matching !== []) {
@@ -744,55 +737,6 @@ class MigrationDeployer
 
             // Do not rethrow; continue with next project
         }
-    }
-
-    /**
-     * Extract the container_name entries declared in the project's staged compose
-     * files (parsed Laravel-side from the staged compose text).
-     *
-     * @param  array<string, mixed>  $project
-     * @return list<string>
-     */
-    private function stagedContainerNames(array $project): array
-    {
-        $names = [];
-
-        foreach ($project['files'] ?? [] as $file) {
-            if (! is_array($file)) {
-                continue;
-            }
-            $source = $file['source'] ?? null;
-            if (! is_string($source)) {
-                continue;
-            }
-
-            $yaml = $this->composeYaml[$source] ?? null;
-            if (! is_string($yaml) || $yaml === '') {
-                continue;
-            }
-
-            try {
-                $parsed = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
-            } catch (Throwable) {
-                continue;
-            }
-
-            if (! is_array($parsed) || ! isset($parsed['services']) || ! is_array($parsed['services'])) {
-                continue;
-            }
-
-            foreach ($parsed['services'] as $service) {
-                if (! is_array($service)) {
-                    continue;
-                }
-                $containerName = $service['container_name'] ?? null;
-                if (is_string($containerName) && $containerName !== '') {
-                    $names[] = $containerName;
-                }
-            }
-        }
-
-        return array_values(array_unique($names));
     }
 
     /**

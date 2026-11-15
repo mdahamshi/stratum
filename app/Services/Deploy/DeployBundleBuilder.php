@@ -42,10 +42,11 @@ class DeployBundleBuilder
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
      * }  $project  One element of DeploymentPlanner::build()['projects']
      * @param  array<string, mixed>|null  $verificationOptions  When set, rewrite for same-host verification and write the verification override instead of the deploy override.
+     * @return list<string> Deduped container_name entries from the staged compose files
      *
      * @throws RuntimeException If any command fails or compose rewriting fails.
      */
-    public function stage(Server $target, array $project, ?array $verificationOptions = null): void
+    public function stage(Server $target, array $project, ?array $verificationOptions = null): array
     {
         $this->projectName = $project['project'];
         $composeDir = $project['compose_dir'];
@@ -53,6 +54,8 @@ class DeployBundleBuilder
         $volumesDir = $deployPath.'/volumes';
 
         $externalNetworks = [];
+
+        $containerNames = [];
 
         // 0. Prepare the deploy root boundary through RootTree (root-written tree
         //    protocol): compose_dir, volumes dir, every bind destination dirname,
@@ -105,6 +108,13 @@ class DeployBundleBuilder
                 foreach (DeployComposeRewriter::externalNetworks($yaml) as $networkName) {
                     $externalNetworks[$networkName] = true;
                 }
+            }
+
+            // Collect container_name entries declared in the staged compose file
+            // (parse in PHP, never on the host) so the deployer can detect stacks
+            // that are already running on the target.
+            foreach (DeployComposeRewriter::containerNames($yaml) as $containerName) {
+                $containerNames[] = $containerName;
             }
 
             // Rewrite the compose file
@@ -177,6 +187,8 @@ class DeployBundleBuilder
                 }
             }
         }
+
+        return array_values(array_unique($containerNames));
     }
 
     /**

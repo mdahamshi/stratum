@@ -432,7 +432,7 @@ it('labels the verification network as Stratum-owned with the run id', function 
 it('handles long-syntax bind for empty-mount and restored binds', function (): void {
     $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - type: bind\n        source: /var/lib/empty-dir\n        target: /app/data\n      - type: bind\n        source: ./data\n        target: /app/config\n";
     $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/scratch/data']);
-    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+    $result = $rewriter->rewriteForVerification($yaml, '/path/to/docker-compose.yml', [
         'bind_map' => ['/srv/app/data' => '/scratch/data'],
         'empty_bind_mounts' => ['/var/lib/empty-dir' => 'bind_a1b2c3d4e5'],
         'images' => [],
@@ -448,4 +448,19 @@ it('handles long-syntax bind for empty-mount and restored binds', function (): v
         ->and($parsed['services']['web']['volumes'][0]['target'])->toBe('/app/data');
     expect($parsed['services']['web']['volumes'][1]['source'])->toBe('/scratch/data')
         ->and($parsed['services']['web']['volumes'][1]['target'])->toBe('/app/config');
+});
+
+describe('DeployComposeRewriter::containerNames', function (): void {
+    it('returns deduped container_name entries for a compose document declaring them', function (): void {
+        $yaml = "services:\n  web:\n    image: nginx\n    container_name: my-web\n  db:\n    image: postgres\n    container_name: my-db\n  cache:\n    image: redis\n    container_name: my-web\n";
+        $names = DeployComposeRewriter::containerNames($yaml);
+
+        expect($names)->toBe(['my-web', 'my-db']);
+    });
+
+    it('returns empty array for empty or unparseable compose document', function (): void {
+        expect(DeployComposeRewriter::containerNames(''))->toBe([]);
+        expect(DeployComposeRewriter::containerNames('not: yaml: valid: ['))->toBe([]);
+        expect(DeployComposeRewriter::containerNames("services:\n  web:\n    image: nginx\n"))->toBe([]);
+    });
 });

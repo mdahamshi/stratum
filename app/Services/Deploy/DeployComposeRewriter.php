@@ -267,6 +267,40 @@ class DeployComposeRewriter
     }
 
     /**
+     * Extract the deduped container_name entries declared in a compose document.
+     *
+     * Parses in PHP (never on the host) using the same PARSE_CUSTOM_TAGS
+     * convention as parseCompose(). Unparseable documents are silently skipped.
+     *
+     * @return list<string>
+     */
+    public static function containerNames(string $yaml): array
+    {
+        try {
+            $parsed = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        if (! is_array($parsed) || ! isset($parsed['services']) || ! is_array($parsed['services'])) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($parsed['services'] as $service) {
+            if (! is_array($service)) {
+                continue;
+            }
+            $containerName = $service['container_name'] ?? null;
+            if (is_string($containerName) && $containerName !== '') {
+                $names[] = $containerName;
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
      * Extract the deduped names of the external networks declared in a compose
      * document.
      *
