@@ -1201,12 +1201,12 @@ describe('DatabaseImporter version-skew (pg_restore client container)', function
         $executor->responses[] = new CommandResult(0, '', ''); // up -d
         $executor->responses[] = new CommandResult(0, '', ''); // readiness (ready)
         $executor->responses[] = new CommandResult(0, '0', ''); // empty-target guard
-        $executor->responses[] = new CommandResult(0, 'not a custom dump file', ''); // header (non-custom)
+        $executor->responses[] = new CommandResult(0, 'tar-data-....', ''); // header (non-custom)
 
         $importer = new DatabaseImporter($executor, new ComposeCommandBuilder);
 
         expect(fn () => $importer->import($server, $project))
-            ->toThrow(RuntimeException::class, 'not a PostgreSQL custom-format archive');
+            ->toThrow(RuntimeException::class, 'database import failed for service db: dump is not a PostgreSQL custom-format archive; version-skew probing requires custom format');
 
         $commands = array_column($executor->executed, 'command');
         $importCalls = array_values(array_filter($commands, fn (string $c) => str_contains($c, 'pg_restore') && (str_contains($c, '-U ') || str_contains($c, '-h '))));

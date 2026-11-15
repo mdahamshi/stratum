@@ -357,7 +357,7 @@ final class DatabaseImporter
     private function parseDumpFormatVersion(string $header, string $service): array
     {
         if (strlen($header) < 7 || substr($header, 0, 5) !== 'PGDMP') {
-            throw new RuntimeException("database import failed for service {$service}: dump is not a PostgreSQL custom-format archive (missing PGDMP header)");
+            throw new RuntimeException("database import failed for service {$service}: dump is not a PostgreSQL custom-format archive; version-skew probing requires custom format");
         }
 
         return [ord($header[5]), ord($header[6])];
