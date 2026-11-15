@@ -1819,7 +1819,7 @@ new #[Title('Migrate')] class extends Component {
                                                 </span>
                                             @elseif ($restoreTree->hasSucceededDeploymentWithOnlyNullFlag())
                                                 {{-- Null-only block: legacy rows, show force-delete affordance --}}
-                                                <x-row-action danger icon="trash" wire:click="confirmForceDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-force-delete-{{ $restoreTree->id }}" class="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20" title="{{ __('Deployment tracking predates this migration — confirm the stack no longer uses this tree') }}">
+                                                <x-row-action danger icon="trash" wire:click="confirmForceDeleteRestoreTree({{ $restoreTree->id }})" data-test="free-space-force-delete-{{ $restoreTree->id }}" title="{{ __('Can\'t confirm the stack still uses this data — verify before deleting') }}">
                                                     {{ __('Force delete') }}
                                                 </x-row-action>
                                             @else
@@ -2101,11 +2101,8 @@ new #[Title('Migrate')] class extends Component {
                     <div>
                         <flux:heading size="lg">{{ __('Force remove this restore tree?') }}</flux:heading>
                         <flux:subheading class="text-red-600 dark:text-red-400">
-                            {{ __('Deployment tracking predates this migration — confirm the stack no longer uses this tree.') }}
+                            {{ __('We can\'t confirm whether the deployed stack still uses this data. Only force-delete after you\'ve verified the stack no longer uses it.') }}
                         </flux:subheading>
-                        <flux:text size="sm" class="mt-2 text-zinc-600 dark:text-zinc-400">
-                            {{ __('This restore was created before the deployment tracking system could determine whether the deployed stack binds the restore tree. Only force-delete if you have verified the stack no longer uses this data.') }}
-                        </flux:text>
                     </div>
                 @else
                     {{-- Normal delete confirmation --}}
