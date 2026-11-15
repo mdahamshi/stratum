@@ -1876,7 +1876,7 @@ new #[Title('Migrate')] class extends Component {
                                                         </flux:text>
                                                     @endif
                                                     @if ($deployment->error)
-                                                        <flux:text size="xs" class="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
+                                                        <flux:text size="xs" class="{{ $deployment->status === DeploymentStatus::SKIPPED ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400' }} whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
                                                             {{ $deployment->error }}
                                                         </flux:text>
                                                     @endif

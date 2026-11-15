@@ -195,6 +195,8 @@ test('failed deployment renders error text and retry button', function (): void 
 
     // Verify failed deployment shows error and retry button
     $component->assertSee('Volume mount failed: permission denied');
+    // FAILED rows' errors render in red
+    $component->assertSee('text-red-600 dark:text-red-400', escape: false);
     $component->assertSee('data-test="retry-deployment"', escape: false);
     $component->assertSee('Retry deployment');
 });
@@ -2756,6 +2758,8 @@ test('skipped deployment renders already running note in per-project list', func
     $component->assertSee('Skipped');
     // Verify the 'Already running' note is rendered
     $component->assertSee('Already running: postgresql-x');
+    // The SKIPPED note renders in amber (red reserved for FAILED rows' errors)
+    $component->assertSee('text-amber-600 dark:text-amber-400', escape: false);
     // SKIPPED is terminal - no retry button for this project alone
     // (retry button logic depends on overall state; here only one project exists and it's SKIPPED, not FAILED)
     $component->assertDontSee('data-test="retry-deployment"', escape: false);

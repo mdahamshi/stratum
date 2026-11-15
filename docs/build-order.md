@@ -1043,3 +1043,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1024 The import fails with a version-naming message when the dump is newer than the target server (doomed client-container arm removed)
 - 2026-11-15 task-1025 Deploy skips projects whose pinned containers are already running (Skipped status with a visible note)
 - 2026-11-15 task-1026 One home for the compose container-name extraction (the deployer stops re-parsing staged compose text)
+- 2026-11-15 task-1027 The Skipped note renders in amber (red reserved for failed)
