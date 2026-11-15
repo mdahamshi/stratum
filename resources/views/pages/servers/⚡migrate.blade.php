@@ -1875,7 +1875,7 @@ new #[Title('Migrate')] class extends Component {
                                                             {{ $deployment->phase->label() }}
                                                         </flux:text>
                                                     @endif
-                                                    @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error)
+                                                    @if ($deployment->error)
                                                         <flux:text size="xs" class="text-red-600 dark:text-red-400 whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
                                                             {{ $deployment->error }}
                                                         </flux:text>

@@ -8,6 +8,7 @@ enum DeploymentStatus: string
     case RUNNING = 'running';
     case SUCCEEDED = 'succeeded';
     case FAILED = 'failed';
+    case SKIPPED = 'skipped';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum DeploymentStatus: string
             self::RUNNING => __('Running'),
             self::SUCCEEDED => __('Succeeded'),
             self::FAILED => __('Failed'),
+            self::SKIPPED => __('Skipped'),
         };
     }
 
@@ -26,6 +28,7 @@ enum DeploymentStatus: string
             self::RUNNING => 'blue',
             self::SUCCEEDED => 'teal',
             self::FAILED => 'red',
+            self::SKIPPED => 'amber',
         };
     }
 }

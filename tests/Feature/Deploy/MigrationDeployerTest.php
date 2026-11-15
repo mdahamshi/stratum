@@ -2745,10 +2745,14 @@ describe('MigrationDeployer::deploy - cleanup on failure (ADR-0005)', function (
             // First attempt: cat compose files (2)
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
+            // First attempt: docker ps probe (1)
+            new CommandResult(0, '', ''),
             // Retry attempt: cat compose files (2)
             new CommandResult(0, $composeYaml, ''),
             new CommandResult(0, "FOO=bar\n", ''),
             // Retry attempt: cleanupDatabaseVolumes volume rm (1)
+            new CommandResult(0, '', ''),
+            // Retry attempt: docker ps probe (1)
             new CommandResult(0, '', ''),
         ];
         $mainExecutor = Mockery::mock(ServerExecutor::class);
@@ -6652,5 +6656,289 @@ describe('MigrationDeployer::deploy - retry teardown failures stay inside their 
             expect($projectDeployment)->not->toBeNull();
             expect($projectDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
         });
+    });
+});
+
+describe('MigrationDeployer::deploy - SKIPPED status for already-running projects', function (): void {
+    beforeEach(function (): void {
+        Config::set('deploy.base_dir', '/mnt/deploy');
+        Config::set('deploy.up_timeout_seconds', 900);
+        Config::set('deploy.db_poll_interval_ms', 2000);
+        Config::set('deploy.log_tail_lines', 200);
+    });
+
+    it('project whose stack already runs records SKIPPED with Already running note and no pull/import/up/down', function (): void {
+        // Compose file declares a container_name that matches the docker ps output
+        $composeYaml = "services:\n  web:\n    image: nginx\n    container_name: postgresql-x\n";
+        $envContent = "FOO=bar\n";
+
+        $executor = new DeployRecordingExecutor;
+        // 1. cat compose file
+        // 2. cat .env file
+        // 3. docker ps --format '{{.Names}}' - returns the container name that matches staged compose
+        // 4. No further commands (pull, import, up, down should NOT be called)
+        $executor->responses = [
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, $envContent, ''),
+            new CommandResult(0, "postgresql-x\n", ''), // docker ps output
+        ];
+
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        // assertNotRunning should succeed (ps -q returns empty) - then docker ps probe runs
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        // docker logs --tail should NOT be called because we return early
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+        // Ensure NO pull, up, down commands are called
+        $launcherExecutor->shouldNotReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'pull') || str_contains($cmd, ' up ') || (str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q'));
+        });
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher,
+            new ComposeInputResolver
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Verify deployment row is SKIPPED with error note
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SKIPPED);
+        expect($deployment->phase)->toBeNull();
+        expect($deployment->completed_at)->not->toBeNull();
+        expect($deployment->error)->toStartWith('Already running: ');
+        expect($deployment->error)->toContain('postgresql-x');
+        expect($deployment->started_at)->toBeNull();
+        expect($deployment->log_tail)->toBeNull();
+
+        // Verify recorded commands: cat compose, cat .env, docker ps --format, assertNotRunning (ps -q)
+        // No pull, import, up, down, volume cleanup
+        $commands = collect($executor->executed)->map(fn ($call) => $call['command']);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, 'cat ')))->toHaveCount(2);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, "docker ps --format '{{.Names}}'")))->toHaveCount(1);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, 'pull')))->toHaveCount(0);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, ' up ') || str_contains($cmd, ' up$')))->toHaveCount(0);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q')))->toHaveCount(0);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, 'volume rm')))->toHaveCount(0);
+    });
+
+    it('project whose stack does not match docker ps proceeds through pull/import/up unchanged', function (): void {
+        // Compose file declares a container_name that does NOT match docker ps output
+        $composeYaml = "services:\n  web:\n    image: nginx\n    container_name: postgresql-x\n";
+        $envContent = "FOO=bar\n";
+
+        $executor = new DeployRecordingExecutor;
+        // 1. cat compose file
+        // 2. cat .env file
+        // 3. docker ps --format '{{.Names}}' - returns NO matching name
+        // 4. assertNotRunning ps -q
+        // 4. Pull, import, up commands via launcher
+        $executor->responses = [
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, $envContent, ''),
+            new CommandResult(0, "other-container\n", ''), // docker ps output - no match
+        ];
+
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        // assertNotRunning ps -q
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        // Allow pull, up, down, logs commands
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher,
+            new ComposeInputResolver
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Verify deployment row is SUCCEEDED (full deploy happened)
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->phase)->toBe(DeploymentPhase::START);
+
+        // Verify recorded commands include docker ps probe and full deploy
+        $commands = collect($executor->executed)->map(fn ($call) => $call['command']);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, "docker ps --format '{{.Names}}'")))->toHaveCount(1);
+    });
+
+    it('mixed run with one succeeded and one skipped produces no __deployment__ sentinel and no restore error', function (): void {
+        // Two projects in manifest: web-app (will be skipped), api-service (will succeed)
+        $webComposeYaml = "services:\n  web:\n    image: nginx\n    container_name: postgresql-x\n";
+        $apiComposeYaml = "services:\n  api:\n    image: nginx\n";
+        $envContent = "FOO=bar\n";
+
+        $executor = new DeployRecordingExecutor;
+        // ALL compose files are read FIRST:
+        // 1. cat web docker-compose.yml
+        // 2. cat web .env
+        // 3. cat api docker-compose.yml
+        // THEN for each project, docker ps is called:
+        // 4. docker ps for web-app (returns matching name)
+        // 5. docker ps for api-service (returns no match)
+        $executor->responses = [
+            new CommandResult(0, $webComposeYaml, ''),
+            new CommandResult(0, $envContent, ''),
+            new CommandResult(0, $apiComposeYaml, ''),
+            new CommandResult(0, "postgresql-x\n", ''), // docker ps for web-app - MATCHES
+            new CommandResult(0, "other-container\n", ''), // docker ps for api-service - NO MATCH
+        ];
+
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        // For web-app: assertNotRunning ps -q (no pull/up/down)
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q') && str_contains($cmd, 'web-app');
+        })->andReturn(new CommandResult(0, '', ''));
+        // For web-app: no pull/up/down
+        $launcherExecutor->shouldNotReceive('execute')->withArgs(function ($server, $cmd) {
+            return (str_contains($cmd, 'pull') || str_contains($cmd, ' up ') || (str_contains($cmd, ' down') && ! str_contains($cmd, 'ps -q'))) && str_contains($cmd, 'web-app');
+        });
+        // For api-service: full deploy commands
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q') && str_contains($cmd, 'api-service');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'docker logs --tail');
+        })->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher,
+            new ComposeInputResolver
+        );
+
+        // Add api-service to backup manifest
+        $this->backup->update([
+            'manifest' => [
+                'compose_files' => [
+                    [
+                        'project' => 'web-app',
+                        'working_dir' => '/opt/web',
+                        'files' => ['/opt/web/docker-compose.yml', '/opt/web/.env'],
+                        'status' => 'ok',
+                    ],
+                    [
+                        'project' => 'api-service',
+                        'working_dir' => '/opt/api',
+                        'files' => ['/opt/api/docker-compose.yml'],
+                        'status' => 'ok',
+                    ],
+                ],
+                'db_dumps' => [],
+            ],
+        ]);
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        // Verify web-app is SKIPPED
+        $webDeployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($webDeployment)->not->toBeNull();
+        expect($webDeployment->status)->toBe(DeploymentStatus::SKIPPED);
+        expect($webDeployment->error)->toStartWith('Already running: ');
+
+        // Verify api-service is SUCCEEDED
+        $apiDeployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'api-service')
+            ->first();
+        expect($apiDeployment)->not->toBeNull();
+        expect($apiDeployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+
+        // Verify NO __deployment__ sentinel row
+        $sentinel = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', '__deployment__')
+            ->first();
+        expect($sentinel)->toBeNull();
+
+        // Verify restore error is NOT updated (no failed projects)
+        $restore->refresh();
+        expect($restore->error)->toBeNull();
     });
 });

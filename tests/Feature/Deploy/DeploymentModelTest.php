@@ -248,6 +248,32 @@ class DeploymentModelTest extends TestCase
         $this->assertNotNull($deployment->updated_at);
     }
 
+    public function test_skipped_status_persists_without_check_constraint_violation(): void
+    {
+        $restore = Restore::factory()->create();
+
+        $driver = DB::connection()->getDriverName();
+
+        if ($driver === 'sqlite') {
+            $this->markTestSkipped('SQLite does not enforce CHECK constraints');
+        }
+
+        // Create a deployment with SKIPPED status directly via DB to test constraint
+        $deployment = Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'project' => 'test-skipped',
+            'status' => DeploymentStatus::SKIPPED,
+            'error' => 'Already running: postgresql-x',
+            'completed_at' => now(),
+        ]);
+
+        $this->assertInstanceOf(DeploymentStatus::class, $deployment->status);
+        $this->assertEquals(DeploymentStatus::SKIPPED, $deployment->status);
+        $this->assertEquals('skipped', $deployment->status->value);
+        $this->assertEquals('Already running: postgresql-x', $deployment->error);
+        $this->assertNotNull($deployment->completed_at);
+    }
+
     public function test_restore_deployments_relationship_works(): void
     {
         $restore = Restore::factory()->create();

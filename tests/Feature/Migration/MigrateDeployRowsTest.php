@@ -2717,3 +2717,46 @@ test('running migration row in-flight content wrapper carries min-w-0 and path w
     }
     expect($foundPath)->toBeTrue('path block not found');
 });
+
+/**
+ * Test: A SKIPPED deployment renders its 'Already running' note in the per-project list
+ */
+test('skipped deployment renders already running note in per-project list', function (): void {
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::SKIPPED,
+        'phase' => null,
+        'error' => 'Already running: postgresql-x',
+        'completed_at' => now(),
+    ]);
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
+
+    // Verify the SKIPPED deployment row is rendered
+    $component->assertSee('data-test="deployment-row"', escape: false);
+    $component->assertSee('web');
+    $component->assertSee('data-test="deployment-status-skipped"', escape: false);
+    $component->assertSee('Skipped');
+    // Verify the 'Already running' note is rendered
+    $component->assertSee('Already running: postgresql-x');
+    // SKIPPED is terminal - no retry button for this project alone
+    // (retry button logic depends on overall state; here only one project exists and it's SKIPPED, not FAILED)
+    $component->assertDontSee('data-test="retry-deployment"', escape: false);
+});

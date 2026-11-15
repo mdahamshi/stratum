@@ -20,6 +20,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
+use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
 /**
@@ -42,6 +43,9 @@ class MigrationDeployer
     ) {}
 
     private ?RootTree $rootTree = null;
+
+    /** @var array<string, string> Map of restored compose file path => contents */
+    private array $composeYaml = [];
 
     /**
      * Deploy a completed restore to the target server.
@@ -102,6 +106,8 @@ class MigrationDeployer
             return;
         }
 
+        $this->composeYaml = $composeYaml;
+
         // Build the deployment plan
         try {
             $plan = $this->planner->build($restore, $deployRoot, $composeYaml, $excludedSourcePaths);
@@ -146,9 +152,10 @@ class MigrationDeployer
                 ->where('project', '__deployment__')
                 ->delete();
         } elseif (! empty($plan['projects'])) {
-            // No project succeeded: record a whole-run failure so the aggregate
-            // failure is visible (sentinel row + restore.error), while leaving the
-            // restore status COMPLETED (the data restore itself succeeded).
+            // No project succeeded: record a whole-run failure only when at least
+            // one project actually FAILED. SKIPPED rows are neither failed nor
+            // succeeded, so a run with only skipped projects produces no sentinel
+            // and no restore error.
             $failedCount = 0;
             $firstFailureMessage = '';
             foreach ($plan['projects'] as $project) {
@@ -163,11 +170,13 @@ class MigrationDeployer
                 }
             }
 
-            $totalProjects = count($plan['projects']);
-            $summary = "Stack deployment failed for {$failedCount} of {$totalProjects} projects: {$firstFailureMessage}";
+            if ($failedCount > 0) {
+                $totalProjects = count($plan['projects']);
+                $summary = "Stack deployment failed for {$failedCount} of {$totalProjects} projects: {$firstFailureMessage}";
 
-            $this->recordWholeRunFailure($restore, $summary);
-            $restore->update(['error' => $summary]);
+                $this->recordWholeRunFailure($restore, $summary);
+                $restore->update(['error' => $summary]);
+            }
         }
     }
 
@@ -641,6 +650,35 @@ class MigrationDeployer
             // started_at remains null and retry won't run down.
             $this->launcher->assertNotRunning($target, $project);
 
+            // Probe target for containers whose names match the staged compose
+            // file's container_name entries. A project whose stack already runs
+            // is SKIPPED rather than failed (no pull/import/up/down/cleanup).
+            $runningNames = [];
+            $psResult = $this->executor->execute($target, "docker ps --format '{{.Names}}'");
+            if ($psResult->successful()) {
+                foreach (explode("\n", (string) $psResult->stdout) as $line) {
+                    $line = trim($line);
+                    if ($line !== '') {
+                        $runningNames[] = $line;
+                    }
+                }
+            }
+
+            $stagedNames = $this->stagedContainerNames($project);
+            $matching = array_values(array_intersect($runningNames, $stagedNames));
+
+            if ($matching !== []) {
+                $deployment->update([
+                    'status' => DeploymentStatus::SKIPPED,
+                    'phase' => null,
+                    'completed_at' => now(),
+                    'error' => 'Already running: '.implode(', ', $matching),
+                    'log_tail' => null,
+                ]);
+
+                return;
+            }
+
             // Now mark as RUNNING with started_at (inside the same try so guard failure leaves started_at null)
             // Preserve non-retryable error if present (contains "not retryable")
             $preservedError = (str_contains($deployment->error ?? '', 'not retryable')) ? $deployment->error : null;
@@ -706,6 +744,55 @@ class MigrationDeployer
 
             // Do not rethrow; continue with next project
         }
+    }
+
+    /**
+     * Extract the container_name entries declared in the project's staged compose
+     * files (parsed Laravel-side from the staged compose text).
+     *
+     * @param  array<string, mixed>  $project
+     * @return list<string>
+     */
+    private function stagedContainerNames(array $project): array
+    {
+        $names = [];
+
+        foreach ($project['files'] ?? [] as $file) {
+            if (! is_array($file)) {
+                continue;
+            }
+            $source = $file['source'] ?? null;
+            if (! is_string($source)) {
+                continue;
+            }
+
+            $yaml = $this->composeYaml[$source] ?? null;
+            if (! is_string($yaml) || $yaml === '') {
+                continue;
+            }
+
+            try {
+                $parsed = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
+            } catch (Throwable) {
+                continue;
+            }
+
+            if (! is_array($parsed) || ! isset($parsed['services']) || ! is_array($parsed['services'])) {
+                continue;
+            }
+
+            foreach ($parsed['services'] as $service) {
+                if (! is_array($service)) {
+                    continue;
+                }
+                $containerName = $service['container_name'] ?? null;
+                if (is_string($containerName) && $containerName !== '') {
+                    $names[] = $containerName;
+                }
+            }
+        }
+
+        return array_values(array_unique($names));
     }
 
     /**
