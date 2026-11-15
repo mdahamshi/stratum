@@ -22,10 +22,15 @@ final class DatabaseImporter
 {
     private const READINESS_CHECK_TIMEOUT = 60; // seconds per exec call
 
+    private readonly DatabaseVolumeNameResolver $volumeNameResolver;
+
     public function __construct(
         private readonly ServerExecutor $executor,
         private readonly ComposeCommandBuilder $compose,
-    ) {}
+        ?DatabaseVolumeNameResolver $volumeNameResolver = null,
+    ) {
+        $this->volumeNameResolver = $volumeNameResolver ?? new DatabaseVolumeNameResolver;
+    }
 
     /**
      * Import all databases for a project.
@@ -201,7 +206,7 @@ final class DatabaseImporter
      *     files: list<array{destination: string}>,
      *     env: array{destination: string}|null,
      *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
+     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string, volume_keys?: list<mixed>, volume_declarations?: array<string, mixed>}>,
      * }  $project
      *
      * @throws RuntimeException If the database already contains tables.
@@ -240,61 +245,24 @@ final class DatabaseImporter
 
         $count = (int) trim($result->stdout);
         if ($count > 0) {
-            $volumeNames = $this->resolveDatabaseVolumeNames($project, $service);
+            $slug = $project['slug'];
+            $databases = $project['databases'];
+            $volumeNames = [];
+            foreach ($databases as $db) {
+                if ($db['service'] !== $service) {
+                    continue;
+                }
+                $volumeKeys = $db['volume_keys'] ?? [];
+                $declarations = $db['volume_declarations'] ?? [];
+                $volumeNames = array_merge(
+                    $volumeNames,
+                    $this->volumeNameResolver->resolve($slug, $volumeKeys, $declarations),
+                );
+            }
+            $volumeNames = array_values(array_unique($volumeNames));
             $names = $volumeNames === [] ? 'the database volume' : implode(', ', $volumeNames);
             throw new RuntimeException("target database {$database} already contains tables; a named-volume database retains the previous import and the dump import was refused; remedy: after confirming no container on the target uses it (docker ps -a --filter volume={$names}), docker volume rm {$names} and retry the deployment");
         }
-    }
-
-    /**
-     * Resolve the actual Docker volume name(s) for the database service's volumes.
-     *
-     * @param  array<string, mixed>  $project
-     * @return list<string>
-     */
-    private function resolveDatabaseVolumeNames(array $project, string $service): array
-    {
-        $slug = isset($project['slug']) && is_string($project['slug']) ? $project['slug'] : '';
-        $databases = $project['databases'] ?? [];
-        if (! is_array($databases)) {
-            return [];
-        }
-
-        $names = [];
-        foreach ($databases as $db) {
-            if (! is_array($db) || ($db['service'] ?? null) !== $service) {
-                continue;
-            }
-
-            $volumeKeys = $db['volume_keys'] ?? [];
-            if (! is_array($volumeKeys)) {
-                continue;
-            }
-
-            $declarations = $db['volume_declarations'] ?? [];
-            if (! is_array($declarations)) {
-                $declarations = [];
-            }
-
-            foreach ($volumeKeys as $volumeKey) {
-                if (! is_string($volumeKey) && ! is_int($volumeKey)) {
-                    continue;
-                }
-                $volumeKey = (string) $volumeKey;
-                $declaration = $declarations[$volumeKey] ?? [];
-                if (! is_array($declaration)) {
-                    $declaration = [];
-                }
-
-                if (isset($declaration['name']) && is_string($declaration['name']) && $declaration['name'] !== '') {
-                    $names[] = $declaration['name'];
-                } else {
-                    $names[] = $slug !== '' ? $slug.'_'.$volumeKey : $volumeKey;
-                }
-            }
-        }
-
-        return array_values(array_unique($names));
     }
 
     /**

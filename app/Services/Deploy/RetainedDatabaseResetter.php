@@ -20,11 +20,16 @@ use RuntimeException;
  */
 class RetainedDatabaseResetter
 {
+    private readonly DatabaseVolumeNameResolver $volumeNameResolver;
+
     public function __construct(
         private readonly ServerExecutor $executor,
         private readonly DeploymentPlanner $planner,
         private readonly ComposeInputResolver $composeInputResolver,
-    ) {}
+        ?DatabaseVolumeNameResolver $volumeNameResolver = null,
+    ) {
+        $this->volumeNameResolver = $volumeNameResolver ?? new DatabaseVolumeNameResolver;
+    }
 
     /**
      * Collect the resolved database volume names for the failed project's rebuilt plan.
@@ -53,19 +58,17 @@ class RetainedDatabaseResetter
                 continue;
             }
             foreach ($project['databases'] ?? [] as $db) {
-                $slug = $project['slug'] ?? '';
+                $slug = isset($project['slug']) && is_string($project['slug']) ? $project['slug'] : (string) ($project['slug'] ?? '');
                 $volumeKeys = $db['volume_keys'] ?? [];
+                if (! is_array($volumeKeys)) {
+                    $volumeKeys = [];
+                }
                 $declarations = $db['volume_declarations'] ?? [];
-                foreach ($volumeKeys as $volumeKey) {
-                    $volumeKey = (string) $volumeKey;
-                    $declaration = $declarations[$volumeKey] ?? [];
-                    if (! is_array($declaration)) {
-                        $declaration = [];
-                    }
-                    $name = $declaration['name'] ?? null;
-                    if (! is_string($name) || $name === '') {
-                        $name = $slug !== '' ? $slug.'_'.$volumeKey : $volumeKey;
-                    }
+                if (! is_array($declarations)) {
+                    $declarations = [];
+                }
+                $resolved = $this->volumeNameResolver->resolve($slug, $volumeKeys, $declarations);
+                foreach ($resolved as $name) {
                     $names[] = $name;
                 }
             }
@@ -99,9 +102,12 @@ class RetainedDatabaseResetter
             if ($failedProjectNames !== [] && ! in_array($projectName, $failedProjectNames, true)) {
                 continue;
             }
-            $slug = $project['slug'] ?? '';
+            $slug = isset($project['slug']) && is_string($project['slug']) ? $project['slug'] : (string) ($project['slug'] ?? '');
             foreach ($project['databases'] ?? [] as $db) {
                 $volumeKeys = $db['volume_keys'] ?? [];
+                if (! is_array($volumeKeys)) {
+                    $volumeKeys = [];
+                }
                 $declarations = $db['volume_declarations'] ?? [];
                 if (! is_array($declarations)) {
                     $declarations = [];
@@ -115,10 +121,8 @@ class RetainedDatabaseResetter
                     }
 
                     $external = (bool) ($declaration['external'] ?? false);
-                    $name = $declaration['name'] ?? null;
-                    if (! is_string($name) || $name === '') {
-                        $name = $slug !== '' ? $slug.'_'.$volumeKey : $volumeKey;
-                    }
+                    $resolvedNames = $this->volumeNameResolver->resolve($slug, [$volumeKey], $declarations);
+                    $name = $resolvedNames[0] ?? ($slug !== '' ? $slug.'_'.$volumeKey : $volumeKey);
 
                     $volumes[] = $name;
 

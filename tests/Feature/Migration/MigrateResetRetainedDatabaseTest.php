@@ -20,6 +20,7 @@ use App\Services\Deploy\RetainedDatabaseResetter;
 use App\Services\Deploy\StackProjectPlanBuilder;
 use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -521,7 +522,7 @@ describe('Livewire component: reset retained database modal', function (): void 
     });
 
     it('clears the not retryable marker and re-dispatches retry when resetRetainedDatabase succeeds', function (): void {
-        \Illuminate\Support\Facades\Queue::fake();
+        Queue::fake();
 
         $failedDeployment = Deployment::query()
             ->where('restore_id', $this->restore->id)

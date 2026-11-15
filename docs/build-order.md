@@ -1048,3 +1048,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1029 Free-up-space: honor partial du output and drop confirmed-absent trees
 - 2026-11-15 task-1030 Dirty-target import refusal names the volume-reset remedy
 - 2026-11-15 task-1031 User-gated reset of a retained database import on the failed deployment card
+- 2026-11-15 task-1032 One home for the database volume-name resolution (importer message and resetter share it)
