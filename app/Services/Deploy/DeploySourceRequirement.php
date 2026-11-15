@@ -137,8 +137,9 @@ final class DeploySourceRequirement
      * - data_nature REGENERATABLE or DERIVED — the deploy creates an empty
      *   system directory and the app rebuilds it
      * - storageItem is_stale = true — the mount no longer exists on the host,
-     *   so demanding its location is meaningless (mirrors the wizard's stale
-     *   filter in deploySourceItems)
+     *   so demanding its location is meaningless. This stale check delegates to
+     *   isStaleForDeploy, the single home shared with the migration wizard's
+     *   filters (task-997).
      * All other natures (PERSISTENT, UNRESOLVED, NOT_BACKABLE) require a user
      * source. A null classification is treated as persistent (task-895
      * convention) and therefore requires a user source; a dangling
@@ -147,10 +148,10 @@ final class DeploySourceRequirement
      */
     public function requiresUserDeploySource(BackupPlanItem $item): bool
     {
-        $storageItem = $item->storageItem;
-
-        // Stale mounts no longer exist on the host; no user source is meaningful
-        if ($storageItem !== null && $storageItem->is_stale) {
+        // Stale mounts no longer exist on the host; no user source is meaningful.
+        // Delegated to isStaleForDeploy — the single home for the stale predicate
+        // shared with the migration wizard's filters.
+        if ($this->isStaleForDeploy($item)) {
             return false;
         }
 
