@@ -22,19 +22,26 @@ use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\BackupRunCanceler;
 use App\Services\Backup\DatabaseContainerDetector;
+use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\Deploy\DeploySourceRequirement;
 use App\Services\Deploy\ManifestComposeFile;
+use App\Services\Deploy\RetainedDatabaseResetter;
 use App\Services\Restore\ComposeBundleBuilder;
 use App\Services\Restore\RestoreTreeRetention;
+use App\Services\Restore\StaleInFlightRestoreReaper;
 use App\Services\Shared\RootTree;
+use App\Services\StorageDiscovery\DuSizeParser;
+use App\Services\StorageDiscoveryService;
 use App\Support\ByteSize;
 use App\Support\ShellQuote;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -57,7 +64,13 @@ new #[Title('Migrate')] class extends Component {
 
     public bool $showCancelModal = false;
 
-    /** @var int|null */
+    public bool $showResetRetainedDatabaseModal = false;
+
+    public ?int $resettingRestoreId = null;
+
+    /** @var list<string> */
+    public array $resetVolumeNames = [];
+
     public ?int $cancelingRestoreId = null;
 
     /** @var array<int, int|null> */
@@ -244,11 +257,11 @@ new #[Title('Migrate')] class extends Component {
         $executor = app(ServerExecutor::class);
 
         try {
-            $command = str_replace('{paths}', ShellQuote::paths(array_values($pathsById)), \App\Services\StorageDiscoveryService::BATCHED_DU_COMMAND);
+            $command = str_replace('{paths}', ShellQuote::paths(array_values($pathsById)), StorageDiscoveryService::BATCHED_DU_COMMAND);
 
             $result = $executor->execute($this->selectedTarget, $command);
 
-            $rows = \App\Services\StorageDiscovery\DuSizeParser::parseAll($result->stdout);
+            $rows = DuSizeParser::parseAll($result->stdout);
 
             if ($rows !== []) {
                 $sizeByPath = collect($rows)->mapWithKeys(fn(array $row): array => [$row['path'] => $row['size_bytes']]);
@@ -267,7 +280,7 @@ new #[Title('Migrate')] class extends Component {
             // Zero parseable rows: du's own missing-path exits (1 or 2) mean every
             // probed path is confirmed absent; anything else is a probe failure.
             if ($result->exitCode !== 1 && $result->exitCode !== 2) {
-                throw new \RuntimeException('du probe failed with exit code ' . $result->exitCode);
+                throw new RuntimeException('du probe failed with exit code ' . $result->exitCode);
             }
 
             $sizes = [];
@@ -278,7 +291,7 @@ new #[Title('Migrate')] class extends Component {
 
             $this->restoreTreeSizes = $sizes;
         } catch (Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Failed to probe restore tree sizes', [
+            Log::warning('Failed to probe restore tree sizes', [
                 'server_id' => $this->selectedTarget->id,
                 'error' => $e->getMessage(),
             ]);
@@ -976,6 +989,71 @@ new #[Title('Migrate')] class extends Component {
         Flux::toast(variant: 'success', text: __('Deployment retry queued'));
     }
 
+    /**
+     * Open the confirm modal for resetting a retained database volume.
+     */
+    public function openResetRetainedDatabaseModal(int $restoreId): void
+    {
+        $restore = $this->authorizeDownload($restoreId);
+
+        $this->resettingRestoreId = $restore->id;
+        $failedProjectSlugs = $this->getFailedProjectSlugsWithRetainedDatabase($restore);
+        $resetter = app(RetainedDatabaseResetter::class);
+        $this->resetVolumeNames = $resetter->volumeNames($restore, $failedProjectSlugs);
+        $this->showResetRetainedDatabaseModal = true;
+    }
+
+    public function closeResetRetainedDatabaseModal(): void
+    {
+        $this->showResetRetainedDatabaseModal = false;
+        $this->resettingRestoreId = null;
+        $this->resetVolumeNames = [];
+    }
+
+    /**
+     * User-gated reset of a retained database import on a failed deployment.
+     */
+    public function resetRetainedDatabase(int $restoreId): void
+    {
+        $restore = $this->authorizeDownload($restoreId);
+
+        $failedProjectSlugs = $this->getFailedProjectSlugsWithRetainedDatabase($restore);
+        $resetter = app(RetainedDatabaseResetter::class);
+
+        $result = $resetter->resetRetainedDatabase($restore, $failedProjectSlugs);
+
+        if (($result['refused'] ?? false) === true) {
+            Flux::toast(variant: 'danger', text: (string) ($result['message'] ?? __('Cannot reset retained database')));
+
+            return;
+        }
+
+        if (($result['removed'] ?? 0) > 0) {
+            $restore
+                ->deployments()
+                ->where('status', DeploymentStatus::FAILED)
+                ->where('error', 'like', '%not retryable%')
+                ->update(['error' => null]);
+
+            $this->closeResetRetainedDatabaseModal();
+            $this->retryDeployment($restoreId);
+
+            return;
+        }
+
+        Flux::toast(variant: 'info', text: __('No retained database volumes were removed'));
+    }
+
+    /**
+     * Get project names of projects that have FAILED deployments with 'already contains tables' error.
+     *
+     * @return list<string>
+     */
+    private function getFailedProjectSlugsWithRetainedDatabase(Restore $restore): array
+    {
+        return $restore->deployments->filter(fn($d) => $d->status === DeploymentStatus::FAILED && str_contains((string) $d->error, 'already contains tables'))->pluck('project')->filter()->values()->all();
+    }
+
     public function updatedTargetServerId(): void
     {
         $this->showConfirmModal = false;
@@ -1026,12 +1104,12 @@ new #[Title('Migrate')] class extends Component {
 
             // Resolve the repository once here: the in-flight guard below and
             // the row creation further down both key on it.
-            $repository = app(\App\Services\Backup\BackupRepositoryProvisioner::class)->forServerAndDestination($this->server, $destination);
+            $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($this->server, $destination);
 
             // Reap orphaned QUEUED/RUNNING backups for this (source, repository)
             // BEFORE the in-flight guards below — a stranded row would otherwise
             // refuse the very run that could clear it.
-            app(\App\Services\Backup\StaleInFlightBackupReaper::class)->reap($this->server, $repository);
+            app(StaleInFlightBackupReaper::class)->reap($this->server, $repository);
 
             if ($this->hasRunningBackup) {
                 $audit->record(AuditAction::MIGRATION_RUN, AuditResult::FAILURE, Server::class, $this->server->id, "{$this->server->name} → {$target->name}", ['source_server_id' => $this->server->id, 'target_server_id' => $target->id, 'error' => 'Running backup exists', 'source_mode' => $this->sourceMode, 'backup_id' => null]);
@@ -1105,7 +1183,7 @@ new #[Title('Migrate')] class extends Component {
         // below — a stranded row would otherwise refuse the very run that could
         // clear it (applies to both fresh and backup modes).
         if ($target !== null) {
-            app(\App\Services\Restore\StaleInFlightRestoreReaper::class)->reap($target);
+            app(StaleInFlightRestoreReaper::class)->reap($target);
         }
 
         if ($this->hasActiveRestoreOnTarget) {
@@ -1908,6 +1986,11 @@ new #[Title('Migrate')] class extends Component {
                                                             {{ $deployment->phase->label() }}
                                                         </flux:text>
                                                     @endif
+                                                    @if ($deployment->status === DeploymentStatus::FAILED && $deployment->error && str_contains($deployment->error, 'already contains tables'))
+                                                        <flux:button variant="outline" size="sm" class="mt-2" wire:click="openResetRetainedDatabaseModal({{ $restore->id }})" data-test="reset-retained-database">
+                                                            {{ __('Reset retained database') }}
+                                                        </flux:button>
+                                                    @endif
                                                     @if ($deployment->error)
                                                         <flux:text size="xs" class="{{ $deployment->status === DeploymentStatus::SKIPPED ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400' }} whitespace-pre-wrap break-all min-w-0 max-h-24 overflow-y-auto">
                                                             {{ $deployment->error }}
@@ -2078,6 +2161,42 @@ new #[Title('Migrate')] class extends Component {
                     @if ($this->cancelingRestore)
                         <flux:button variant="danger" wire:click="cancelMigration({{ $this->cancelingRestore->id }})" loading="cancelMigration" data-test="confirm-cancel-migration">
                             {{ __('Cancel migration') }}
+                        </flux:button>
+                    @endif
+                </div>
+            </div>
+        </flux:modal>
+
+        {{-- Reset retained database confirmation modal --}}
+        <flux:modal name="reset-retained-database" wire:model="showResetRetainedDatabaseModal" @close="closeResetRetainedDatabaseModal" class="max-w-lg">
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Reset retained database?') }}</flux:heading>
+                    <flux:subheading class="text-red-600 dark:text-red-400">
+                        {{ __('This removes the retained database volume(s). Removal destroys whatever the volume holds.') }}
+                    </flux:subheading>
+                </div>
+
+                @if (!empty($this->resetVolumeNames))
+                    <div class="space-y-2">
+                        <flux:text size="sm" class="font-medium">{{ __('Database volumes to be removed:') }}</flux:text>
+                        <ul class="list-disc pl-5 text-sm">
+                            @foreach ($this->resetVolumeNames as $volumeName)
+                                <li class="font-mono break-all">{{ $volumeName }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                <flux:text size="sm" class="text-zinc-600 dark:text-zinc-400">
+                    {{ __('Warning: removal destroys whatever the volume holds.') }}
+                </flux:text>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:button variant="filled" wire:click="closeResetRetainedDatabaseModal">{{ __('Cancel') }}</flux:button>
+                    @if ($this->resettingRestoreId !== null)
+                        <flux:button variant="danger" wire:click="resetRetainedDatabase({{ $this->resettingRestoreId }})" data-test="confirm-reset-retained-database">
+                            {{ __('Reset retained database') }}
                         </flux:button>
                     @endif
                 </div>
