@@ -2764,3 +2764,44 @@ test('skipped deployment renders already running note in per-project list', func
     // (retry button logic depends on overall state; here only one project exists and it's SKIPPED, not FAILED)
     $component->assertDontSee('data-test="retry-deployment"', escape: false);
 });
+
+test('retry deployment reaps stale pending deployment row then proceeds past guard', function (): void {
+    Queue::fake();
+    config(['deploy.reap_threshold_seconds' => 2]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $this->source->id,
+        'repository_id' => backup_repository_for($this->source, $this->destination)->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'snap-123',
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->source->id,
+        'backup_id' => $backup->id,
+        'target_server_id' => $this->target->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1',
+        'deploy_after_restore' => true,
+    ]);
+
+    $deployment = Deployment::factory()->create([
+        'restore_id' => $restore->id,
+        'project' => 'web',
+        'status' => DeploymentStatus::PENDING,
+        'phase' => null,
+        'started_at' => null,
+        'error' => null,
+        'log_tail' => null,
+        'completed_at' => null,
+    ]);
+    $deployment->forceFill(['updated_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
+        ->call('retryDeployment', $restore->id);
+
+    // The stale row was reaped (FAILED) then reset to PENDING by retry; job dispatched.
+    Queue::assertPushed(RunDeploymentJob::class);
+    $deployment->refresh();
+    expect($deployment->status)->toBe(DeploymentStatus::PENDING);
+});

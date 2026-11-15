@@ -29,6 +29,7 @@ use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Services\Deploy\DeploySourceRequirement;
 use App\Services\Deploy\ManifestComposeFile;
 use App\Services\Deploy\RetainedDatabaseResetter;
+use App\Services\Deploy\StaleInFlightDeploymentReaper;
 use App\Services\Restore\ComposeBundleBuilder;
 use App\Services\Restore\RestoreTreeRetention;
 use App\Services\Restore\StaleInFlightRestoreReaper;
@@ -908,6 +909,10 @@ new #[Title('Migrate')] class extends Component {
     public function retryDeployment(int $restoreId): void
     {
         $restore = $this->authorizeDownload($restoreId);
+
+        // Reap stale PENDING/RUNNING deployment rows before the refusal guard,
+        // so a stuck row no longer wedges retry.
+        app(StaleInFlightDeploymentReaper::class)->reap($restore);
 
         // Check if any project deployment or sentinel is PENDING or RUNNING
         $inFlightDeployment = $restore

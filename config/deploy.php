@@ -58,4 +58,12 @@ return [
      * logs are included in the error message (after redaction).
      */
     'log_tail_lines' => (int) env('DEPLOY_LOG_TAIL_LINES', 200),
+
+    /**
+     * Reap threshold in seconds for stale in-flight deployment rows.
+     *
+     * Rows stuck in PENDING/RUNNING whose updated_at is older than this are
+     * flipped to FAILED. Sized as RunDeploymentJob's 7200s timeout + 900s margin.
+     */
+    'reap_threshold_seconds' => (int) env('DEPLOY_REAP_THRESHOLD_SECONDS', 8100),
 ];

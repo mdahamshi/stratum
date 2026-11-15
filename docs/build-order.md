@@ -1050,3 +1050,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1031 User-gated reset of a retained database import on the failed deployment card
 - 2026-11-15 task-1032 One home for the database volume-name resolution (importer message and resetter share it)
 - 2026-11-15 task-1033 Record the 7th compose-manifest-walk site in the AUD-04 cleanup audit
+- 2026-11-15 task-1034 Reap stale PENDING/RUNNING deployment rows (StaleInFlightDeploymentReaper)

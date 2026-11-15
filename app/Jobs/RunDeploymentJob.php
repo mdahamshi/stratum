@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Restore;
 use App\Services\Backup\ResticJsonParser;
 use App\Services\Deploy\MigrationDeployer;
+use App\Services\Deploy\StaleInFlightDeploymentReaper;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -55,10 +56,16 @@ class RunDeploymentJob implements ShouldBeUnique, ShouldQueue
         return 'restore-'.$this->restoreId;
     }
 
-    public function handle(MigrationDeployer $deployer): void
+    public function handle(MigrationDeployer $deployer, ?StaleInFlightDeploymentReaper $reaper = null): void
     {
+        $reaper ??= app(StaleInFlightDeploymentReaper::class);
+
         $restore = Restore::with(['server', 'backup', 'targetServer'])
             ->findOrFail($this->restoreId);
+
+        // Reap orphaned PENDING/RUNNING deployment rows for this restore before
+        // any work — a stranded row must not wedge the retry/deploy path.
+        $reaper->reap($restore);
 
         try {
             $deployer->deploy($restore);
