@@ -7027,4 +7027,74 @@ describe('MigrationDeployer::deploy - SKIPPED status for already-running project
         $restore->refresh();
         expect($restore->error)->toBeNull();
     });
+
+    it('project whose docker ps probe errors (fail-open) proceeds through pull/import/up unchanged with no SKIPPED row', function (): void {
+        $composeYaml = "services:\n  web:\n    image: nginx\n    container_name: postgresql-x\n";
+        $envContent = "FOO=bar\n";
+
+        $executor = new DeployRecordingExecutor;
+        $executor->responses = [
+            new CommandResult(0, $composeYaml, ''),
+            new CommandResult(0, $envContent, ''),
+            new CommandResult(1, '', 'docker ps failed'),
+        ];
+
+        $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
+        $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
+
+        $bundleExecutor = Mockery::mock(ServerExecutor::class);
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, $composeYaml, ''));
+        $bundleExecutor->shouldReceive('execute')
+            ->withArgs(function ($server, $cmd) {
+                return ! str_starts_with(trim($cmd), 'cat ');
+            })
+            ->andReturn(new CommandResult(0, '', ''));
+        $bundle = new DeployBundleBuilder($bundleExecutor);
+
+        $importerExecutor = Mockery::mock(ServerExecutor::class);
+        $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+        $compose = new ComposeCommandBuilder;
+        $importer = new DatabaseImporter($importerExecutor, $compose);
+
+        $launcherExecutor = Mockery::mock(ServerExecutor::class);
+        $launcherExecutor->shouldReceive('execute')->withArgs(function ($server, $cmd) {
+            return str_contains($cmd, 'ps -q');
+        })->andReturn(new CommandResult(0, '', ''));
+        $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
+
+        $probe = Mockery::mock(RemoteContainerProbe::class);
+        $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
+            timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
+        ));
+        $probe->shouldReceive('cleanupContainer')->andReturn(null);
+
+        $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+
+        $deployer = new MigrationDeployer(
+            $executor,
+            $planner,
+            $bundle,
+            $importer,
+            $launcher,
+            new ComposeInputResolver
+        );
+
+        $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
+        $deployer->deploy($restore);
+
+        $deployment = Deployment::where('restore_id', $restore->getKey())
+            ->where('project', 'web-app')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::SUCCEEDED);
+        expect($deployment->status)->not->toBe(DeploymentStatus::SKIPPED);
+        expect($deployment->phase)->toBe(DeploymentPhase::START);
+
+        $commands = collect($executor->executed)->map(fn ($call) => $call['command']);
+        expect($commands->filter(fn ($cmd) => str_contains($cmd, "docker ps --format '{{.Names}}'")))->toHaveCount(1);
+    });
 });
