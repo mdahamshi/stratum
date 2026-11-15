@@ -19,6 +19,8 @@ use RuntimeException;
  * For each database service:
  * - When its volume was restored: start the service against the restored data and wait for readiness (no dump import).
  * - When its volume was NOT restored: run the full import flow (start service, wait for ready, import dump).
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 final class StackDatabaseBooter implements StackDatabaseBooterInterface
 {
@@ -33,7 +35,7 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
     }
 
     /**
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  Project  $project
      * @param  array<string, bool>  $volumeRestoredByService  Maps service name to whether its data volume was restored
      */
     public function boot(Server $server, array $project, array $volumeRestoredByService): void
@@ -100,7 +102,7 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
     /**
      * Best-effort teardown of the scratch stack. Never throws.
      *
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  Project  $project
      */
     private function bestEffortDown(Server $server, array $project): void
     {

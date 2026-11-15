@@ -22,6 +22,8 @@ use RuntimeException;
  * - lastLogTail: bounded, scrubbed log tail from most recent pull/up failure
  *
  * @internal
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 final class ComposeStackLauncher
 {
@@ -42,15 +44,7 @@ final class ComposeStackLauncher
      * Non-zero exit throws RuntimeException carrying the compose error text
      * (stderr, falling back to stdout).
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  Project  $project  One element of DeploymentPlanner::build()['projects']
      *
      * @throws RuntimeException If the project already has running containers (exit 0, non-empty stdout)
      * @throws RuntimeException If the compose ps command fails (non-zero exit); message carries the compose error text
@@ -79,15 +73,7 @@ final class ComposeStackLauncher
      * RemoteContainerProbe, captures logs on failure, removes the container,
      * and throws on non-zero exit.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  Project  $project  One element of DeploymentPlanner::build()['projects']
      * @param  list<string>|null  $services  Service names to pull; null pulls all
      *
      * @throws RuntimeException If image pull fails
@@ -126,15 +112,7 @@ final class ComposeStackLauncher
      * RemoteContainerProbe, captures logs on failure, runs `down` best-effort,
      * removes the container, and throws on non-zero exit.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  Project  $project  One element of DeploymentPlanner::build()['projects']
      *
      * @throws RuntimeException If compose up fails
      */
@@ -170,15 +148,7 @@ final class ComposeStackLauncher
      * Runs `docker compose down` (never `down -v`) with a 300s timeout.
      * Non-zero exit is swallowed (best-effort cleanup).
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  Project  $project  One element of DeploymentPlanner::build()['projects']
      */
     public function down(Server $target, array $project): void
     {

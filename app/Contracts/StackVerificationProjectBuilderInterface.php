@@ -7,6 +7,8 @@ use App\Services\Verification\RestoreTestSubject;
 
 /**
  * Renders one Stack verification unit into a scratch compose project.
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 interface StackVerificationProjectBuilderInterface
 {
@@ -33,7 +35,7 @@ interface StackVerificationProjectBuilderInterface
      *     volumes: list<array{key: string, source: string, destination: string, ...}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>,
      *     error: string|null,
-     * }
+     * }  (extends Project with verification-specific keys)
      */
     public function build(
         Server $server,

@@ -19,6 +19,8 @@ use RuntimeException;
  * network, scratch volumes, DB dump mounts) replaces the deploy override.
  *
  * Staging only writes files. It never starts a container.
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 final class StackVerificationProjectBuilder implements StackVerificationProjectBuilderInterface
 {
@@ -50,7 +52,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
      *     volumes: list<array{key: string, source: string, destination: string, ...}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>,
      *     error: string|null,
-     * }
+     * }  (extends Project with verification-specific keys)
      *
      * @throws RuntimeException When the subject is not a Stack unit.
      */

@@ -16,6 +16,8 @@ use Symfony\Component\Yaml\Yaml;
  *
  * Stages compose files + .env, moves bind/volume data into the deploy root,
  * and writes the docker-compose.override.yml with volume/dump mounts.
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 class DeployBundleBuilder
 {
@@ -40,7 +42,7 @@ class DeployBundleBuilder
      *     binds: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *     volumes: list<array{key: string, source: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * }  $project  One element of DeploymentPlanner::build()['projects'] (extends Project with verification-specific keys)
      * @param  array<string, mixed>|null  $verificationOptions  When set, rewrite for same-host verification and write the verification override instead of the deploy override.
      * @return list<string> Deduped container_name entries from the staged compose files
      *
@@ -190,10 +192,7 @@ class DeployBundleBuilder
     /**
      * Build the override YAML content.
      *
-     * @param  array{
-     *     databases: list<array{service: string, dump_source: string, dump_mount: string}>,
-     *     volumes: list<array{key: string, destination: string}>,
-     * }  $project
+     * @param  Project  $project
      * @return string YAML content
      */
     private function buildOverrideYaml(array $project): string

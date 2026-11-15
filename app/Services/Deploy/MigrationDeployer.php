@@ -29,6 +29,8 @@ use Throwable;
  * VOLUMES (stage bundle) -> IMAGES (pull) -> DUMPS (import databases) -> START (compose up).
  *
  * Deployment rows are the persistent record; one project's failure does not stop others.
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 class MigrationDeployer
 {
@@ -190,7 +192,7 @@ class MigrationDeployer
      *     volumes: list<array{key: string, source: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
      *     error: string|null,
-     * }  $project
+     * }  $project  (extends Project with verification-specific keys)
      */
     private function recordProjectPlanningFailure(Restore $restore, Server $target, array $project): void
     {
@@ -536,7 +538,7 @@ class MigrationDeployer
      *     binds?: list<array{host_path: string, source: string, destination: string, move: bool}>,
      *     volumes: list<array{key: string, source: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, volume_keys: list<string>}>,
-     * }  $project
+     * }  $project  (extends Project with verification-specific keys and volume_keys on databases)
      */
     private function deployProject(Restore $restore, Server $target, array $project): void
     {

@@ -18,6 +18,8 @@ use RuntimeException;
  * 3. Poll for readiness (pg_isready / mysqladmin ping)
  * 4. Empty-target guard: refuse import if target already has tables
  * 5. Import the dump (pg_restore / mysql)
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 final class DatabaseImporter
 {
@@ -36,15 +38,7 @@ final class DatabaseImporter
     /**
      * Import all databases for a project.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * @param  Project  $project  One element of DeploymentPlanner::build()['projects']
      *
      * @throws RuntimeException If validation fails, readiness times out, target is non-empty, or import fails.
      */
@@ -61,15 +55,7 @@ final class DatabaseImporter
     /**
      * Import a single database.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
-     * }  $project
+     * @param  Project  $project
      * @param  array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}  $db
      */
     private function importSingle(Server $target, array $project, array $db): void
@@ -114,7 +100,7 @@ final class DatabaseImporter
     /**
      * Start the database service via docker compose up -d.
      *
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  Project  $project
      */
     private function startService(Server $target, array $project, string $service): void
     {
@@ -133,7 +119,7 @@ final class DatabaseImporter
      * pg_isready/mysqladmin ping loop. The timeout may be passed explicitly;
      * when omitted it falls back to `deploy.db_ready_timeout_seconds`.
      *
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  Project  $project
      * @param  array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}  $database
      */
     public function waitForReady(Server $target, array $project, array $database, ?int $timeoutSeconds = null): void
@@ -167,7 +153,7 @@ final class DatabaseImporter
     /**
      * Check if the database service is ready.
      *
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>}  $project
+     * @param  Project  $project
      * @param  array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}  $database
      * @return bool True if ready, false otherwise.
      */
@@ -205,7 +191,7 @@ final class DatabaseImporter
      *     env: array{destination: string}|null,
      *     volumes: list<array{key: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string, volume_keys?: list<mixed>, volume_declarations?: array<string, mixed>}>,
-     * }  $project
+     * }  $project  (extends Project with optional volume_keys/volume_declarations on databases)
      *
      * @throws RuntimeException If the database already contains tables.
      */
@@ -263,15 +249,7 @@ final class DatabaseImporter
     /**
      * Import the dump into the database.
      *
-     * @param  array{
-     *     slug: string,
-     *     deploy_path: string,
-     *     compose_dir: string,
-     *     files: list<array{destination: string}>,
-     *     env: array{destination: string}|null,
-     *     volumes: list<array{key: string, destination: string}>,
-     *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
-     * }  $project
+     * @param  Project  $project
      *
      * @throws RuntimeException If import fails.
      */

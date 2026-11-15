@@ -12,6 +12,8 @@ use RuntimeException;
  * All dynamic values are shell-quoted. The builder has no I/O and no config
  * reads — every parameter is passed in explicitly so the same function can be
  * used for up, exec, logs, etc. without leaking configuration coupling.
+ *
+ * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
 final class ComposeCommandBuilder
 {
@@ -27,7 +29,7 @@ final class ComposeCommandBuilder
      *     volumes: list<array{key: string, destination: string}>,
      *     databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>,
      *     verification?: bool,
-     * }  $project  One element of DeploymentPlanner::build()['projects']
+     * }  $project  One element of DeploymentPlanner::build()['projects'] (extends Project with an optional verification flag)
      * @param  string  $args  The docker compose subcommand and its arguments (e.g. "up -d db", "exec -T db pg_isready -U user -d db").
      * @param  bool  $detached  If true, run the helper container in detached mode with --name.
      * @param  string  $containerName  Required when $detached is true; the container name for `docker run -d --name`.
