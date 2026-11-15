@@ -179,11 +179,7 @@ class DeployBundleBuilder
             foreach (array_keys($externalNetworks) as $networkName) {
                 $inspectResult = $this->executor->execute($target, 'docker network inspect '.ShellQuote::quote($networkName));
                 if ($inspectResult->failed()) {
-                    $createResult = $this->executor->execute($target, 'docker network create '.ShellQuote::quote($networkName));
-                    if ($createResult->failed() && ! str_contains(strtolower($createResult->stderr), 'already exists')) {
-                        $errorTail = ResticJsonParser::tailErrorOutput($createResult->stderr);
-                        throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: {$errorTail}");
-                    }
+                    $this->executeChecked($target, 'docker network create '.ShellQuote::quote($networkName), 'already exists');
                 }
             }
         }
@@ -237,14 +233,23 @@ class DeployBundleBuilder
     }
 
     /**
-     * Execute a command and throw on non-zero exit code.
+     * Execute a command and throw on non-zero exit code, unless the failure is
+     * tolerated (raw stderr contains the tolerated substring).
      *
-     * @throws RuntimeException If the command fails.
+     * @param  string|null  $tolerated  When non-null and the command fails with
+     *                                  raw stderr containing this substring, the
+     *                                  result is returned instead of throwing.
+     *
+     * @throws RuntimeException If the command fails and is not tolerated.
      */
-    private function executeChecked(Server $target, string $command): CommandResult
+    private function executeChecked(Server $target, string $command, ?string $tolerated = null): CommandResult
     {
         $result = $this->executor->execute($target, $command);
         if ($result->failed()) {
+            if ($tolerated !== null && str_contains(strtolower($result->stderr), $tolerated)) {
+                return $result;
+            }
+
             $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
             throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: {$errorTail}");
         }
