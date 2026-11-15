@@ -2,6 +2,7 @@
 
 namespace App\Services\Deploy;
 
+use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
@@ -121,10 +122,7 @@ final class DatabaseImporter
         $cmd = $this->compose->build($project, 'up -d '.ShellQuote::quote($service));
         $result = $this->executor->execute($target, $cmd, $upTimeout);
 
-        if ($result->failed()) {
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("docker compose up -d {$service} failed: {$errorTail}");
-        }
+        $this->requireSuccess($result, "docker compose up -d {$service} failed");
     }
 
     /**
@@ -238,10 +236,7 @@ final class DatabaseImporter
 
         $result = $this->executor->execute($target, $cmd, self::READINESS_CHECK_TIMEOUT);
 
-        if ($result->failed()) {
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("empty-target guard check failed for service {$service}: {$errorTail}");
-        }
+        $this->requireSuccess($result, "empty-target guard check failed for service {$service}");
 
         $count = (int) trim($result->stdout);
         if ($count > 0) {
@@ -341,10 +336,7 @@ final class DatabaseImporter
 
         $result = $this->executor->execute($target, $cmd, $importTimeout);
 
-        if ($result->failed()) {
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
-        }
+        $this->requireSuccess($result, "database import failed for service {$service}");
     }
 
     /**
@@ -375,5 +367,16 @@ final class DatabaseImporter
             '1.15' => 17,
             default => null,
         };
+    }
+
+    /**
+     * Throw a RuntimeException with the tail of stderr if the command failed.
+     */
+    private function requireSuccess(CommandResult $result, string $context): void
+    {
+        if ($result->failed()) {
+            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
+            throw new RuntimeException("{$context}: {$errorTail}");
+        }
     }
 }
