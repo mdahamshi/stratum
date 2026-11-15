@@ -275,7 +275,7 @@ describe('DatabaseImporter::import', function (): void {
     });
 
     // (c) non-empty target throws before pg_restore
-    it('throws RuntimeException before pg_restore when target database already contains tables, naming the database and possible bind-mount cause', function (): void {
+    it('throws RuntimeException before pg_restore when target database already contains tables, naming the database and the volume-reset remedy', function (): void {
         $server = mockServerForImporter();
         $project = buildImporterProject([
             'databases' => [
@@ -318,7 +318,109 @@ describe('DatabaseImporter::import', function (): void {
             ->andReturn(new CommandResult(0, '5', ''));
 
         expect(fn () => $this->importer->import($server, $project))
-            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a named-volume database retains the previous import and the dump import was refused');
+            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a named-volume database retains the previous import and the dump import was refused; remedy: after confirming no container on the target uses it (docker ps -a --filter volume=the database volume), docker volume rm the database volume and retry the deployment');
+    });
+
+    // (c2) explicit-name arm: volume_keys + volume_declarations with explicit name
+    it('throws RuntimeException with explicit declared volume name when volume_declarations provides a name', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['data'],
+                    'volume_declarations' => [
+                        'data' => ['name' => 'immich_postgres_data'],
+                    ],
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count > 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '5', ''));
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a named-volume database retains the previous import and the dump import was refused; remedy: after confirming no container on the target uses it (docker ps -a --filter volume=immich_postgres_data), docker volume rm immich_postgres_data and retry the deployment');
+    });
+
+    // (c3) slug_<key> fallback arm: volume_keys with declarations lacking name
+    it('throws RuntimeException with slug_volumeKey when volume_declarations lacks explicit name', function (): void {
+        $server = mockServerForImporter();
+        $project = buildImporterProject([
+            'databases' => [
+                [
+                    'service' => 'db',
+                    'engine' => 'postgres',
+                    'database' => 'mydb',
+                    'user' => 'myuser',
+                    'password' => 'secret',
+                    'dump_source' => '/restore/dumps/db.dump',
+                    'dump_mount' => '/stratum-dumps',
+                    'volume_keys' => ['data'],
+                    'volume_declarations' => [
+                        'data' => [],
+                    ],
+                ],
+            ],
+        ]);
+
+        // Generate expected commands using the actual builder
+        $upCmd = $this->compose->build($project, 'up -d '.ShellQuote::quote('db'));
+        $readyCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' pg_isready -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb'));
+        $emptyGuardCmd = $this->compose->build($project, 'exec -T '.ShellQuote::quote('db').' psql -U '.ShellQuote::quote('myuser').' -d '.ShellQuote::quote('mydb').' -tAc '.ShellQuote::quote("select count(*) from information_schema.tables where table_schema not in ('pg_catalog','information_schema')"));
+
+        // up -d db
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $upCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Readiness check: ready
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $readyCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '', ''));
+
+        // Empty-target guard: count > 0
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), $emptyGuardCmd, Mockery::any())
+            ->andReturn(new CommandResult(0, '5', ''));
+
+        expect(fn () => $this->importer->import($server, $project))
+            ->toThrow(RuntimeException::class, 'target database mydb already contains tables; a named-volume database retains the previous import and the dump import was refused; remedy: after confirming no container on the target uses it (docker ps -a --filter volume=stratum-1-test-project_data), docker volume rm stratum-1-test-project_data and retry the deployment');
     });
 
     // (d) zero readiness budget throws
