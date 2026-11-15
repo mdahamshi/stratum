@@ -6,7 +6,6 @@ use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Backup\ResticJsonParser;
 use App\Support\ShellQuote;
-use App\Support\StratumOwnedContainer;
 use RuntimeException;
 
 /**
@@ -301,9 +300,7 @@ final class DatabaseImporter
                 }
 
                 if ($targetMajor > 0 && $targetMajor < $requiredMajor) {
-                    $this->importViaClientContainer($target, $project, ['service' => $service, 'dump_source' => $dumpSource], $database, $user, $password, $requiredMajor, $importTimeout);
-
-                    return;
+                    throw new RuntimeException("dump format requires pg_restore v{$requiredMajor}; target server is v{$targetMajor}; re-dump the source database with a version-matched client");
                 }
             }
 
@@ -321,126 +318,6 @@ final class DatabaseImporter
             $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
             throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
         }
-    }
-
-    /**
-     * Run pg_restore from a throwaway version-matched client container when the
-     * target's pg_restore is older than the dump format requires.
-     *
-     * @param  array{slug: string, deploy_path: string, compose_dir: string, files: list<array{destination: string}>, env: array{destination: string}|null, volumes: list<array{key: string, destination: string}>, databases: list<array{service: string, engine: string, dump_source: string, dump_mount: string}>, restore_id?: mixed}  $project
-     * @param  array{service: string, dump_source: string}  $db
-     */
-    private function importViaClientContainer(Server $target, array $project, array $db, string $database, string $user, string $password, int $requiredMajor, int $importTimeout): void
-    {
-        $service = (string) $db['service'];
-        $dumpSource = (string) $db['dump_source'];
-        $dumpDir = dirname($dumpSource);
-
-        // Resolve the network the db service actually joined, by inspecting
-        // the running container (waitForReady has already passed).
-        $psCmd = $this->compose->build($project, 'ps -q '.ShellQuote::quote($service));
-        $psResult = $this->executor->execute($target, $psCmd, self::READINESS_CHECK_TIMEOUT);
-        $containerId = trim($psResult->stdout);
-        if ($psResult->failed() || $containerId === '') {
-            throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
-        }
-
-        $inspectCmd = 'docker inspect --format '.ShellQuote::quote('{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}').' '.ShellQuote::quote($containerId);
-        $inspectResult = $this->executor->execute($target, $inspectCmd, self::READINESS_CHECK_TIMEOUT);
-        $lines = explode("\n", $inspectResult->stdout);
-        $network = '';
-        foreach ($lines as $line) {
-            $trimmed = trim($line);
-            if ($trimmed !== '') {
-                $network = $trimmed;
-                break;
-            }
-        }
-        if ($inspectResult->failed() || $network === '') {
-            throw new RuntimeException("cannot reach service {$service} from a client container: its network could not be resolved");
-        }
-
-        $restoreId = $this->resolveRestoreId($project);
-        $containerName = $restoreId !== null
-            ? 'stratum-import-'.$restoreId.'-'.$service
-            : null;
-
-        // Best-effort pre-cleanup of a stray named client container left
-        // behind by a previous (e.g. SSH-partitioned) run, so the
-        // subsequent `docker run --name` does not collide. Only a named
-        // container can be targeted; anonymous containers are skipped.
-        $this->removeClientContainer($target, $containerName);
-
-        $cmd = 'docker run --rm'
-            .($containerName !== null ? ' --name '.ShellQuote::quote($containerName) : '')
-            .' --label '.StratumOwnedContainer::MANAGED_LABEL.'=deploy'
-            .' -e PGPASSWORD='.ShellQuote::quote($password)
-            .' --network '.ShellQuote::quote($network)
-            .' -v '.ShellQuote::quote($dumpDir).':'.ShellQuote::quote($dumpDir).':ro'
-            .' postgres:'.(int) $requiredMajor
-            .' pg_restore -h '.ShellQuote::quote($service)
-            .' -U '.ShellQuote::quote($user)
-            .' -d '.ShellQuote::quote($database)
-            .' --no-owner --no-privileges '
-            .ShellQuote::quote($dumpSource);
-
-        // Execute and handle result below via shared path.
-        try {
-            $result = $this->executor->execute($target, $cmd, $importTimeout);
-        } catch (\Throwable $e) {
-            // Best-effort cleanup of the named client container on a
-            // throw (typically the SSH timeout case): only a named
-            // container can be targeted.
-            $this->removeClientContainer($target, $containerName);
-
-            throw $e;
-        }
-
-        if ($result->failed()) {
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("database import failed for service {$service}: {$errorTail}");
-        }
-
-    }
-
-    /**
-     * Best-effort removal of a named client container.
-     *
-     * Returns immediately when $containerName is null (anonymous container,
-     * which cannot be targeted). Otherwise issues `docker rm -f` via the
-     * executor inside a try/catch that swallows any Throwable.
-     */
-    private function removeClientContainer(Server $target, ?string $containerName): void
-    {
-        if ($containerName === null) {
-            return;
-        }
-
-        try {
-            $this->executor->execute($target, 'docker rm -f '.ShellQuote::quote($containerName), self::READINESS_CHECK_TIMEOUT);
-        } catch (\Throwable) {
-            // Swallow: cleanup is best-effort.
-        }
-    }
-
-    /**
-     * Resolve the restore id used to name the throwaway client container.
-     *
-     * @param  array<string, mixed>  $project
-     */
-    private function resolveRestoreId(array $project): ?int
-    {
-        $restoreId = $project['restore_id'] ?? null;
-        if (is_numeric($restoreId)) {
-            return (int) $restoreId;
-        }
-
-        $slug = (string) ($project['slug'] ?? '');
-        if (preg_match('/^stratum-\d+-(\d+)/', $slug, $matches)) {
-            return (int) $matches[1];
-        }
-
-        return null;
     }
 
     /**
