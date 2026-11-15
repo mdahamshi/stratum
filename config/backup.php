@@ -7,7 +7,9 @@ return [
     'restic_image' => env('BACKUP_RESTIC_IMAGE', 'restic/restic:0.19.1'),
 
     /**
-     * The Docker image to use for PostgreSQL pg_dump operations.
+     * The Docker image to use for PostgreSQL pg_dump operations. Runs the
+     * version probe against the source server and serves as the dump-sidecar
+     * fallback when the source-version probe fails.
      */
     'pg_image' => env('BACKUP_PG_IMAGE', 'postgres:16-alpine'),
 

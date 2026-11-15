@@ -1039,3 +1039,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-14 task-1020 One home for the test file's client-container command-finding loop
 - 2026-11-14 task-1021 Extract the version-skew import branch into its own method
 - 2026-11-14 task-1022 The sweeper releases restore trees whose binding stacks no longer exist (fail-open to keep)
+- 2026-11-15 task-1023 The postgres dump sidecar runs a client matched to the source server's probed major version

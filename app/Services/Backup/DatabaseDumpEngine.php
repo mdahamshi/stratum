@@ -115,9 +115,16 @@ class DatabaseDumpEngine
         $service = $db['service'];
         $composeProject = $db['compose_project'];
 
+        // Derive the postgres dump sidecar image from the source server's major
+        // version (probe), once per dump; reused by the integrity check below.
+        $postgresImage = null;
+        if ($db['engine'] === 'postgres') {
+            $postgresImage = $this->resolvePostgresDumpImage($server, $db, $credentials);
+        }
+
         // Build the dump command based on engine
         $cmd = match ($db['engine']) {
-            'postgres' => $this->buildPostgresDumpCommand($containerName, $stagingDir, $dumpFile, $credentials, $db),
+            'postgres' => $this->buildPostgresDumpCommand($containerName, $stagingDir, $dumpFile, $credentials, $db, $postgresImage),
             'mysql', 'mariadb' => $this->buildMysqlDumpCommand($containerName, $stagingDir, $dumpFile, $credentials, $db),
         };
 
@@ -184,7 +191,7 @@ class DatabaseDumpEngine
 
             // Integrity check after file-exists verification
             $integrityCheck = match ($db['engine']) {
-                'postgres' => $this->checkPostgresDumpIntegrity($server, $backupId, $dumpPath),
+                'postgres' => $this->checkPostgresDumpIntegrity($server, $backupId, $dumpPath, $postgresImage),
                 'mysql', 'mariadb' => $this->checkMysqlDumpIntegrity($server, $dumpPath),
             };
 
@@ -227,8 +234,9 @@ class DatabaseDumpEngine
         string $dumpFile,
         array $credentials,
         array $db,
+        ?string $pgImage = null,
     ): string {
-        $pgImage = Config::get('backup.pg_image');
+        $pgImage = $pgImage ?? (string) Config::get('backup.pg_image');
 
         // Mount staging dir into container at /dumps
         $volumeMount = '-v '.ShellQuote::quote($stagingDir).':/dumps';
@@ -284,6 +292,52 @@ class DatabaseDumpEngine
     }
 
     /**
+     * Derive the dump sidecar image from the source server's major version.
+     *
+     * Probes the source server with a one-off container in the same shape as
+     * the dump sidecar. Falls back to the configured backup.pg_image on any
+     * non-success outcome.
+     *
+     * @param  array{container_name: string, container_id: string, slug: string, engine: 'postgres'|'mysql'|'mariadb', image_base: string, env: array<string, string>, network_mode: string|null, service: string, compose_project: string}  $db
+     * @param  array{user: string, database: string, password: string, host: string}  $credentials
+     */
+    private function resolvePostgresDumpImage(Server $server, array $db, array $credentials): string
+    {
+        $fallback = (string) Config::get('backup.pg_image');
+
+        $probeImage = $fallback;
+        $command = 'docker run --rm --network container:'.$db['container_id']
+            .' -e PGPASSWORD='.ShellQuote::quote($credentials['password'])
+            .' '.$probeImage
+            .' psql -h 127.0.0.1 -U '.ShellQuote::quote($credentials['user'])
+            .' -d '.ShellQuote::quote($credentials['database'])
+            ." -tAc 'SHOW server_version_num'";
+
+        try {
+            $result = $this->executor->execute($server, $command);
+        } catch (\Throwable $e) {
+            return $fallback;
+        }
+
+        if ($result->failed()) {
+            return $fallback;
+        }
+
+        $raw = trim($result->stdout);
+        if ($raw === '' || ! ctype_digit($raw)) {
+            return $fallback;
+        }
+
+        $major = intdiv((int) $raw, 10000);
+
+        if ($major < 10 || $major > 99) {
+            return $fallback;
+        }
+
+        return 'postgres:'.$major.'-alpine';
+    }
+
+    /**
      * Reduce a container name to the characters docker accepts in a container
      * name and a shell accepts unquoted inside `sh -c` (the dump file name).
      *
@@ -304,12 +358,12 @@ class DatabaseDumpEngine
      *
      * @return array{failed: true, reason: string} | array{failed: false}
      */
-    private function checkPostgresDumpIntegrity(Server $server, int $backupId, string $dumpPath): array
+    private function checkPostgresDumpIntegrity(Server $server, int $backupId, string $dumpPath, ?string $pgImage = null): array
     {
         $dumpFile = basename($dumpPath);
         $safeContainerName = self::sanitizeName('stratum-integrity-'.uniqid());
         $containerName = $safeContainerName;
-        $pgImage = Config::get('backup.pg_image');
+        $pgImage = $pgImage ?? (string) Config::get('backup.pg_image');
         $volumeMount = '-v '.ShellQuote::quote(dirname($dumpPath)).':/dumps';
         $dumpCmd = 'pg_restore --list /dumps/'.$dumpFile;
 
