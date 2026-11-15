@@ -231,6 +231,8 @@ silent empty result. Policy-enforcement feature tests prove this end to end via 
 in-test HTTP probe (`TestCase::registerAuthorizationProbe()` in `tests/TestCase.php`)
 until real feature routes exist.
 
+*Render-path computed properties may degrade (return null) instead of surfacing a 403; the 403 contract applies to mutating actions only.* Amended 2026-11-15 (task-1037). See `resources/views/pages/servers/⚡migrate.blade.php:508-511`.
+
 **Nav shell (Phase 1.6 state):** the default authenticated layout is `layouts::app`
 (sidebar). The "Manage" group carries three items — **Servers** (live, renders the
 empty state), **Backups** (live; Destinations, Repositories, Run History), and
