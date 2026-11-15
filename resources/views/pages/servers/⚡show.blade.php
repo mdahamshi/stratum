@@ -1900,14 +1900,7 @@ new #[Title('Server')] class extends Component {
                     @endforelse
 
                     @if ($this->staleItems->isNotEmpty())
-                        <flux:table.row data-test="stale-heading" class="bg-zinc-50 dark:bg-zinc-800/50">
-                            <flux:table.cell colspan="5" class="px-3 py-2 font-medium">
-                                <div class="flex items-center gap-2">
-                                    <flux:icon.archive-box-x-mark variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
-                                    {{ __('Stale') }}
-                                </div>
-                            </flux:table.cell>
-                        </flux:table.row>
+                        <x-stale-badge variant="heading" />
                         @foreach ($this->staleItems as $item)
                             @php
                                 $canDismiss = $item->application ? in_array($item->application->id, $this->dismissibleApplicationIds, true) : false;
@@ -1923,7 +1916,7 @@ new #[Title('Server')] class extends Component {
                                 <flux:table.cell>
                                     <div class="flex flex-col gap-1">
                                         <x-storage-type :item="$item" />
-                                        <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
+                                        <x-stale-badge />
                                         @if ($classification)
                                             <div class="font-mono text-xs text-zinc-500 dark:text-zinc-400">{{-- blade-formatter-disable --}}{{ $classification->data_nature->label() }} / {{ $classification->tier->label() }}{{-- blade-formatter-enable --}}</div>
                                         @endif

@@ -1057,3 +1057,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 task-1038 Fail closed when the pg_restore version probe cannot resolve the client major
 - 2026-11-15 task-1039 Delegate the null-flag predicate's duplicate branch to the true-flag encoding
 - 2026-11-15 task-1040 Extend executeChecked with a tolerated-substring parameter; delegate the network-create block
+- 2026-11-15 task-1041 Extract x-stale-badge and unify the stale badge/heading block

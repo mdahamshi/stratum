@@ -1246,21 +1246,13 @@ new #[Title('Backup plan')] class extends Component {
                     @endforeach
 
                     @if ($this->staleItems->isNotEmpty())
-                        <flux:table.row data-test="stale-heading" class="bg-zinc-50 dark:bg-zinc-800/50">
-                            <flux:table.cell colspan="5" class="px-3 py-2 font-medium">
-                                <div class="flex items-center gap-2">
-                                    <flux:icon.archive-box-x-mark variant="mini" class="text-zinc-500 dark:text-zinc-400 shrink-0" />
-                                    {{ __('Stale') }}
-                                </div>
-                            </flux:table.cell>
-                        </flux:table.row>
+                        <x-stale-badge variant="heading" />
                         @foreach ($this->staleItems as $staleItem)
                             <flux:table.row data-test="stale-item">
                                 <flux:table.cell>
                                     <div class="flex flex-col gap-1">
                                         <div class="flex items-center gap-2">
                                             {{ $staleItem->application?->displayName() ?? '—' }}
-                                            <flux:badge color="amber">{{ __('Stale') }}</flux:badge>
                                         </div>
                                     </div>
                                 </flux:table.cell>
@@ -1268,7 +1260,10 @@ new #[Title('Backup plan')] class extends Component {
                                     <div>{{ $staleItem->mount_path }}</div>
                                     <div class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">{{ __('mount no longer exists — not part of the plan') }}</div>
                                 </flux:table.cell>
-                                <flux:table.cell colspan="3"></flux:table.cell>
+                                <flux:table.cell colspan="2"></flux:table.cell>
+                                <flux:table.cell>
+                                    <x-stale-badge />
+                                </flux:table.cell>
                             </flux:table.row>
                         @endforeach
                     @endif
