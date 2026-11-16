@@ -352,7 +352,7 @@ The provided path is **never staged, copied, moved, or deleted** by the system. 
 **Consistency with ADR.** This contract is mirrored in `docs/adr/0005-one-click-migration-deploy.md` decision 4.
 
 Implementation: `app/Jobs/RunMigrationJob.php` owns both source modes (sourceServerId, targetServerId, backupId, restoreId — both rows pre-created by confirmMigration); `app/Services/Restore/RestoreRunner.php` (migration code path behind `target_server_id`), `app/Jobs/RunRestoreJob.php` (dispatch with target server), `app/Models/Restore.php` (new FK), migration for `restores.target_server_id`.
-Deploy implementation: app/Services/Deploy/DeploymentPlanner.php (pure plan), app/Services/Deploy/DeployBundleBuilder.php, app/Services/Deploy/DatabaseImporter.php, app/Services/Deploy/ComposeStackLauncher.php, app/Services/Deploy/MigrationDeployer.php; trigger app/Jobs/RunDeploymentJob.php; decision docs/adr/0005-one-click-migration-deploy.md.
+Deploy implementation: app/Services/Deploy/DeploymentPlanner.php (pure plan), app/Services/Deploy/DeployBundleBuilder.php, app/Services/Deploy/DatabaseImporter.php, app/Services/Deploy/ComposeStackLauncher.php, app/Services/Deploy/MigrationDeployer.php; trigger app/Jobs/RunDeploymentJob.php; decision docs/adr/0005-one-click-migration-deploy.md. StaleInFlightDeploymentReaper reaps stale deployment rows whose updated_at heartbeat is older than the deploy.reap_threshold_seconds (8100) knob, called from RunDeploymentJob before work and retryDeployment before its refusal guard.
 
 ## 7. Run provenance
 

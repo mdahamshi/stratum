@@ -348,5 +348,6 @@ Screen readers currently announce the heading row as an ordinary data cell; a ro
   `.ai/rules/general.md` (the scoped utility-string rule), because this documented group-row
   pattern's classes are the pattern's contract.
 
-Reference implementation: the compose-stack header in `resources/views/pages/servers/⚡show.blade.php`
-(lines 1779-1783) and the stale heading rows in that file and `⚡plan.blade.php`.
+Reference implementation: `resources/views/components/stale-badge.blade.php` (task-1041 centralized it) and the compose-stack header in `resources/views/pages/servers/⚡show.blade.php` (lines 1779-1783) and the stale heading rows in that file and `⚡plan.blade.php`.
+
+Stale-treatment tiering: plan-level staleness warnings are callouts/banners (⚡plan:674, ⚡verification:518) and the plan-level amber badge on plans/⚡index.blade.php:266-270 ('Classifications changed') is intentionally separate from the item-level x-stale-badge component.
