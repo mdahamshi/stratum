@@ -7,9 +7,9 @@ use App\Contracts\StackDatabaseBooterInterface;
 use App\Enums\RestoreTestFailureClass;
 use App\Exceptions\RestoreTestStageException;
 use App\Models\Server;
-use App\Services\Backup\ResticJsonParser;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\DatabaseImporter;
+use App\Support\CommandFailure;
 use App\Support\ShellQuote;
 use RuntimeException;
 
@@ -81,10 +81,7 @@ final class StackDatabaseBooter implements StackDatabaseBooterInterface
                 $cmd = $this->compose->build($project, 'up -d '.ShellQuote::quote($service));
                 $result = $this->executor->execute($server, $cmd, $upTimeout);
 
-                if ($result->failed()) {
-                    $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-                    throw new RuntimeException("docker compose up -d {$service} failed: {$errorTail}");
-                }
+                CommandFailure::throwUnlessSuccessful($result, "docker compose up -d {$service} failed");
 
                 $this->importer->waitForReady($server, $project, $db, $timeout);
             } catch (RestoreTestStageException $e) {

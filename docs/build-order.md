@@ -1069,3 +1069,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1050 Correct the build-order record for task-1045's log-only pivot and append the decision to NOTES
 - 2026-11-16 task-1051 One write for reaped rows' failure stamp (parameterize the engine's completed_at)
 - 2026-11-16 task-1052 RootTree identity observability: delete the unreachable duplicate guard; log prepare() and move() arms
+- 2026-11-16 task-1053 One home for the check-epilogue: the booter's copy joins requireSuccess

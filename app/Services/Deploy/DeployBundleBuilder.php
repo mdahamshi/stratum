@@ -5,8 +5,8 @@ namespace App\Services\Deploy;
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
-use App\Services\Backup\ResticJsonParser;
 use App\Services\Shared\RootTree;
+use App\Support\CommandFailure;
 use App\Support\ShellQuote;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
@@ -249,8 +249,7 @@ class DeployBundleBuilder
                 return $result;
             }
 
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("deploy bundle stage failed for project {$this->projectName}: {$errorTail}");
+            CommandFailure::throwUnlessSuccessful($result, "deploy bundle stage failed for project {$this->projectName}");
         }
 
         return $result;

@@ -5,7 +5,7 @@ namespace App\Services\Deploy;
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
-use App\Services\Backup\ResticJsonParser;
+use App\Support\CommandFailure;
 use App\Support\ShellQuote;
 use RuntimeException;
 
@@ -352,9 +352,6 @@ final class DatabaseImporter
      */
     private function requireSuccess(CommandResult $result, string $context): void
     {
-        if ($result->failed()) {
-            $errorTail = ResticJsonParser::tailErrorOutput($result->stderr);
-            throw new RuntimeException("{$context}: {$errorTail}");
-        }
+        CommandFailure::throwUnlessSuccessful($result, $context);
     }
 }
