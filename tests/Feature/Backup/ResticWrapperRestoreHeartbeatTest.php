@@ -109,3 +109,38 @@ it('does not require the onHeartbeat callback (optional)', function (): void {
 
     expect(fn () => $wrapper->restore($server, 'snap', '/target', []))->not->toThrow(Throwable::class);
 });
+
+it('refuses a colon-containing host path at the bind-mount seam', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+
+    $server = Server::factory()->create();
+    $executor = restoreHeartbeatExecutor();
+
+    $probe = new class($executor) extends RemoteContainerProbe
+    {
+        public function runAndPoll(Server $server, string $containerName, string $launchCommand, PollOptions $options, ?string $image = null): ContainerPollResult
+        {
+            return new ContainerPollResult(
+                timed_out: false,
+                exit_code: 0,
+                health_status: 'exited',
+                state: ['running' => false, 'exit_code' => 0, 'health' => null],
+            );
+        }
+
+        public function cleanupContainer(Server $server, string $containerName): void
+        {
+            // no-op
+        }
+    };
+
+    $wrapper = new ResticWrapper($executor, $probe);
+
+    try {
+        $wrapper->restore($server, 'snap', '/target:colon', []);
+        $this->fail('Expected InvalidArgumentException');
+    } catch (InvalidArgumentException $e) {
+        expect($e->getMessage())->toContain('/target:colon')
+            ->and($e->getMessage())->toContain('docker -v cannot carry it');
+    }
+});

@@ -141,6 +141,9 @@ class ResticWrapper
         // Build volume mounts for each path
         $volumeMounts = [];
         foreach ($paths as $path) {
+            if (str_contains($path, ':')) {
+                throw new \InvalidArgumentException("Host path '{$path}' contains ':' — docker -v cannot carry it (docker -v has no escaping story).");
+            }
             $volumeMounts[] = '-v '.ShellQuote::quote($path).':'.ShellQuote::quote($path).':ro';
         }
         $volumeString = implode(' ', $volumeMounts);
@@ -574,6 +577,10 @@ class ResticWrapper
     ): void {
         $resticImage = Config::get('backup.restic_image');
         $containerName = 'stratum-restic-restore-'.uniqid();
+
+        if (str_contains($target, ':')) {
+            throw new \InvalidArgumentException("Host path '{$target}' contains ':' — docker -v cannot carry it (docker -v has no escaping story).");
+        }
 
         $targetMount = '-v '.ShellQuote::quote($target).':'.ShellQuote::quote($target);
 

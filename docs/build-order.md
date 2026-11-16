@@ -1109,3 +1109,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1090 Quote the docker inspect container-id list in StorageDiscoveryService
 - 2026-11-17 task-1091 Database dumps are owner-only (0600) for their whole life on the target host
 - 2026-11-17 task-1092 Generated Disk Layout Advisor scripts escape host paths in every double-quoted context
+- 2026-11-17 task-1093 Restic bind-mounts refuse colon-containing host paths with a clear error
