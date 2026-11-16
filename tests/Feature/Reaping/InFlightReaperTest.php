@@ -408,6 +408,8 @@ it('does not let extraAttributes override engine-owned keys', function (): void 
 
     $startedAt = now()->subSeconds(5);
 
+    $sentinel = Carbon::parse('2020-01-01 00:00:00');
+
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
         'status' => RestoreStatus::RUNNING,
@@ -429,6 +431,7 @@ it('does not let extraAttributes override engine-owned keys', function (): void 
         extraAttributes: [
             'status' => RestoreStatus::COMPLETED,
             'error' => 'override',
+            'completed_at' => $sentinel,
         ],
     );
 
@@ -436,7 +439,8 @@ it('does not let extraAttributes override engine-owned keys', function (): void 
 
     expect($reaped)->toBe(1)
         ->and($restore->status)->toBe(RestoreStatus::FAILED)
-        ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+        ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped')
+        ->and($restore->completed_at->getTimestamp())->toBe($startedAt->getTimestamp());
 });
 
 it('null-safes the omitted fallbackKey arm when the threshold key exists-with-null', function (): void {
