@@ -92,11 +92,15 @@ class CuratedRuleMatcher
      */
     private function applicationSlug(StorageItem $item): ?string
     {
-        // getRelation() is intentional: unloaded relations must never lazy-load
-        // a fresh query mid-classification in a DB-less unit test.
-        $application = $item->relationLoaded('application')
-            ? $item->getRelation('application')
-            : null;
+        // Lazily load the relation when the caller did not eager-load it: a
+        // missed eager-load is a performance smell, not a correctness
+        // emergency, so we repair it here instead of silently matching nothing
+        // (or throwing and turning it into a classification outage).
+        if (! $item->relationLoaded('application')) {
+            $item->loadMissing('application');
+        }
+
+        $application = $item->getRelation('application');
 
         if ($application === null) {
             return null;

@@ -1111,3 +1111,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1092 Generated Disk Layout Advisor scripts escape host paths in every double-quoted context
 - 2026-11-17 task-1093 Restic bind-mounts refuse colon-containing host paths with a clear error
 - 2026-11-17 task-1094 SSH connection cache keys include host and port
+- 2026-11-17 task-1095 CuratedRuleMatcher loads its application relation defensively instead of silently matching nothing

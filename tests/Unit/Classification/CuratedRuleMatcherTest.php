@@ -3,8 +3,10 @@
 use App\Enums\DataNature;
 use App\Enums\Tier;
 use App\Models\Application;
+use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\Classification\CuratedRuleMatcher;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 uses(TestCase::class);
@@ -595,4 +597,34 @@ it('carries a valid string exclude_subpaths reason on the Classification exclude
     $classification = $matcher->resolve(curatedRuleItem(['mount_path' => '/data'], ['slug' => 'demo']));
 
     expect($classification?->excludes)->toBe([['path' => 'thumbs', 'reason' => 'Generated thumbnails']]);
+});
+
+describe('lazy-loads the application relation', function () {
+    uses(RefreshDatabase::class);
+
+    it('returns an identical match whether the application relation is eager-loaded or not', function () {
+        $server = Server::factory()->create();
+        $application = Application::factory()->create(['slug' => 'jellyfin', 'server_id' => $server->id]);
+        $item = StorageItem::factory()->forApplication($application, 'data', '/config')->create(['server_id' => $server->id]);
+
+        $rules = [
+            'jellyfin' => [
+                ['match' => '/config', 'data_nature' => DataNature::PERSISTENT, 'tier' => Tier::CONFIDENT, 'confidence' => 99],
+            ],
+        ];
+        $matcher = new CuratedRuleMatcher($rules);
+
+        $eagerItem = StorageItem::with('application')->find($item->id);
+        $lazyItem = StorageItem::find($item->id);
+
+        $eagerResult = $matcher->resolve($eagerItem);
+        $lazyResult = $matcher->resolve($lazyItem);
+
+        expect($eagerResult)->not->toBeNull()
+            ->and($lazyResult)->not->toBeNull()
+            ->and($lazyResult?->tier)->toBe($eagerResult?->tier)
+            ->and($lazyResult?->data_nature)->toBe($eagerResult?->data_nature)
+            ->and($lazyResult?->confidence)->toBe($eagerResult?->confidence)
+            ->and($lazyResult?->reason)->toBe($eagerResult?->reason);
+    });
 });
