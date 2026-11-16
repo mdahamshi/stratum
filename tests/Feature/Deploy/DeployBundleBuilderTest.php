@@ -1010,18 +1010,22 @@ describe('DeployBundleBuilder::stage prepareAll integration', function (): void 
     });
 
     it('(c) garbage identity probe is best-effort: stage() succeeds and logs the warning', function (): void {
-        Log::spy();
-        Log::shouldReceive('warning')
-            ->once()
-            ->with('root tree prepare failed', Mockery::on(function (array $context): bool {
-                return ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
-            }));
-
         $server = mockServer();
         $project = buildProject([
             'binds' => [],
             'volumes' => [],
         ]);
+
+        $pathsToPrepare = [$project['compose_dir'], $project['deploy_path'].'/volumes'];
+
+        Log::spy();
+        Log::shouldReceive('warning')
+            ->once()
+            ->with('root tree prepare failed', Mockery::on(function (array $context) use ($pathsToPrepare, $server): bool {
+                return ($context['paths'] ?? null) === $pathsToPrepare
+                    && ($context['server'] ?? null) === $server->id
+                    && ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
+            }));
 
         $this->executor
             ->shouldReceive('execute')

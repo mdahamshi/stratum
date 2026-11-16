@@ -1072,3 +1072,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1053 One home for the check-epilogue: the booter's copy joins requireSuccess
 - 2026-11-16 task-1054 Delegate the null-flag predicate's unloaded branch to the true-flag query
 - 2026-11-16 task-1055 RunDeploymentJob: reap inside the try, docblock the step, one job-level reaper test
+- 2026-11-16 task-1056 Pin the reaper mechanism and the full log context

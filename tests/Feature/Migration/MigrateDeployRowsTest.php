@@ -17,6 +17,7 @@ use App\Models\Restore;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Deploy\StaleInFlightDeploymentReaper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -2797,8 +2798,19 @@ test('retry deployment reaps stale pending deployment row then proceeds past gua
     ]);
     $deployment->forceFill(['updated_at' => now()->subSeconds(5)])->saveQuietly();
 
+    // Pin the reaper mechanism: bind a spy so the blade's reap call is observed.
+    $realReaper = new StaleInFlightDeploymentReaper;
+    $reaperSpy = Mockery::spy(StaleInFlightDeploymentReaper::class);
+    $reaperSpy->shouldReceive('reap')->andReturnUsing(fn ($r) => $realReaper->reap($r));
+    $this->app->instance(StaleInFlightDeploymentReaper::class, $reaperSpy);
+
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source])
         ->call('retryDeployment', $restore->id);
+
+    // The blade must have invoked the reaper once for this restore.
+    $reaperSpy->shouldHaveReceived('reap')
+        ->once()
+        ->with(Mockery::on(fn ($r) => $r instanceof Restore && $r->id === $restore->id));
 
     // The stale row was reaped (FAILED) then reset to PENDING by retry; job dispatched.
     Queue::assertPushed(RunDeploymentJob::class);
