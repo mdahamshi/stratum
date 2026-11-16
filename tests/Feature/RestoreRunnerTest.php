@@ -313,13 +313,16 @@ it('happy path: restores into fresh target and marks COMPLETED', function (): vo
         ->and($cmd)->toContain("-v '{$expectedTarget}':'{$expectedTarget}'");
 
     // RootTree::prepare() ran before the restore: uid/gid probes + boundary chown
+    // (once for base_dir, once for the restore target)
     $prepareUids = collect($executed)->filter(fn ($c) => $c === 'id -u')->values();
     $prepareGids = collect($executed)->filter(fn ($c) => $c === 'id -g')->values();
     $prepareCmds = collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown'))->values();
-    expect($prepareUids)->toHaveCount(1)
-        ->and($prepareGids)->toHaveCount(1)
-        ->and($prepareCmds)->toHaveCount(1);
-    $prepareCmd = $prepareCmds->first();
+    expect($prepareUids)->toHaveCount(2)
+        ->and($prepareGids)->toHaveCount(2)
+        ->and($prepareCmds)->toHaveCount(2);
+    $targetPrepareCmds = collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, $expectedTarget))->values();
+    expect($targetPrepareCmds)->toHaveCount(1);
+    $prepareCmd = $targetPrepareCmds->first();
     expect($prepareCmd)->toContain('chown 1000:1000')
         ->and($prepareCmd)->toContain($expectedTarget);
     // Ordering: prepare (uid/gid + boundary) happens before the restore launch
@@ -593,9 +596,10 @@ describe('Cross-host restore (target_server_id set)', function (): void {
         expect(collect($sourceExecuted)->filter(fn ($c) => str_contains($c, 'restore --json abc123'))->count())->toBe(0);
 
         // RootTree::prepare() runs on the EXECUTION (target) host, not the source host
-        expect(collect($targetExecuted)->filter(fn ($c) => $c === 'id -u')->count())->toBe(1)
-            ->and(collect($targetExecuted)->filter(fn ($c) => $c === 'id -g')->count())->toBe(1);
-        $targetPrepareCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown'))->values();
+        // (once for base_dir, once for the restore target)
+        expect(collect($targetExecuted)->filter(fn ($c) => $c === 'id -u')->count())->toBe(2)
+            ->and(collect($targetExecuted)->filter(fn ($c) => $c === 'id -g')->count())->toBe(2);
+        $targetPrepareCmds = collect($targetExecuted)->filter(fn ($c) => str_contains($c, '--entrypoint sh') && str_contains($c, 'chown') && str_contains($c, $expectedTarget))->values();
         expect($targetPrepareCmds)->toHaveCount(1);
         $targetPrepareCmd = $targetPrepareCmds->first();
         expect($targetPrepareCmd)->toContain('chown 1000:1000')
@@ -1507,4 +1511,34 @@ it('runs the disk-space gate after target resolution but before restore invocati
     expect($dfIndex)->not->toBeNull()
         ->and($restoreIndex)->not->toBeNull()
         ->and($dfIndex)->toBeLessThan($restoreIndex);
+});
+
+it('pre-creates base_dir through RootTree before the df probe', function (): void {
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => ['snapshot' => ['total_bytes' => 4 * 1024 ** 3]]]);
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+
+    $executed = [];
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin']);
+
+    $runner->run($restore);
+
+    $boundaryIndex = null;
+    $dfIndex = null;
+    foreach ($executed as $i => $cmd) {
+        if ($boundaryIndex === null && str_contains($cmd, '--entrypoint sh') && str_contains($cmd, 'mkdir -p') && str_contains($cmd, $base)) {
+            $boundaryIndex = $i;
+        }
+        if ($dfIndex === null && str_contains($cmd, 'df -Pk')) {
+            $dfIndex = $i;
+        }
+    }
+
+    expect($boundaryIndex)->not->toBeNull()
+        ->and($dfIndex)->not->toBeNull()
+        ->and($boundaryIndex)->toBeLessThan($dfIndex);
+
+    $dfCmd = $executed[$dfIndex];
+    expect($dfCmd)->toContain($base);
 });

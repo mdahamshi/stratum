@@ -1884,3 +1884,33 @@ it('labels the scratch container as Stratum-owned with the run id', function ():
         ->and($launch)->toContain('--label com.stratum.run='.$run->getKey())
         ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
 });
+
+it('pre-creates base_dir through RootTree before the df probe', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+
+    $base = rtrim((string) config('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+
+    runShippedRestoreTest($runner, $run);
+
+    $boundaryIndex = null;
+    $dfIndex = null;
+    foreach ($executed as $i => $cmd) {
+        if ($boundaryIndex === null && str_contains($cmd, '--entrypoint sh') && str_contains($cmd, 'mkdir -p') && str_contains($cmd, $base)) {
+            $boundaryIndex = $i;
+        }
+        if ($dfIndex === null && str_contains($cmd, 'df -Pk')) {
+            $dfIndex = $i;
+        }
+    }
+
+    expect($boundaryIndex)->not->toBeNull()
+        ->and($dfIndex)->not->toBeNull()
+        ->and($boundaryIndex)->toBeLessThan($dfIndex);
+
+    $dfCmd = $executed[$dfIndex];
+    expect($dfCmd)->toContain($base);
+});

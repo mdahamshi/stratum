@@ -380,6 +380,9 @@ class RestoreRunner
             // in v1 — their written bytes can be far smaller than the snapshot.
             if ($restore->include_paths === null) {
                 $base = rtrim((string) Config::get('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+                // Pre-create base_dir through RootTree so the df probe measures the
+                // target disk rather than / when base_dir did not yet exist.
+                $this->rootTree->prepare($executionServer, $base);
                 $dfResult = $this->executor->execute($executionServer, 'df -Pk '.ShellQuote::quote($base).' 2>/dev/null || df -Pk /');
 
                 $freeBytes = DfOutputParser::parseAvailableBytes($dfResult->stdout);

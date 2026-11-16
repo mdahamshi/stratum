@@ -1279,6 +1279,9 @@ class RestoreTestRunner
     private function checkScratchSpace(Server $server, Backup $backup): array
     {
         $base = rtrim((string) Config::get('restore.base_dir', '/var/tmp/stratum/restores'), '/');
+        // Pre-create base_dir through RootTree so the df probe measures the
+        // target disk rather than / when base_dir did not yet exist.
+        $this->rootTree->prepare($server, $base);
         $result = $this->executor->execute($server, 'df -Pk '.ShellQuote::quote($base).' 2>/dev/null || df -Pk /');
 
         $free = DfOutputParser::parseAvailableBytes($result->stdout);
