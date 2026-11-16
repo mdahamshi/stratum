@@ -520,6 +520,39 @@ describe('RunDeploymentJob', function (): void {
         $staleDeployment->refresh();
         expect($staleDeployment->status)->toBe(DeploymentStatus::FAILED);
     });
+
+    it('handle records a durable __deployment__ FAILED row when the pre-deploy reaper throws', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        // Bind a reaper spy whose reap stub throws.
+        $reaperSpy = Mockery::spy(StaleInFlightDeploymentReaper::class);
+        $reaperSpy->shouldReceive('reap')
+            ->once()
+            ->andThrow(new RuntimeException('reaper blew up'));
+        $this->app->instance(StaleInFlightDeploymentReaper::class, $reaperSpy);
+
+        // Deployer mock: deploy must NEVER be called.
+        $deployer = Mockery::mock(createTestDeployer());
+        $deployer->shouldReceive('deploy')->never();
+
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+
+        // Durable whole-run failure row written by the catch block.
+        $deployment = Deployment::where('restore_id', $restore->id)
+            ->where('project', '__deployment__')
+            ->first();
+        expect($deployment)->not->toBeNull();
+        expect($deployment->status)->toBe(DeploymentStatus::FAILED);
+        expect($deployment->completed_at)->not->toBeNull();
+    });
 });
 
 describe('RunRestoreJob dispatches RunDeploymentJob', function (): void {
