@@ -87,23 +87,28 @@ final class StackVerificationFakeExecutor implements ServerExecutor
         }
 
         // Plain mkdir -p (possibly multiple quoted path args).
-        if (preg_match('/^mkdir -p( .*)?$/', $command) === 1) {
+        if ($this->isPlainMkdir($command)) {
             return new CommandResult(0);
         }
 
         // Conditional-move family: existence-conditional staging move.
-        if (str_starts_with($command, 'if [ -e ') && str_contains($command, 'echo MOVE')) {
-            return new CommandResult(0);
-        }
-
-        // move=false database bind: clean destination then recreate.
-        if (preg_match('/^rm -rf .+ && mkdir -p .+$/', $command) === 1) {
+        if ($this->isConditionalStagingMove($command)) {
             return new CommandResult(0);
         }
 
         // id -u / id -g already handled above; reach here only for unknowns.
 
         throw new RuntimeException('unsanctioned staging command: '.$command);
+    }
+
+    private function isPlainMkdir(string $command): bool
+    {
+        return preg_match('/^mkdir -p( .*)?$/', $command) === 1;
+    }
+
+    private function isConditionalStagingMove(string $command): bool
+    {
+        return str_starts_with($command, 'if [ -e ') && str_contains($command, 'echo MOVE');
     }
 
     public function disconnect(Server $server): void {}
