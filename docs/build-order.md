@@ -1094,3 +1094,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1075 Drop the fake executor's dead rm-pair family; name the remaining recognizers
 - 2026-11-16 task-1076 RootTree's catch arms carry the exception message
 - 2026-11-16 task-1077 resolveThresholdSeconds: both threshold arms null-safe, the trap anchored, the docblock deduped
+- 2026-11-16 task-1078 The staging invariant's rm-arm discrimination covers the new mount clause and the positive direction

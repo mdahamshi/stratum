@@ -857,3 +857,33 @@ it('rejects a rogue rm payload in the staging invariant', function (): void {
 
     expect($sanctioned)->toBeFalse();
 });
+
+it('rejects a rm payload with a quoted destination but no mount (pre-1069 arm shape)', function (): void {
+    // Discriminates the mount-requirement clause: a quoted -rf destination
+    // alone must not be sanctioned without the -v backreference pairing.
+    $command = "docker run --rm --entrypoint rm 'img' -rf '/etc'";
+
+    expect(stagingRootTreeSanctioned($command))->toBeFalse();
+});
+
+it('rejects a rm payload whose mount pairing is violated', function (): void {
+    // Discriminates the -v '([^']+):'\1' backreference: differing mount
+    // paths must not be sanctioned.
+    $command = "docker run --rm -v '/a':'/b' --entrypoint rm 'img' -rf '/b'";
+
+    expect(stagingRootTreeSanctioned($command))->toBeFalse();
+});
+
+it('sanctions the real RootTree::remove command shape', function (): void {
+    // Positive direction: the exact shape pinned at RootTreeTest's remove test.
+    $command = "docker run --rm -v '/var/tmp/stratum/restores/1/2':'/var/tmp/stratum/restores/1/2' --entrypoint rm 'restic/restic:0.19.1' -rf '/var/tmp/stratum/restores/1/2/3'";
+
+    expect(stagingRootTreeSanctioned($command))->toBeTrue();
+});
+
+it('rejects a sh payload that mkdirs without chowning', function (): void {
+    // Discriminates the sh arm's chown requirement.
+    $command = "docker run --rm -v '/a':'/a' --entrypoint sh 'img' mkdir -p '/x'";
+
+    expect(stagingRootTreeSanctioned($command))->toBeFalse();
+});
