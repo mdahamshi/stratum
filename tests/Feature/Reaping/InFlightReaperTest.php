@@ -472,3 +472,64 @@ it('null-safes the omitted fallbackKey arm when the threshold key exists-with-nu
     expect($reaped)->toBe(0)
         ->and($row->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
 });
+
+it('null-safes the explicit fallbackKey arm when the fallback key exists-with-null', function (): void {
+    config()->set('reaping.test_threshold_seconds', null);
+    config()->set('reaping.test_fallback_seconds', null);
+
+    $server = Server::factory()->create();
+
+    $row = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::RESTORE_TEST),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'reaping.test_threshold_seconds',
+        fallbackKey: 'reaping.test_fallback_seconds',
+    );
+
+    expect($reaped)->toBe(0)
+        ->and($row->fresh()->status)->toBe(VerificationRunStatus::RUNNING);
+});
+
+it('reaps a 5s-stale row when fallbackDefault is 3 and the threshold key is absent', function (): void {
+    $server = Server::factory()->create();
+
+    $row = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::RUNNING,
+        'updated_at' => now()->subSeconds(5),
+        'completed_at' => null,
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => VerificationRun::query()
+            ->where('server_id', $server->getKey())
+            ->where('kind', VerificationRunKind::RESTORE_TEST),
+        runningStatus: VerificationRunStatus::RUNNING,
+        queuedStatus: VerificationRunStatus::QUEUED,
+        failedStatus: VerificationRunStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'results',
+        errorFieldHoldsJson: true,
+        thresholdKey: 'reaping.absent_threshold_seconds',
+        fallbackDefault: 3,
+    );
+
+    expect($reaped)->toBe(1)
+        ->and($row->fresh()->status)->toBe(VerificationRunStatus::FAILED);
+});

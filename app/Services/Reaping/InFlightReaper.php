@@ -36,10 +36,9 @@ use Illuminate\Support\Carbon;
  *   - the error field that carries the note (`manifest`, `results` — JSON merged
  *     under an `error` key — or a plain `error` string column);
  *   - the reap-threshold config key and its optional fallback key/default
- *     (fallbackKey is optional; when omitted, the threshold key itself must
- *     resolve to a value or $fallbackDefault applies — never a catastrophic 0);
+ *     (fallbackKey is optional — see the threshold paragraph below);
  *   - the completed_at stamp mode (`$completedAtMode`) — CompletedAtStamp::OriginalStart (default)
- *     carries the row's original start time, CompletedAtStamp::Now the reap moment (deploy
+ *     carries the row's original start time, CompletedAtStamp::Now stamps the reap moment (deploy
  *     domain only);
  *   - extra attributes merged into the single failure write (`$extraAttributes`),
  *     e.g. deploy's phase/log_tail clearing.
@@ -107,7 +106,7 @@ class InFlightReaper
         array $extraAttributes = [],
     ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
-            config($thresholdKey) ?? ($fallbackKey !== null ? config($fallbackKey, $fallbackDefault) : $fallbackDefault)
+            $this->resolveThresholdSeconds($thresholdKey, $fallbackKey, $fallbackDefault)
         );
 
         $orphanedRunning = $scope()
@@ -181,7 +180,7 @@ class InFlightReaper
      * By default reaped rows carry their original start time so cadence windows
      * and displays read them truthfully: QUEUED rows use created_at, RUNNING
      * rows use started_at (fallback updated_at). The `$completedAtMode` parameter
-     * overrides this: CompletedAtStamp::Now the reap moment instead — used only by the
+     * overrides this: CompletedAtStamp::Now stamps the reap moment instead — used only by the
      * deploy domain, whose reaped rows must look exactly like
      * MigrationDeployer-failed rows (which stamp completed_at = now() at
      * MigrationDeployer::recordWholeRunFailure and the planning-failure write). `$extraAttributes` is merged
@@ -231,5 +230,19 @@ class InFlightReaper
         $attributes = array_merge($attributes, $extraAttributes);
 
         $row->update($attributes);
+    }
+
+    /**
+     * Resolve the reap threshold in seconds.
+     *
+     * Both arms are null-safe: an EXISTS-with-null config key must not collapse
+     * to a catastrophic 0.
+     */
+    private function resolveThresholdSeconds(string $thresholdKey, ?string $fallbackKey, int $fallbackDefault): int
+    {
+        // two-argument config returns null for an EXISTS-with-null key — hence the ?? chains
+        $threshold = config($thresholdKey) ?? ($fallbackKey !== null ? (config($fallbackKey) ?? $fallbackDefault) : $fallbackDefault);
+
+        return (int) $threshold;
     }
 }
