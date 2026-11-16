@@ -7,6 +7,7 @@ use App\Enums\RestoreTestSubjectKind;
 use App\Enums\VerificationRunStatus;
 use App\Exceptions\BuiltImageFidelityException;
 use App\Exceptions\RestoreTestStageException;
+use App\Exceptions\TimeoutException;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\ContainerPollResult;
@@ -959,4 +960,49 @@ it('throws BuiltImageFidelityException when a built image is missing', function 
 
     $upCommands = array_values(array_filter($executor->executed, fn ($c) => str_contains($c['command'], ' up')));
     expect($upCommands)->toBeEmpty();
+});
+
+it('passes when a transient TimeoutException occurs mid ps-loop then succeeds', function (): void {
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'healthy', 'ExitCode' => 0],
+    ]);
+
+    $psCallCount = 0;
+    $mockExecutor = Mockery::mock(ServerExecutor::class);
+    $mockExecutor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command, $timeout = null) use (&$psCallCount, $psJson): CommandResult {
+            if (str_contains($command, 'logs --tail 200')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($command, 'down -v --remove-orphans')) {
+                return new CommandResult(0, '', '');
+            }
+            if (str_contains($command, 'ps --format json')) {
+                $psCallCount++;
+                if ($psCallCount === 1) {
+                    throw new TimeoutException('SSH command timed out: docker compose ps');
+                }
+
+                return new CommandResult(0, $psJson, '');
+            }
+
+            return new CommandResult(0, '', '');
+        });
+    $mockExecutor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $compose = new ComposeCommandBuilder;
+    $launcher = new ComposeStackLauncher($mockExecutor, $compose, $probe);
+    $tester2 = new StackRestoreTester($mockExecutor, $compose, $launcher);
+
+    $result = $tester2->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED)
+        ->and($psCallCount)->toBe(2);
 });

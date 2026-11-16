@@ -8,6 +8,7 @@ use App\Enums\RestoreTestFailureClass;
 use App\Enums\VerificationRunStatus;
 use App\Exceptions\BuiltImageFidelityException;
 use App\Exceptions\RestoreTestStageException;
+use App\Exceptions\TimeoutException;
 use App\Models\Server;
 use App\Services\Deploy\ComposeCommandBuilder;
 use App\Services\Deploy\ComposeStackLauncher;
@@ -155,7 +156,27 @@ final class StackRestoreTester implements StackRestoreTesterInterface
 
             while (true) {
                 $psCmd = $this->compose->build($project, 'ps --format json');
-                $result = $this->executor->execute($server, $psCmd, 60);
+
+                try {
+                    $result = $this->executor->execute($server, $psCmd, 60);
+                } catch (TimeoutException) {
+                    // Drop-tolerant: a transient SSH drop during the ps poll must
+                    // not fail an otherwise healthy stack test. Mirror
+                    // RemoteContainerProbe's poll-loop behaviour (catch the drop,
+                    // back off one poll interval, retry) — bounded by the same
+                    // stack_up_timeout deadline as the rest of the loop.
+                    if (microtime(true) >= $deadline) {
+                        $errorMessage = 'docker compose ps timed out (SSH)';
+                        $failureClass = RestoreTestFailureClass::StackReadiness;
+                        $failingService = $appServices[0] ?? $slug;
+                        $healthCheck = 'timeout';
+                        break;
+                    }
+
+                    usleep($intervalMs * 1000);
+
+                    continue;
+                }
 
                 if ($result->failed()) {
                     // Treat a failed ps as a readiness failure on the stack.

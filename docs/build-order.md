@@ -1103,3 +1103,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1084 A failed docker inspect is indeterminate: the container reaper never cleans up on unknown state
 - 2026-11-16 task-1085 The advisory pick in recovery scoring is deterministic (ordered, not bare first())
 - 2026-11-16 task-1086 ScratchRetentionSweeper runs on a schedule, not only at the next verification test's start
+- 2026-11-16 task-1087 StackRestoreTester's container ps-loop tolerates a transient SSH drop
