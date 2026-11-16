@@ -463,6 +463,8 @@ describe('RunDeploymentJob', function (): void {
     });
 
     it('handle reaps stale in-flight deployments before deploying', function (): void {
+        config(['deploy.reap_threshold_seconds' => 2]);
+
         $restore = Restore::factory()->create([
             'server_id' => $this->server->id,
             'backup_id' => $this->backup->id,
@@ -472,11 +474,37 @@ describe('RunDeploymentJob', function (): void {
             'target_path' => '/restore/path',
         ]);
 
+        // Seed a stale PENDING deployment row so the reap runs over a non-empty scope.
+        $staleDeployment = Deployment::factory()->create([
+            'restore_id' => $restore->id,
+            'status' => DeploymentStatus::PENDING,
+            'started_at' => null,
+            'completed_at' => null,
+            'phase' => 'volumes',
+            'log_tail' => 'pending log tail',
+        ]);
+        $staleDeployment->forceFill(['created_at' => now()->subSeconds(5), 'updated_at' => now()->subSeconds(5)])->saveQuietly();
+
+        $order = [];
+
+        $realReaper = new StaleInFlightDeploymentReaper;
         $reaperSpy = Mockery::spy(StaleInFlightDeploymentReaper::class);
+        $reaperSpy->shouldReceive('reap')
+            ->once()
+            ->with(Mockery::on(fn ($r) => $r instanceof Restore && $r->id === $restore->id))
+            ->andReturnUsing(function (Restore $r) use ($realReaper, &$order) {
+                $order[] = 'reap';
+
+                return $realReaper->reap($r);
+            });
         $this->app->instance(StaleInFlightDeploymentReaper::class, $reaperSpy);
 
         $deployer = Mockery::mock(MigrationDeployer::class);
-        $deployer->shouldReceive('deploy')->once();
+        $deployer->shouldReceive('deploy')
+            ->once()
+            ->andReturnUsing(function () use (&$order) {
+                $order[] = 'deploy';
+            });
 
         $job = new RunDeploymentJob($restore->id);
         $job->handle($deployer);
@@ -484,6 +512,13 @@ describe('RunDeploymentJob', function (): void {
         $reaperSpy->shouldHaveReceived('reap')
             ->once()
             ->with(Mockery::on(fn ($r) => $r instanceof Restore && $r->id === $restore->id));
+
+        // Ordering witness: reap's marker must precede deploy's.
+        expect(array_search('reap', $order, true))->toBeLessThan(array_search('deploy', $order, true));
+
+        // The reaper ran over a non-empty scope: the stale row is FAILED.
+        $staleDeployment->refresh();
+        expect($staleDeployment->status)->toBe(DeploymentStatus::FAILED);
     });
 });
 
