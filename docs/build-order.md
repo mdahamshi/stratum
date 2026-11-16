@@ -1083,3 +1083,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1066 The failure write never lets extraAttributes override engine-owned keys
 - 2026-11-16 task-1067 The engine's fallbackKey becomes optional; the deploy wrapper's call is minimal and uniform
 - 2026-11-16 task-1062 One RootTree failure-log helper; every arm logs server + a discriminating key
+- 2026-11-16 task-1063 Document RunDeploymentJob's nullable reaper resolution and scope the catch comment

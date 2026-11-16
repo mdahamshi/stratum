@@ -57,6 +57,11 @@ class RunDeploymentJob implements ShouldBeUnique, ShouldQueue
         return 'restore-'.$this->restoreId;
     }
 
+    /**
+     * Nullable `$reaper`: hand-built test runners keep their shape; production
+     * resolves it from the container on first use (see `$reaper ??= app(...)`
+     * below).
+     */
     public function handle(MigrationDeployer $deployer, ?StaleInFlightDeploymentReaper $reaper = null): void
     {
         $reaper ??= app(StaleInFlightDeploymentReaper::class);
@@ -71,8 +76,9 @@ class RunDeploymentJob implements ShouldBeUnique, ShouldQueue
 
             $deployer->deploy($restore);
         } catch (Throwable $e) {
-            // Safety net: MigrationDeployer::deploy() should not throw, but if it does,
-            // record a durable whole-run failure and log it. Do not rethrow.
+            // Safety net: the pre-deploy reap (StaleInFlightDeploymentReaper::reap) and
+            // MigrationDeployer::deploy() should not throw, but if either does, record a
+            // durable whole-run failure and log it. Do not rethrow.
             $error = ResticJsonParser::tailErrorOutput($e->getMessage());
 
             $deployer->recordWholeRunFailure($restore, $e->getMessage());
