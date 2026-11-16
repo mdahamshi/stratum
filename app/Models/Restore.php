@@ -202,11 +202,6 @@ class Restore extends Model
             return false;
         }
 
-        $hasTrueFlag = $this->deployments()
-            ->where('status', DeploymentStatus::SUCCEEDED)
-            ->where('binds_restore_tree', true)
-            ->exists();
-
-        return ! $hasTrueFlag;
+        return ! $this->hasSucceededDeploymentWithTrueFlag();
     }
 }
