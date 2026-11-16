@@ -1098,3 +1098,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1079 remove()'s catch joins the failure-log ladder (server + exception + message)
 - 2026-11-16 task-1080 Map the two new run statuses in the activity feed; the coverage dataset becomes enum-driven
 - 2026-11-16 task-1081 REQUIRED plan items without a measured host_path become recorded skips, never silently dropped from the restic argv
+- 2026-11-16 task-1082 A failed skipped-dump notification can no longer rewrite a COMPLETED backup run to FAILED

@@ -350,7 +350,10 @@ class BackupRunner
                 $server->user_id,
             );
 
-            // Send notification if any database dumps were skipped
+            // Send notification if any database dumps were skipped. This is
+            // post-COMPLETED, status-non-determining work: a mailer (or any
+            // other) failure here must never rewrite the COMPLETED row to
+            // FAILED, nor fire the failure audit/alert. Log and swallow.
             $skippedDumps = collect($manifest['db_dumps'])
                 ->filter(fn ($dump) => $dump['status'] === 'skipped')
                 ->all();
@@ -358,7 +361,14 @@ class BackupRunner
             if (! empty($skippedDumps)) {
                 $user = $backup->server->user;
                 if ($user) {
-                    $user->notify((new BackupCompletedWithSkipsNotification($backup))->afterCommit());
+                    try {
+                        $user->notify((new BackupCompletedWithSkipsNotification($backup))->afterCommit());
+                    } catch (\Throwable $e) {
+                        Log::warning("Failed to send skipped-dump notification for backup #{$backup->getKey()}", [
+                            'backup_id' => $backup->getKey(),
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
                 }
             }
 

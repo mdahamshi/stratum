@@ -230,9 +230,9 @@ it('S17 keeps a COMPLETED row COMPLETED when the success-path notification fails
     expect($thrown)->toBeNull()
         ->and($queued->fresh()->status)->toBe(BackupStatus::COMPLETED)
         ->and($queued->fresh()->snapshot_id)->not->toBeNull();
-})->todo('P2-18: the skipped-dump notification is sent INSIDE BackupRunner::run() try block, after the COMPLETED write, so a mailer exception is caught by the same catch that marks runs failed and flips the row back to FAILED');
+});
 
-it('S17 records the actual behaviour when the success-path notification fails', function (): void {
+it('S17 records the new behaviour when the success-path notification fails', function (): void {
     $fixture = E2EFixture::make();
     $fixture->includePath('/srv/jellyfin');
     $fixture->includePath('/var/lib/postgresql/data');
@@ -254,28 +254,31 @@ it('S17 records the actual behaviour when the success-path notification fails', 
         throw new RuntimeException('SMTP connection refused');
     });
 
+    $logged = [];
+    Log::listen(function (MessageLogged $event) use (&$logged): void {
+        $logged[] = json_encode([$event->level, $event->message, $event->context]);
+    });
+
     $queued = $fixture->queueBackup();
 
-    try {
-        app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
-    } catch (Throwable) {
-        // Expected; the row is the artefact under test.
-    }
+    app(BackupRunner::class)->run($fixture->server, $fixture->destination, $fixture->plan, $queued);
 
-    // The snapshot really did succeed — restic's container exited 0 and the run
-    // wrote COMPLETED — and then a notification failure rewrote the row to
-    // FAILED. The manifest is replaced by the error manifest, so the snapshot
-    // summary is gone even though the snapshot is still in the repository and
-    // the row still advertises its id.
-    expect($queued->fresh()->status)->toBe(BackupStatus::FAILED)
-        ->and($queued->fresh()->manifest['error'])->toContain('SMTP connection refused')
-        // Worse than a lost manifest: the row now claims to be a failure while
-        // carrying a COMPLETE snapshot manifest and a snapshot_id. Anything that
-        // reads status first sees FAILED; anything that reads the manifest sees a
-        // good backup. The two views disagree about the same run.
+    // The notification failure is swallowed: the row stays COMPLETED, the
+    // manifest keeps its snapshot summary, and no error manifest is written.
+    expect($queued->fresh()->status)->toBe(BackupStatus::COMPLETED)
         ->and($queued->fresh()->manifest['snapshot']['snapshot_id'])->not->toBeNull()
         ->and($queued->fresh()->manifest['db_dumps'])->not->toBeEmpty()
-        ->and($queued->fresh()->snapshot_id)->not->toBeNull();
+        ->and($queued->fresh()->snapshot_id)->not->toBeNull()
+        ->and($queued->fresh()->manifest)->not->toHaveKey('error');
+
+    $warningFound = false;
+    foreach ($logged as $line) {
+        if (str_contains($line, 'Failed to send skipped-dump notification') && str_contains($line, (string) $queued->id)) {
+            $warningFound = true;
+            break;
+        }
+    }
+    expect($warningFound)->toBeTrue();
 });
 
 it('S18 prunes each server of a shared destination with its own --host filter', function (): void {
