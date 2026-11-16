@@ -28,7 +28,8 @@ final class RootTree
      *
      * Returns true on success; false on refused empty/root/relative/dot-segment paths,
      * invalid uid/gid, non-zero exit, or throwable. Best-effort, never throws.
-     * Logs `root tree prepare failed` on non-zero exit or throwable.
+     * Logs `root tree prepare failed` on identity-probe failure (with its reason),
+     * non-zero exit, or throwable.
      */
     public function prepare(Server $server, string $path): bool
     {
@@ -42,10 +43,9 @@ final class RootTree
             $identity = $this->resolveIdentity($server, null, null);
 
             if ($identity === null) {
-                Log::warning('root tree prepare failed', [
+                $this->logFailure('root tree prepare failed', [
                     'path' => $path,
                     'server' => $server->id,
-                    'reason' => 'identity probe returned no numeric uid/gid',
                 ]);
 
                 return false;
@@ -64,14 +64,22 @@ final class RootTree
             $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
-                Log::warning('root tree prepare failed', ['path' => $path]);
+                $this->logFailure('root tree prepare failed', [
+                    'path' => $path,
+                    'server' => $server->id,
+                    'exit_code' => $result->exitCode,
+                ]);
 
                 return false;
             }
 
             return true;
-        } catch (\Throwable) {
-            Log::warning('root tree prepare failed', ['path' => $path]);
+        } catch (\Throwable $e) {
+            $this->logFailure('root tree prepare failed', [
+                'path' => $path,
+                'server' => $server->id,
+                'exception' => get_class($e),
+            ]);
 
             return false;
         }
@@ -127,10 +135,9 @@ final class RootTree
             $identity = $this->resolveIdentity($server, $uid, $gid);
 
             if ($identity === null) {
-                Log::warning('root tree prepare failed', [
+                $this->logFailure('root tree prepare failed', [
                     'paths' => $normalized,
                     'server' => $server->id,
-                    'reason' => 'identity probe returned no numeric uid/gid',
                 ]);
 
                 return false;
@@ -201,14 +208,22 @@ final class RootTree
             $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
-                Log::warning('root tree prepare failed', ['paths' => $normalized]);
+                $this->logFailure('root tree prepare failed', [
+                    'paths' => $normalized,
+                    'server' => $server->id,
+                    'exit_code' => $result->exitCode,
+                ]);
 
                 return false;
             }
 
             return true;
-        } catch (\Throwable) {
-            Log::warning('root tree prepare failed', ['paths' => $normalized]);
+        } catch (\Throwable $e) {
+            $this->logFailure('root tree prepare failed', [
+                'paths' => $normalized,
+                'server' => $server->id,
+                'exception' => get_class($e),
+            ]);
 
             return false;
         }
@@ -220,8 +235,8 @@ final class RootTree
      * The move runs through a root container (root `mv`), then a NON-RECURSIVE
      * `chown` of the moved top-level entry to the SSH user — the interior stays
      * snapshot-owned, matching every other root-written tree. Returns true on
-     * success; false on refused/invalid paths, non-zero exit, or throwable.
-     * Best-effort, never throws.
+     * success; false on refused/invalid paths, identity-probe failure (logged with
+     * its reason), non-zero exit, or throwable. Best-effort, never throws.
      *
      * When $uid and $gid are provided, the id -u / id -g probes are skipped.
      * DeployBundleBuilder probes once per stage and passes them through to
@@ -240,10 +255,10 @@ final class RootTree
             $identity = $this->resolveIdentity($server, $uid, $gid);
 
             if ($identity === null) {
-                Log::warning('root tree move failed', [
+                $this->logFailure('root tree move failed', [
                     'source' => $source,
                     'destination' => $destination,
-                    'reason' => 'identity probe returned no numeric uid/gid',
+                    'server' => $server->id,
                 ]);
 
                 return false;
@@ -271,10 +286,11 @@ final class RootTree
             $result = $this->runRootContainer($server, $mounts, '-c '.ShellQuote::quote($inner));
 
             if (! $result->successful()) {
-                Log::warning('root tree move failed', [
+                $this->logFailure('root tree move failed', [
                     'source' => $source,
                     'destination' => $destination,
                     'exit_code' => $result->exitCode,
+                    'server' => $server->id,
                 ]);
 
                 return false;
@@ -282,10 +298,11 @@ final class RootTree
 
             return true;
         } catch (\Throwable $e) {
-            Log::warning('root tree move failed', [
+            $this->logFailure('root tree move failed', [
                 'source' => $source,
                 'destination' => $destination,
                 'exception' => get_class($e),
+                'server' => $server->id,
             ]);
 
             return false;
@@ -341,6 +358,27 @@ final class RootTree
         }
 
         return ['uid' => $uid, 'gid' => $gid];
+    }
+
+    /**
+     * Single home for failure logging of root-tree operations.
+     *
+     * Every `Log::warning` arm in prepare/prepareAll/move routes through here so
+     * the identity-probe reason literal lives in exactly one place. Identity
+     * failures carry no `exit_code`/`exception` key, so the reason is injected
+     * here; non-zero-exit and catch arms carry their own discriminating key.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private function logFailure(string $event, array $context): void
+    {
+        if (! array_key_exists('reason', $context)
+            && ! array_key_exists('exit_code', $context)
+            && ! array_key_exists('exception', $context)) {
+            $context['reason'] = 'identity probe returned no numeric uid/gid';
+        }
+
+        Log::warning($event, $context);
     }
 
     /**

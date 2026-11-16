@@ -367,7 +367,9 @@ it('move returns false on a non-zero exit', function (): void {
     Log::spy();
     Log::shouldReceive('warning')->once()->with('root tree move failed', Mockery::on(function (array $context): bool {
         return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
-            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4';
+            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4'
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exit_code'] ?? null) === 1;
     }));
 
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
@@ -385,7 +387,9 @@ it('move swallows throwables and returns false', function (): void {
     Log::spy();
     Log::shouldReceive('warning')->once()->with('root tree move failed', Mockery::on(function (array $context): bool {
         return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
-            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4';
+            && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4'
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exception'] ?? null) === RuntimeException::class;
     }));
 
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
@@ -474,6 +478,7 @@ it('move logs and returns false when the identity probe returns non-numeric outp
         ->with('root tree move failed', Mockery::on(function (array $context): bool {
             return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
                 && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4'
+                && ($context['server'] ?? null) === $this->server->id
                 && ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
         }));
 
