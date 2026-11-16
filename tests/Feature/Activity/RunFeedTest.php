@@ -310,26 +310,51 @@ it('maps every run status in every feed arm without throwing', function (string 
     $item = $items->firstWhere('type', RunType::from($arm));
     expect($item)->not->toBeNull();
     expect($item->state)->toBe(RunState::from($expectedState));
-})->with([
-    'backup queued' => ['backup', BackupStatus::QUEUED->value, RunState::IN_FLIGHT->value],
-    'backup running' => ['backup', BackupStatus::RUNNING->value, RunState::IN_FLIGHT->value],
-    'backup completed' => ['backup', BackupStatus::COMPLETED->value, RunState::SUCCEEDED->value],
-    'backup failed' => ['backup', BackupStatus::FAILED->value, RunState::FAILED->value],
-    'backup canceled' => ['backup', BackupStatus::CANCELED->value, RunState::CANCELED->value],
-    'restore queued' => ['restore', RestoreStatus::QUEUED->value, RunState::IN_FLIGHT->value],
-    'restore running' => ['restore', RestoreStatus::RUNNING->value, RunState::IN_FLIGHT->value],
-    'restore completed' => ['restore', RestoreStatus::COMPLETED->value, RunState::SUCCEEDED->value],
-    'restore failed' => ['restore', RestoreStatus::FAILED->value, RunState::FAILED->value],
-    'verification queued' => ['verification', VerificationRunStatus::QUEUED->value, RunState::IN_FLIGHT->value],
-    'verification running' => ['verification', VerificationRunStatus::RUNNING->value, RunState::IN_FLIGHT->value],
-    'verification passed' => ['verification', VerificationRunStatus::PASSED->value, RunState::SUCCEEDED->value],
-    'verification failed' => ['verification', VerificationRunStatus::FAILED->value, RunState::FAILED->value],
-    'verification canceled' => ['verification', VerificationRunStatus::CANCELED->value, RunState::CANCELED->value],
-    'deployment pending' => ['deployment', DeploymentStatus::PENDING->value, RunState::IN_FLIGHT->value],
-    'deployment running' => ['deployment', DeploymentStatus::RUNNING->value, RunState::IN_FLIGHT->value],
-    'deployment succeeded' => ['deployment', DeploymentStatus::SUCCEEDED->value, RunState::SUCCEEDED->value],
-    'deployment failed' => ['deployment', DeploymentStatus::FAILED->value, RunState::FAILED->value],
-]);
+})->with(function (): array {
+    $dataset = [];
+
+    foreach (BackupStatus::cases() as $status) {
+        $expected = match ($status) {
+            BackupStatus::QUEUED, BackupStatus::RUNNING => RunState::IN_FLIGHT,
+            BackupStatus::COMPLETED => RunState::SUCCEEDED,
+            BackupStatus::FAILED => RunState::FAILED,
+            BackupStatus::CANCELED => RunState::CANCELED,
+        };
+        $dataset['backup '.$status->value] = ['backup', $status->value, $expected->value];
+    }
+
+    foreach (RestoreStatus::cases() as $status) {
+        $expected = match ($status) {
+            RestoreStatus::QUEUED, RestoreStatus::RUNNING => RunState::IN_FLIGHT,
+            RestoreStatus::COMPLETED => RunState::SUCCEEDED,
+            RestoreStatus::FAILED => RunState::FAILED,
+            RestoreStatus::CANCELED => RunState::CANCELED,
+        };
+        $dataset['restore '.$status->value] = ['restore', $status->value, $expected->value];
+    }
+
+    foreach (VerificationRunStatus::cases() as $status) {
+        $expected = match ($status) {
+            VerificationRunStatus::QUEUED, VerificationRunStatus::RUNNING => RunState::IN_FLIGHT,
+            VerificationRunStatus::PASSED => RunState::SUCCEEDED,
+            VerificationRunStatus::FAILED => RunState::FAILED,
+            VerificationRunStatus::CANCELED => RunState::CANCELED,
+        };
+        $dataset['verification '.$status->value] = ['verification', $status->value, $expected->value];
+    }
+
+    foreach (DeploymentStatus::cases() as $status) {
+        $expected = match ($status) {
+            DeploymentStatus::PENDING, DeploymentStatus::RUNNING => RunState::IN_FLIGHT,
+            DeploymentStatus::SUCCEEDED => RunState::SUCCEEDED,
+            DeploymentStatus::FAILED => RunState::FAILED,
+            DeploymentStatus::SKIPPED => RunState::SKIPPED,
+        };
+        $dataset['deployment '.$status->value] = ['deployment', $status->value, $expected->value];
+    }
+
+    return $dataset;
+});
 
 it('orders equal sort_at rows by type ascending and same-type by id descending', function (): void {
     $user = User::factory()->create();

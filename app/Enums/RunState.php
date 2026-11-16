@@ -8,6 +8,7 @@ enum RunState: string
     case SUCCEEDED = 'succeeded';
     case FAILED = 'failed';
     case CANCELED = 'canceled';
+    case SKIPPED = 'skipped';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum RunState: string
             self::SUCCEEDED => __('Succeeded'),
             self::FAILED => __('Failed'),
             self::CANCELED => __('Canceled'),
+            self::SKIPPED => __('Skipped'),
         };
     }
 }
