@@ -81,7 +81,7 @@ class InFlightReaper
      * @param  string  $queuedNote  The domain's note for a reaped QUEUED row
      * @param  string  $queuedColumn  Column the QUEUED arm keys staleness on (liveness)
      * @param  CompletedAtStamp  $completedAtMode  How `completed_at` is stamped: CompletedAtStamp::OriginalStart (default) carries the row's original start time so cadence windows and displays read reaped rows truthfully; CompletedAtStamp::Now stamps the reap moment (deploy domain only, to match MigrationDeployer-failed rows)
-     * @param  array<string, mixed>  $extraAttributes  Additional attributes merged into the single failure write (e.g. deploy's phase/log_tail clearing)
+     * @param  array<string, mixed>  $extraAttributes  Additional attributes merged into the single failure write (e.g. deploy's phase/log_tail clearing). Engine-owned keys ('status', 'completed_at', and $errorField) are stripped before the merge and cannot be overridden by a caller.
      * @return EloquentCollection<int, Model> The rows flipped to FAILED, RUNNING arm first then QUEUED arm
      */
     public function reapRows(
@@ -183,7 +183,7 @@ class InFlightReaper
      * so no second update is needed.
      *
      * @param  CompletedAtStamp  $completedAtMode  CompletedAtStamp::OriginalStart (default) or CompletedAtStamp::Now
-     * @param  array<string, mixed>  $extraAttributes  Extra columns merged into the failure write
+     * @param  array<string, mixed>  $extraAttributes  Extra columns merged into the failure write; engine-owned keys ('status', 'completed_at', and $errorField) are stripped before the merge and cannot override the engine's values.
      */
     private function forceFail(
         Model $row,
@@ -217,6 +217,10 @@ class InFlightReaper
         } else {
             $attributes[$errorField] = $note;
         }
+
+        // Engine-owned keys must never be overridden by a caller's extraAttributes:
+        // strip them before the merge so a reaped row can never be un-FAILED.
+        unset($extraAttributes['status'], $extraAttributes['completed_at'], $extraAttributes[$errorField]);
 
         $attributes = array_merge($attributes, $extraAttributes);
 

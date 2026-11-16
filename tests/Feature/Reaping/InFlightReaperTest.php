@@ -402,3 +402,39 @@ it('defaults the queued column to created_at so existing callers are pinned', fu
     expect($reaped)->toBe(1)
         ->and($row->fresh()->status)->toBe(RestoreStatus::FAILED);
 });
+
+it('does not let extraAttributes override engine-owned keys', function (): void {
+    $server = Server::factory()->create();
+
+    $startedAt = now()->subSeconds(5);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'status' => RestoreStatus::RUNNING,
+        'started_at' => $startedAt,
+        'updated_at' => now()->subSeconds(5),
+        'error' => null,
+    ]);
+
+    $reaped = app(InFlightReaper::class)->reap(
+        scope: fn () => Restore::query()->executingOn($server),
+        runningStatus: RestoreStatus::RUNNING,
+        queuedStatus: RestoreStatus::QUEUED,
+        failedStatus: RestoreStatus::FAILED,
+        heartbeatColumn: 'updated_at',
+        errorField: 'error',
+        errorFieldHoldsJson: false,
+        thresholdKey: 'restore.reap_threshold_seconds',
+        fallbackKey: 'backup.max_run_seconds',
+        extraAttributes: [
+            'status' => RestoreStatus::COMPLETED,
+            'error' => 'override',
+        ],
+    );
+
+    $restore->refresh();
+
+    expect($reaped)->toBe(1)
+        ->and($restore->status)->toBe(RestoreStatus::FAILED)
+        ->and($restore->error)->toBe('orphaned run — process died mid-run; auto-reaped');
+});
