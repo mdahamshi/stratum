@@ -34,19 +34,23 @@ use Illuminate\Support\Carbon;
  *     refreshing it;
  *   - the error field that carries the note (`manifest`, `results` — JSON merged
  *     under an `error` key — or a plain `error` string column);
- *   - the reap-threshold config key and its fallback key/default;
+ *   - the reap-threshold config key and its optional fallback key/default
+ *     (fallbackKey is optional; when omitted, the threshold key itself must
+ *     resolve to a value or $fallbackDefault applies — never a catastrophic 0);
  *   - the completed_at stamp mode (`$completedAtMode`) — CompletedAtStamp::OriginalStart (default)
- *     carries the row's original start time, 'now' stamps the reap moment (deploy
+ *     carries the row's original start time, CompletedAtStamp::Now the reap moment (deploy
  *     domain only);
  *   - extra attributes merged into the single failure write (`$extraAttributes`),
  *     e.g. deploy's phase/log_tail clearing.
  *
  * Both arms share one threshold, resolved at read time. The `??` fallback (never
- * a two-argument `config(key, default)`) is load-bearing: the reap key EXISTS in
- * config with a null value when its env var is unset, and Laravel's Arr::get only
- * falls back to a default for an ABSENT key — so the two-argument form reads
- * `null`, which Carbon coerces to 0, collapsing the threshold to `now()` and
- * reaping every in-flight row, a live run's own included.
+ * a two-argument `config(key, default)` on the threshold key) is load-bearing: the
+ * reap key EXISTS in config with a null value when its env var is unset, and
+ * Laravel's Arr::get only falls back to a default for an ABSENT key — so the
+ * two-argument form reads `null`, which Carbon coerces to 0, collapsing the
+ * threshold to `now()` and reaping every in-flight row, a live run's own
+ * included. `$fallbackKey` is optional: when omitted, the threshold key itself
+ * must resolve to a value or `$fallbackDefault` applies — never a catastrophic 0.
  *
  * The QUEUED arm keys on a liveness column (`$queuedColumn`): a queued row that
  * nobody touches keeps `updated_at` ≈ `created_at`, so abandoned-row semantics
@@ -102,7 +106,7 @@ class InFlightReaper
         array $extraAttributes = [],
     ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
-            config($thresholdKey) ?? config($fallbackKey ?? $thresholdKey, $fallbackDefault)
+            config($thresholdKey) ?? ($fallbackKey !== null ? config($fallbackKey, $fallbackDefault) : $fallbackDefault)
         );
 
         $orphanedRunning = $scope()
@@ -130,7 +134,8 @@ class InFlightReaper
      * @template TModel of Model
      *
      * @param  Closure(): Builder<TModel>  $scope
-     * @param  array<string, mixed>  $extraAttributes
+     * @param  CompletedAtStamp  $completedAtMode  CompletedAtStamp::OriginalStart (default) or CompletedAtStamp::Now
+     * @param  array<string, mixed>  $extraAttributes  Additional attributes merged into the single failure write (e.g. deploy's phase/log_tail clearing). Engine-owned keys ('status', 'completed_at', and $errorField) are stripped before the merge and cannot be overridden by a caller.
      * @return int The number of rows flipped to FAILED
      */
     public function reap(
@@ -175,7 +180,7 @@ class InFlightReaper
      * By default reaped rows carry their original start time so cadence windows
      * and displays read them truthfully: QUEUED rows use created_at, RUNNING
      * rows use started_at (fallback updated_at). The `$completedAtMode` parameter
-     * overrides this: 'now' stamps the reap moment instead — used only by the
+     * overrides this: CompletedAtStamp::Now the reap moment instead — used only by the
      * deploy domain, whose reaped rows must look exactly like
      * MigrationDeployer-failed rows (which stamp completed_at = now() at
      * MigrationDeployer::recordWholeRunFailure and the planning-failure write). `$extraAttributes` is merged
