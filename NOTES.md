@@ -1,0 +1,1 @@
+2026-11-16: the root-tree identity-null arm stays best-effort (log-only), because ~41 MigrationDeployerTest fixtures and the stage's own checked mkdir -p (DeployBundleBuilder.php:90, which fails closed on dead hosts) make the fail-closed rethrow the wrong arm; observability delivered via the prepare-failed warning with server+paths+reason
