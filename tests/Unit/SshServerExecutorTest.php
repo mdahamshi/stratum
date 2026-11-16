@@ -609,3 +609,42 @@ it('throws HostKeyMismatchException when the host key changes', function (): voi
 
     $this->executor->execute($this->server, 'true');
 })->throws(HostKeyMismatchException::class, 'Host key for 192.168.1.100 has changed');
+
+it('changes the connection cache key when the server hostname changes', function (): void {
+    $reflection = new ReflectionClass($this->executor);
+    $method = $reflection->getMethod('identity');
+    $method->setAccessible(true);
+
+    $original = $method->invoke($this->executor, $this->server);
+
+    $this->server->hostname = '10.0.0.5';
+
+    $changed = $method->invoke($this->executor, $this->server);
+
+    expect($changed)->not->toBe($original);
+});
+
+it('changes the connection cache key when the server SSH port changes', function (): void {
+    $reflection = new ReflectionClass($this->executor);
+    $method = $reflection->getMethod('identity');
+    $method->setAccessible(true);
+
+    $original = $method->invoke($this->executor, $this->server);
+
+    $this->server->ssh_port = 2222;
+
+    $changed = $method->invoke($this->executor, $this->server);
+
+    expect($changed)->not->toBe($original);
+});
+
+it('keeps the same connection cache key for an unchanged server', function (): void {
+    $reflection = new ReflectionClass($this->executor);
+    $method = $reflection->getMethod('identity');
+    $method->setAccessible(true);
+
+    $first = $method->invoke($this->executor, $this->server);
+    $second = $method->invoke($this->executor, $this->server);
+
+    expect($second)->toBe($first);
+});

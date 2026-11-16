@@ -167,18 +167,23 @@ class SshServerExecutor implements ServerExecutor
      * ssh_key_id) yields a fresh key that forces reconnect without an explicit
      * disconnect() call.
      *
-     * The credential hash uses `ssh_user|ssh_key_id` — the per-user key row,
-     * not the key content — so rotating to a newly generated key invalidates
-     * the session even though the content is a different PEM. (Each generated
-     * keypair is a distinct row with its own id, so a new key always has a new
-     * ssh_key_id.) With the legacy `ssh_key` column gone in 1.8, there is no
-     * content-based fallback.
+     * The credential hash uses `hostname:port|ssh_user|ssh_key_id` — including
+     * the current host target and SSH port so repointing a persisted server
+     * (DNS target or port change) yields a fresh key, plus the per-user key
+     * row, not the key content — so rotating to a newly generated key
+     * invalidates the session even though the content is a different PEM.
+     * (Each generated keypair is a distinct row with its own id, so a new key
+     * always has a new ssh_key_id.) With the legacy `ssh_key` column gone in
+     * 1.8, there is no content-based fallback.
      */
-    protected function identity(Server $server): string
+    public function identity(Server $server): string
     {
         $id = $server->getKey() ?? (string) $server->hostname.':'.$server->ssh_port;
 
-        $identity = $server->ssh_user.'|'.($server->ssh_key_id ?? 'none');
+        // Include hostname and port in the credential hash so repointing a
+        // persisted server (DNS target or SSH port change) yields a fresh
+        // cache key instead of reusing the stale session bound to the old host.
+        $identity = $server->hostname.':'.$server->ssh_port.'|'.$server->ssh_user.'|'.($server->ssh_key_id ?? 'none');
 
         return $id.':'.md5($identity);
     }
