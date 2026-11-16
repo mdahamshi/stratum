@@ -1075,3 +1075,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1056 Pin the reaper mechanism and the full log context
 - 2026-11-16 task-1057 DbImporterRecordingExecutor fails loudly on queue exhaustion
 - 2026-11-16 task-1058 Docs accuracy: four one-line corrections from the umbrella review
+- 2026-11-16 task-1059 StackVerificationFakeExecutor fails loudly on unrecognized staging commands

@@ -48,9 +48,11 @@ final class StackVerificationFakeExecutor implements ServerExecutor
 
         if ($isRootTreeDocker) {
             $this->rootTreeCommands[] = $command;
-        } else {
-            $this->commands[] = $command;
+
+            return new CommandResult(0);
         }
+
+        $this->commands[] = $command;
 
         if ($command === 'id -u') {
             return new CommandResult(0, "1000\n", '');
@@ -84,8 +86,24 @@ final class StackVerificationFakeExecutor implements ServerExecutor
             return new CommandResult(0);
         }
 
-        // mkdir -p, conditional moves, and rm/mkdir destinations all succeed.
-        return new CommandResult(0);
+        // Plain mkdir -p (possibly multiple quoted path args).
+        if (preg_match('/^mkdir -p( .*)?$/', $command) === 1) {
+            return new CommandResult(0);
+        }
+
+        // Conditional-move family: existence-conditional staging move.
+        if (str_starts_with($command, 'if [ -e ') && str_contains($command, 'echo MOVE')) {
+            return new CommandResult(0);
+        }
+
+        // move=false database bind: clean destination then recreate.
+        if (preg_match('/^rm -rf .+ && mkdir -p .+$/', $command) === 1) {
+            return new CommandResult(0);
+        }
+
+        // id -u / id -g already handled above; reach here only for unknowns.
+
+        throw new RuntimeException('unsanctioned staging command: '.$command);
     }
 
     public function disconnect(Server $server): void {}
@@ -810,4 +828,12 @@ it('hands stratum_run to the bundle stage call for the compose rewriter', functi
 
     expect($bundle->capturedOptions)->toBeArray()
         ->and($bundle->capturedOptions['stratum_run'] ?? null)->toBe($runId);
+});
+
+it('throws RuntimeException for an unrecognized staging command', function (): void {
+    $executor = new StackVerificationFakeExecutor;
+    $server = Server::factory()->make(['id' => 1]);
+
+    expect(fn () => $executor->execute($server, 'rm -rf /tmp/x'))
+        ->toThrow(RuntimeException::class, 'unsanctioned staging command: rm -rf /tmp/x');
 });
