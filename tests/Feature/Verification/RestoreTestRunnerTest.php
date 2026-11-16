@@ -896,7 +896,7 @@ it('launches the scratch container with network isolation and resource caps', fu
     $target = "/var/tmp/stratum/restores/scratch-test/{$server->getKey()}/{$run->getKey()}/{$application->getKey()}";
     expect($launch)->toContain("-v '{$target}':'{$target}'")
         ->and($launch)->toContain('--pull=never')
-        ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
+        ->and($launch)->toEndWith("'lscr.io/linuxserver/jellyfin:latest'");
 });
 
 it('honours configured scratch network and caps', function (): void {
@@ -1866,7 +1866,7 @@ it('uses backup manifest digest for single-container docker run command when pre
     // The docker run command should end with the manifest digest, not the application's image
     $runCmd = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
     expect($runCmd)->not->toBeNull()
-        ->and($runCmd)->toEndWith('lscr.io/linuxserver/jellyfin@sha256:manifest-digest-for-scratch');
+        ->and($runCmd)->toEndWith("'lscr.io/linuxserver/jellyfin@sha256:manifest-digest-for-scratch'");
 });
 
 it('labels the scratch container as Stratum-owned with the run id', function (): void {
@@ -1881,8 +1881,8 @@ it('labels the scratch container as Stratum-owned with the run id', function ():
 
     expect($launch)->not->toBeNull()
         ->and($launch)->toContain('--label com.stratum.managed=verification')
-        ->and($launch)->toContain('--label com.stratum.run='.$run->getKey())
-        ->and($launch)->toEndWith('lscr.io/linuxserver/jellyfin:latest');
+        ->and($launch)->toContain("--label com.stratum.run='".$run->getKey()."'")
+        ->and($launch)->toEndWith("'lscr.io/linuxserver/jellyfin:latest'");
 });
 
 it('pre-creates base_dir through RootTree before the df probe', function (): void {
@@ -1913,4 +1913,19 @@ it('pre-creates base_dir through RootTree before the df probe', function (): voi
 
     $dfCmd = $executed[$dfIndex];
     expect($dfCmd)->toContain($base);
+});
+
+it('quotes the docker run image reference and RUN_LABEL value', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300]);
+    [$server, $destination, $backup, $application, $run] = createRestoreTestFixtures();
+    $application->update(['image' => 'evil image; rm -rf /']);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+    runShippedRestoreTest($runner, $run);
+
+    $launch = collect($executed)->first(fn ($c) => str_contains($c, 'docker run -d') && str_contains($c, 'stratum-restore-test-'));
+    expect($launch)->not->toBeNull()
+        ->and($launch)->toContain("--label com.stratum.run='".$run->getKey()."'")
+        ->and($launch)->toEndWith("'evil image; rm -rf /'");
 });

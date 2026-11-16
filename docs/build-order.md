@@ -1104,3 +1104,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1085 The advisory pick in recovery scoring is deterministic (ordered, not bare first())
 - 2026-11-16 task-1086 ScratchRetentionSweeper runs on a schedule, not only at the next verification test's start
 - 2026-11-16 task-1087 StackRestoreTester's container ps-loop tolerates a transient SSH drop
+- 2026-11-16 task-1088 Quote the docker run image reference and RUN_LABEL in the restore test runner
