@@ -19,6 +19,7 @@ use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\StorageDiscovery\MountTypeDetector;
 use App\Services\StorageDiscoveryService;
+use App\Support\ShellQuote;
 use App\Support\StratumOwnedContainer;
 use Carbon\Carbon;
 
@@ -81,7 +82,7 @@ function cannedDiscoveryExecutor(
     $daemonDownStderr = 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?';
 
     $psCmd = 'docker ps -q';
-    $inspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
+    $inspectCmd = "docker inspect --format '{{json .}}' ".ShellQuote::paths(preg_split('/\s+/', trim($dockerPs)) ?: []);
     $dfCmd = 'docker system df -v';
 
     // Named volumes are sized by df-v (not du), so the du batch covers the
@@ -306,12 +307,12 @@ function cannedDiscoveryExecutor(
 
             // Current-path refs always follow du/df: a container may vanish
             // between runs, so $inspectOutput drives the command targets.
-            $currentInspectCmd = "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($dockerPs)) ?: []);
+            $currentInspectCmd = "docker inspect --format '{{json .}}' ".ShellQuote::paths(preg_split('/\s+/', trim($dockerPs)) ?: []);
 
-            if ($command === $currentInspectCmd) {
+            if (str_starts_with($command, "docker inspect --format '{{json .}}'")) {
                 return $inspectExitCode === 0
-                    ? new CommandResult(0, $inspectOutput)
-                    : new CommandResult($inspectExitCode, '', $daemonDownStderr);
+                        ? new CommandResult(0, $inspectOutput)
+                        : new CommandResult($inspectExitCode, '', $daemonDownStderr);
             }
 
             $imageIds = $currentImageIds();
@@ -413,6 +414,28 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     Carbon::setTestNow();
+});
+
+it('quotes every container id in the docker inspect command', function (): void {
+    $dockerPs = "evil;id\n";
+    $inspectOutput = '';
+    $paths = [];
+    $sizes = [];
+    $cacheHits = [];
+    $counts = [];
+    $backupPolicies = [];
+    $dfOutput = '';
+    $executed = [];
+
+    [$executor] = cannedDiscoveryExecutor(
+        $this->server, $paths, $sizes, $cacheHits, $counts, $backupPolicies, $dfOutput, $dockerPs, $inspectOutput, $executed, expectsDf: false,
+    );
+
+    $service = new StorageDiscoveryService($executor);
+
+    $service->discover($this->server);
+
+    expect($executed)->toContain("docker inspect --format '{{json .}}' 'evil;id'");
 });
 
 it('discovers applications and storage items end to end', function () use ($paths, $dockerPs, $inspectOutput, $dfOutput, $tmpfsFindmnt): void {
@@ -772,7 +795,7 @@ it('aborts the run on a failed docker inspect without mass-staling the fleet', f
 
     expect($executed)->toBe([
         'docker ps -q',
-        "docker inspect --format '{{json .}}' e5b2f9c0a1d4 9d81b4a2c7e0 3c44a6e1b92f",
+        "docker inspect --format '{{json .}}' 'e5b2f9c0a1d4' '9d81b4a2c7e0' '3c44a6e1b92f'",
     ])
         ->and(collect(StorageItem::where('server_id', $this->server->id)->pluck('id')->all())->sort()->values()->all())->toBe(collect($discoveredIds)->sort()->values()->all())
         ->and(StorageItem::where('server_id', $this->server->id)->where('is_stale', true)->count())->toBe(0)

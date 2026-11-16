@@ -217,7 +217,7 @@ class StorageDiscoveryService
 
         $inspect = $this->executor->execute(
             $server,
-            "docker inspect --format '{{json .}}' ".implode(' ', preg_split('/\s+/', trim($ps->stdout)) ?: []),
+            "docker inspect --format '{{json .}}' ".ShellQuote::paths(preg_split('/\s+/', trim($ps->stdout)) ?: []),
         );
 
         if ($inspect->failed()) {
