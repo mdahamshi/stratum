@@ -42,16 +42,12 @@ class StaleInFlightDeploymentReaper
             thresholdKey: 'deploy.reap_threshold_seconds',
             fallbackKey: 'deploy.reap_threshold_seconds',
             queuedColumn: 'updated_at',
-        );
-
-        // Stamp completed_at the way MigrationDeployer's failure paths do.
-        foreach ($reaped as $row) {
-            $row->update([
+            completedAtMode: 'now',
+            extraAttributes: [
                 'phase' => null,
                 'log_tail' => null,
-                'completed_at' => now(),
-            ]);
-        }
+            ],
+        );
 
         return $reaped->count();
     }

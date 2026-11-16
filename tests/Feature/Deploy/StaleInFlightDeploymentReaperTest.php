@@ -30,6 +30,8 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
         'started_at' => $startedAt,
         'updated_at' => now()->subSeconds(5),
         'completed_at' => null,
+        'phase' => 'volumes',
+        'log_tail' => 'some log tail',
     ]);
 
     $reaped = app(StaleInFlightDeploymentReaper::class)->reap($restore);
@@ -39,6 +41,9 @@ it('force-fails a RUNNING row whose updated_at is older than the threshold', fun
     expect($reaped)->toBe(1)
         ->and($deployment->status)->toBe(DeploymentStatus::FAILED)
         ->and($deployment->completed_at)->not->toBeNull()
+        ->and($deployment->completed_at->getTimestamp())->toBeGreaterThan($startedAt->getTimestamp())
+        ->and($deployment->phase)->toBeNull()
+        ->and($deployment->log_tail)->toBeNull()
         ->and($deployment->error)->toBe('orphaned run — process died mid-run; auto-reaped');
 });
 
@@ -50,8 +55,12 @@ it('force-fails a PENDING row whose updated_at is older than the threshold', fun
         'status' => DeploymentStatus::PENDING,
         'started_at' => null,
         'completed_at' => null,
+        'phase' => 'volumes',
+        'log_tail' => 'pending log tail',
     ]);
     $deployment->forceFill(['created_at' => now()->subSeconds(5), 'updated_at' => now()->subSeconds(5)])->saveQuietly();
+
+    $beforeReap = now();
 
     $reaped = app(StaleInFlightDeploymentReaper::class)->reap($restore);
 
@@ -60,6 +69,9 @@ it('force-fails a PENDING row whose updated_at is older than the threshold', fun
     expect($reaped)->toBe(1)
         ->and($deployment->status)->toBe(DeploymentStatus::FAILED)
         ->and($deployment->completed_at)->not->toBeNull()
+        ->and($deployment->completed_at->getTimestamp())->toBeGreaterThanOrEqual($beforeReap->getTimestamp())
+        ->and($deployment->phase)->toBeNull()
+        ->and($deployment->log_tail)->toBeNull()
         ->and($deployment->error)->toBe('queued run never picked up — reaped');
 });
 

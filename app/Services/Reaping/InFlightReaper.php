@@ -75,6 +75,8 @@ class InFlightReaper
      * @param  string  $runningNote  The domain's note for a reaped RUNNING row
      * @param  string  $queuedNote  The domain's note for a reaped QUEUED row
      * @param  string  $queuedColumn  Column the QUEUED arm keys staleness on (liveness)
+     * @param  string  $completedAtMode  How `completed_at` is stamped: 'original-start' (default) carries the row's original start time so cadence windows and displays read reaped rows truthfully; 'now' stamps the reap moment (deploy domain only, to match MigrationDeployer-failed rows)
+     * @param  array<string, mixed>  $extraAttributes  Additional attributes merged into the single failure write (e.g. deploy's phase/log_tail clearing)
      * @return EloquentCollection<int, Model> The rows flipped to FAILED, RUNNING arm first then QUEUED arm
      */
     public function reapRows(
@@ -91,6 +93,8 @@ class InFlightReaper
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
         string $queuedColumn = 'created_at',
+        string $completedAtMode = 'original-start',
+        array $extraAttributes = [],
     ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
             config($thresholdKey) ?? config($fallbackKey, $fallbackDefault)
@@ -102,7 +106,7 @@ class InFlightReaper
             ->get();
 
         foreach ($orphanedRunning as $row) {
-            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $runningNote);
+            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $runningNote, $completedAtMode, $extraAttributes);
         }
 
         $staleQueued = $scope()
@@ -111,7 +115,7 @@ class InFlightReaper
             ->get();
 
         foreach ($staleQueued as $row) {
-            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $queuedNote);
+            $this->forceFail($row, $failedStatus, $errorField, $errorFieldHoldsJson, $queuedNote, $completedAtMode, $extraAttributes);
         }
 
         return $orphanedRunning->concat($staleQueued)->values();
@@ -121,6 +125,7 @@ class InFlightReaper
      * @template TModel of Model
      *
      * @param  Closure(): Builder<TModel>  $scope
+     * @param  array<string, mixed>  $extraAttributes
      * @return int The number of rows flipped to FAILED
      */
     public function reap(
@@ -137,6 +142,8 @@ class InFlightReaper
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
         string $queuedColumn = 'created_at',
+        string $completedAtMode = 'original-start',
+        array $extraAttributes = [],
     ): int {
         return $this->reapRows(
             scope: $scope,
@@ -152,15 +159,26 @@ class InFlightReaper
             runningNote: $runningNote,
             queuedNote: $queuedNote,
             queuedColumn: $queuedColumn,
+            completedAtMode: $completedAtMode,
+            extraAttributes: $extraAttributes,
         )->count();
     }
 
     /**
      * Flip a stranded row to FAILED with the domain's error note.
      *
-     * Reaped rows carry their original start time so cadence windows and
-     * displays read them truthfully: QUEUED rows use created_at, RUNNING rows
-     * use started_at (fallback updated_at).
+     * By default reaped rows carry their original start time so cadence windows
+     * and displays read them truthfully: QUEUED rows use created_at, RUNNING
+     * rows use started_at (fallback updated_at). The `$completedAtMode` parameter
+     * overrides this: 'now' stamps the reap moment instead — used only by the
+     * deploy domain, whose reaped rows must look exactly like
+     * MigrationDeployer-failed rows (which stamp completed_at = now() at
+     * MigrationDeployer.php:218-221 / :249-252). `$extraAttributes` is merged
+     * into the same single failure write (e.g. deploy's phase/log_tail clearing),
+     * so no second update is needed.
+     *
+     * @param  string  $completedAtMode  'original-start' (default) or 'now'
+     * @param  array<string, mixed>  $extraAttributes  Extra columns merged into the failure write
      */
     private function forceFail(
         Model $row,
@@ -168,6 +186,8 @@ class InFlightReaper
         string $errorField,
         bool $errorFieldHoldsJson,
         string $note,
+        string $completedAtMode = 'original-start',
+        array $extraAttributes = [],
     ): void {
         $status = $row->getAttribute('status');
         $statusValue = $status instanceof BackedEnum ? $status->value : $status;
@@ -177,9 +197,11 @@ class InFlightReaper
             default => $row->getAttribute('created_at'),
         };
 
+        $completedAt = $completedAtMode === 'now' ? now() : $originalStart;
+
         $attributes = [
             'status' => $failedStatus,
-            'completed_at' => $originalStart,
+            'completed_at' => $completedAt,
         ];
 
         if ($errorFieldHoldsJson) {
@@ -190,6 +212,8 @@ class InFlightReaper
         } else {
             $attributes[$errorField] = $note;
         }
+
+        $attributes = array_merge($attributes, $extraAttributes);
 
         $row->update($attributes);
     }

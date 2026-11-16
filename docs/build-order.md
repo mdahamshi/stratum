@@ -1067,3 +1067,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1049 Record root-tree commands separately and truth up the staging invariant
 - 2026-11-16 task-1048 Type the deployment reaper's scope to Restore; delete the speculative arms
 - 2026-11-16 task-1050 Correct the build-order record for task-1045's log-only pivot and append the decision to NOTES
+- 2026-11-16 task-1051 One write for reaped rows' failure stamp (parameterize the engine's completed_at)
