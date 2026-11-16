@@ -448,3 +448,39 @@ it('move refuses a dot-segment path', function (): void {
         ->and($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/../stratum'))->toBeFalse()
         ->and($this->executed)->toBe([]);
 });
+
+it('prepare logs and returns false when the identity probe returns non-numeric output (garbage identity)', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+            return ($context['path'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+                && ($context['server'] ?? null) === $this->server->id
+                && ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
+        }));
+
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'nobody', 'nobody'));
+
+    expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});
+
+it('move logs and returns false when the identity probe returns non-numeric output (garbage identity)', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')
+        ->once()
+        ->with('root tree move failed', Mockery::on(function (array $context): bool {
+            return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+                && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4'
+                && ($context['reason'] ?? null) === 'identity probe returned no numeric uid/gid';
+        }));
+
+    $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 0, 'nobody', 'nobody'));
+
+    expect($rootTree->move($this->server, '/var/tmp/stratum/restores/1/2/3', '/var/tmp/stratum/restores/1/2/4'))->toBeFalse();
+
+    $hasDocker = collect($this->executed)->contains(fn (string $c): bool => str_contains($c, '--entrypoint sh'));
+    expect($hasDocker)->toBeFalse();
+});

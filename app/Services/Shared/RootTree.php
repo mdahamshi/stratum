@@ -42,6 +42,12 @@ final class RootTree
             $identity = $this->resolveIdentity($server, null, null);
 
             if ($identity === null) {
+                Log::warning('root tree prepare failed', [
+                    'path' => $path,
+                    'server' => $server->id,
+                    'reason' => 'identity probe returned no numeric uid/gid',
+                ]);
+
                 return false;
             }
 
@@ -132,10 +138,6 @@ final class RootTree
 
             $uid = $identity['uid'];
             $gid = $identity['gid'];
-
-            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
-                return false;
-            }
 
             // Deepest common ancestor of all paths (mount point).
             $partsList = array_map(
@@ -238,15 +240,17 @@ final class RootTree
             $identity = $this->resolveIdentity($server, $uid, $gid);
 
             if ($identity === null) {
+                Log::warning('root tree move failed', [
+                    'source' => $source,
+                    'destination' => $destination,
+                    'reason' => 'identity probe returned no numeric uid/gid',
+                ]);
+
                 return false;
             }
 
             $uid = $identity['uid'];
             $gid = $identity['gid'];
-
-            if (! preg_match('/^\d+$/', $uid) || ! preg_match('/^\d+$/', $gid)) {
-                return false;
-            }
 
             $sourceParent = dirname($source);
             $destinationParent = dirname($destination);
