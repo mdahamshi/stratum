@@ -16,8 +16,11 @@ uses(RefreshDatabase::class);
 
 /**
  * In-memory executor: `cat` reads from the virtual file map, base64 writes and
- * `cp -p` update it, and every command is recorded so tests can assert that no
- * container is ever started.
+ * `cp -p` update it. Non-root-tree commands are recorded in `$commands`; the
+ * RootTree boundary-prep container commands (recognized by the runRootContainer
+ * shape) are recorded separately in `$rootTreeCommands`, so tests can assert
+ * that staging writes files and runs only the sanctioned boundary-prep
+ * container and never starts workload containers.
  */
 final class StackVerificationFakeExecutor implements ServerExecutor
 {
@@ -26,6 +29,9 @@ final class StackVerificationFakeExecutor implements ServerExecutor
 
     /** @var list<string> */
     public array $commands = [];
+
+    /** @var list<string> */
+    public array $rootTreeCommands = [];
 
     /**
      * @param  array<string, string>  $files
@@ -40,7 +46,9 @@ final class StackVerificationFakeExecutor implements ServerExecutor
         $isRootTreeDocker = str_contains($command, 'docker run --rm')
             && (str_contains($command, '--entrypoint sh') || str_contains($command, '--entrypoint rm'));
 
-        if (! $isRootTreeDocker) {
+        if ($isRootTreeDocker) {
+            $this->rootTreeCommands[] = $command;
+        } else {
             $this->commands[] = $command;
         }
 
@@ -149,6 +157,15 @@ it('stages the rewritten compose file and the verification override under the sc
 
     expect(collect($executor->commands)->contains(fn (string $command): bool => str_contains($command, 'docker ')))
         ->toBeFalse('verification staging must not start containers');
+
+    expect(collect($executor->rootTreeCommands)->every(fn (string $command): bool => (str_contains($command, 'docker run --rm')
+            && str_contains($command, '--entrypoint sh')
+            && str_contains($command, 'mkdir -p')
+            && str_contains($command, 'chown'))
+        || (str_contains($command, 'docker run --rm')
+            && str_contains($command, '--entrypoint rm')
+            && str_contains($command, 'rm'))
+    ))->toBeTrue('verification staging root-tree commands must only be sanctioned boundary-prep shapes');
 });
 
 it('copies the restored .env and carries volumes and databases into the project and override', function (): void {

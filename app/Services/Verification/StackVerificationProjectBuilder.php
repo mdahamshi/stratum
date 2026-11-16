@@ -18,7 +18,9 @@ use RuntimeException;
  * rewritten for same-host verification and the verification override (internal
  * network, scratch volumes, DB dump mounts) replaces the deploy override.
  *
- * Staging only writes files. It never starts a container.
+ * Staging writes files and runs only the RootTree boundary-prep container
+ * (mkdir -p + chown, or rm, through a root container). It never starts
+ * workload containers.
  *
  * @phpstan-import-type Project from \App\Contracts\StackDatabaseBooterInterface
  */
