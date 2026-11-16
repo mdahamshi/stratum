@@ -1100,3 +1100,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1081 REQUIRED plan items without a measured host_path become recorded skips, never silently dropped from the restic argv
 - 2026-11-16 task-1082 A failed skipped-dump notification can no longer rewrite a COMPLETED backup run to FAILED
 - 2026-11-16 task-1083 The restore free-space gate pre-creates base_dir through RootTree so it probes the target disk, not /
+- 2026-11-16 task-1084 A failed docker inspect is indeterminate: the container reaper never cleans up on unknown state

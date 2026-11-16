@@ -161,12 +161,15 @@ class RemoteContainerProbe
         $startTime = time();
 
         $lastState = null;
+        $indeterminate = false;
 
         while (true) {
             // Check max run time
             if (time() - $startTime >= $maxRunSeconds) {
-                // Kill the container on timeout if requested
-                if ($options->killOnTimeout) {
+                // Kill the container on timeout if requested — but never when the
+                // last observed state was indeterminate (unknown state never
+                // destroys: no kill, no cleanup on a possibly-live container).
+                if ($options->killOnTimeout && ! $indeterminate) {
                     try {
                         $this->executor->execute($server, "docker kill {$containerName} 2>/dev/null || true");
                     } catch (\Throwable) {
@@ -187,11 +190,26 @@ class RemoteContainerProbe
             } catch (TimeoutException) {
                 // Session dropped, executor will reconnect on next call
                 // Retry after usleep - no tight reconnect loop
+                $indeterminate = true;
                 usleep($pollIntervalMs * 1000);
 
                 continue;
             }
 
+            // An inspect that does not yield a parseable running state is
+            // indeterminate (e.g. docker daemon restart mid-poll): retry within
+            // the existing timeout budget exactly like TimeoutException. A
+            // parseable running:false keeps today's semantics (container gone).
+            $stdout = trim($result->stdout);
+            $decoded = json_decode($result->stdout, true);
+            if ($result->failed() || $stdout === '' || ! is_array($decoded)) {
+                $indeterminate = true;
+                usleep($pollIntervalMs * 1000);
+
+                continue;
+            }
+
+            $indeterminate = false;
             $state = ResticJsonParser::parseContainerStateExtended($result->stdout);
             $lastState = $state;
 

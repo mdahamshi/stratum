@@ -352,20 +352,19 @@ it('handles malformed json from docker inspect gracefully', function (): void {
     $server = Server::factory()->create();
     $executed = [];
 
+    config(['backup.poll_interval_ms' => 250]);
+    config(['backup.max_run_seconds' => 1]);
+
     $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
-        'inspect_sequence' => [
-            'not json at all',
-            '{"Running":false,"ExitCode":0}',
-        ],
+        'inspect_sequence' => array_fill(0, 10, 'not json at all'),
     ]);
 
     $probe = new RemoteContainerProbe($executor);
-    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple());
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(1));
 
-    // Malformed JSON -> running=false, exit_code=null -> exited with exit_code -1 (unknown)
-    expect($result->timed_out)->toBeFalse()
-        ->and($result->exit_code)->toBe(-1)
-        ->and($result->health_status)->toBe('exited');
+    // Malformed JSON -> indeterminate -> retries; ends timed out
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->health_status)->toBe('timeout');
 });
 
 it('instant-exit container returns on first inspect without initial usleep', function (): void {
@@ -393,6 +392,154 @@ it('instant-exit container returns on first inspect without initial usleep', fun
 
     $inspectCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'));
     expect($inspectCmds)->toHaveCount(1);
+});
+
+it('treats a failed docker inspect as indeterminate: retries and ends timed out without cleanup', function (): void {
+    config(['backup.poll_interval_ms' => 250]);
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $callCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$callCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                $callCount++;
+
+                return new CommandResult(1, '', 'docker daemon not responding');
+            }
+
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $start = microtime(true);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(1));
+    $elapsedMs = (microtime(true) - $start) * 1000;
+
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->health_status)->toBe('timeout')
+        ->and($callCount)->toBeGreaterThanOrEqual(2)
+        ->and($elapsedMs)->toBeGreaterThanOrEqual(250);
+
+    // No container cleanup beyond the pre-launch rm -f: unknown state never destroys.
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(1); // pre-cleanup only
+});
+
+it('treats an empty docker inspect as indeterminate: retries and ends timed out without cleanup', function (): void {
+    config(['backup.poll_interval_ms' => 250]);
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $callCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$callCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                $callCount++;
+
+                return new CommandResult(0, ''); // empty output
+            }
+
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->pollExisting($server, 'test-container', 'container-id', PollOptions::simple(1));
+
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->health_status)->toBe('timeout')
+        ->and($callCount)->toBeGreaterThanOrEqual(2);
+
+    // pollExisting performs no cleanup at all — unknown state never destroys.
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f'));
+    expect($rmCmds)->toHaveCount(0);
+});
+
+it('treats unparseable (non-JSON) docker inspect output as indeterminate: retries and ends timed out without cleanup', function (): void {
+    config(['backup.poll_interval_ms' => 250]);
+    config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
+
+    $callCount = 0;
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command) use (&$executed, &$callCount): CommandResult {
+            $executed[] = $command;
+
+            if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if (str_contains($command, 'docker run -d')) {
+                return new CommandResult(0, 'container-id');
+            }
+
+            if (str_contains($command, 'docker inspect --format')) {
+                $callCount++;
+
+                return new CommandResult(0, 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock');
+            }
+
+            if (str_contains($command, 'docker kill')) {
+                return new CommandResult(0, '');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes();
+
+    $probe = new RemoteContainerProbe($executor);
+    $result = $probe->runAndPoll($server, 'test-container', 'docker run -d --name test-container alpine sleep 1', PollOptions::simple(1));
+
+    expect($result->timed_out)->toBeTrue()
+        ->and($result->health_status)->toBe('timeout')
+        ->and($callCount)->toBeGreaterThanOrEqual(2);
+
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(1); // pre-cleanup only
+    $killCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker kill'));
+    expect($killCmds)->toHaveCount(0);
 });
 
 it('TimeoutException on first inspect retries after usleep interval', function (): void {

@@ -28,6 +28,7 @@ use App\Services\Shared\ComposeInputResolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
+use Mockery\MockInterface;
 
 uses(RefreshDatabase::class);
 
@@ -48,7 +49,7 @@ beforeEach(function (): void {
  * Returns the constructed service tuple; wrappers apply their distinct behavior on top.
  *
  * @return array{
- *     executor: \Mockery\MockInterface,
+ *     executor: MockInterface,
  *     planner: DeploymentPlanner,
  *     bundle: DeployBundleBuilder,
  *     importer: DatabaseImporter,
