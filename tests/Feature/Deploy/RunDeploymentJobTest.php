@@ -42,7 +42,21 @@ beforeEach(function (): void {
     ]);
 });
 
-function createTestDeployer(): MigrationDeployer
+/**
+ * Build the shared executor + deploy-service wiring used by all deployer helpers.
+ *
+ * Returns the constructed service tuple; wrappers apply their distinct behavior on top.
+ *
+ * @return array{
+ *     executor: \Mockery\MockInterface,
+ *     planner: DeploymentPlanner,
+ *     bundle: DeployBundleBuilder,
+ *     importer: DatabaseImporter,
+ *     launcher: ComposeStackLauncher,
+ *     resolver: ComposeInputResolver,
+ * }
+ */
+function makeWiredDeployerServices(): array
 {
     $executor = Mockery::mock(ServerExecutor::class);
     // Mock home directory resolution
@@ -76,13 +90,27 @@ function createTestDeployer(): MigrationDeployer
     $probe->shouldReceive('cleanupContainer')->andReturnNull();
     $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
 
+    return [
+        'executor' => $executor,
+        'planner' => $planner,
+        'bundle' => $bundle,
+        'importer' => $importer,
+        'launcher' => $launcher,
+        'resolver' => new ComposeInputResolver,
+    ];
+}
+
+function createTestDeployer(): MigrationDeployer
+{
+    $services = makeWiredDeployerServices();
+
     return new MigrationDeployer(
-        $executor,
-        $planner,
-        $bundle,
-        $importer,
-        $launcher,
-        new ComposeInputResolver
+        $services['executor'],
+        $services['planner'],
+        $services['bundle'],
+        $services['importer'],
+        $services['launcher'],
+        $services['resolver']
     );
 }
 
@@ -93,44 +121,15 @@ function createTestDeployer(): MigrationDeployer
 function createMockThrowingDeployer(): MigrationDeployer
 {
     // Create a minimal real deployer
-    $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')
-        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
-        ->andReturn(new CommandResult(0, '/home/user', ''));
-    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $executor->shouldReceive('disconnect')->andReturnNull();
-
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
-
-    $bundleExecutor = Mockery::mock(ServerExecutor::class);
-    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
-    $bundle = new DeployBundleBuilder($bundleExecutor);
-
-    $importerExecutor = Mockery::mock(ServerExecutor::class);
-    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
-    $compose = new ComposeCommandBuilder;
-    $importer = new DatabaseImporter($importerExecutor, $compose);
-
-    $launcherExecutor = Mockery::mock(ServerExecutor::class);
-    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
-    $probe = Mockery::mock(RemoteContainerProbe::class);
-    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
-        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
-    ));
-    $probe->shouldReceive('cleanupContainer')->andReturnNull();
-    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+    $services = makeWiredDeployerServices();
 
     $realDeployer = new MigrationDeployer(
-        $executor,
-        $planner,
-        $bundle,
-        $importer,
-        $launcher,
-        new ComposeInputResolver
+        $services['executor'],
+        $services['planner'],
+        $services['bundle'],
+        $services['importer'],
+        $services['launcher'],
+        $services['resolver']
     );
 
     // Create a partial mock that only overrides deploy()
@@ -150,44 +149,15 @@ function createMockThrowingDeployer(): MigrationDeployer
 function createMockThrowingDeployerWithSecretArg(): MigrationDeployer
 {
     // Create a minimal real deployer
-    $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')
-        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
-        ->andReturn(new CommandResult(0, '/home/user', ''));
-    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $executor->shouldReceive('disconnect')->andReturnNull();
-
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
-
-    $bundleExecutor = Mockery::mock(ServerExecutor::class);
-    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
-    $bundle = new DeployBundleBuilder($bundleExecutor);
-
-    $importerExecutor = Mockery::mock(ServerExecutor::class);
-    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
-    $compose = new ComposeCommandBuilder;
-    $importer = new DatabaseImporter($importerExecutor, $compose);
-
-    $launcherExecutor = Mockery::mock(ServerExecutor::class);
-    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
-    $probe = Mockery::mock(RemoteContainerProbe::class);
-    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
-        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
-    ));
-    $probe->shouldReceive('cleanupContainer')->andReturnNull();
-    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+    $services = makeWiredDeployerServices();
 
     $realDeployer = new MigrationDeployer(
-        $executor,
-        $planner,
-        $bundle,
-        $importer,
-        $launcher,
-        new ComposeInputResolver
+        $services['executor'],
+        $services['planner'],
+        $services['bundle'],
+        $services['importer'],
+        $services['launcher'],
+        $services['resolver']
     );
 
     // Create a partial mock that throws from a function with a secret argument
@@ -228,44 +198,15 @@ function internalFunctionThatThrows(string $password): void
  */
 function createDeployerSpy(Restore $expectedRestore): MigrationDeployer
 {
-    $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')
-        ->with(Mockery::type(Server::class), 'printf %s "$HOME"')
-        ->andReturn(new CommandResult(0, '/home/user', ''));
-    $executor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $executor->shouldReceive('disconnect')->andReturnNull();
-
-    $stackProjectPlanBuilder = new StackProjectPlanBuilder(new ComposeInputResolver);
-    $planner = new DeploymentPlanner($stackProjectPlanBuilder, new ComposeInputResolver);
-
-    $bundleExecutor = Mockery::mock(ServerExecutor::class);
-    $bundleExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $bundleExecutor->shouldReceive('disconnect')->andReturnNull();
-    $bundle = new DeployBundleBuilder($bundleExecutor);
-
-    $importerExecutor = Mockery::mock(ServerExecutor::class);
-    $importerExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $importerExecutor->shouldReceive('disconnect')->andReturnNull();
-    $compose = new ComposeCommandBuilder;
-    $importer = new DatabaseImporter($importerExecutor, $compose);
-
-    $launcherExecutor = Mockery::mock(ServerExecutor::class);
-    $launcherExecutor->shouldReceive('execute')->andReturn(new CommandResult(0, '', ''));
-    $launcherExecutor->shouldReceive('disconnect')->andReturnNull();
-    $probe = Mockery::mock(RemoteContainerProbe::class);
-    $probe->shouldReceive('runAndPoll')->andReturn(new ContainerPollResult(
-        timed_out: false, exit_code: 0, health_status: 'exited', state: ['running' => false, 'exit_code' => 0, 'health' => null]
-    ));
-    $probe->shouldReceive('cleanupContainer')->andReturnNull();
-    $launcher = new ComposeStackLauncher($launcherExecutor, $compose, $probe);
+    $services = makeWiredDeployerServices();
 
     $realDeployer = new MigrationDeployer(
-        $executor,
-        $planner,
-        $bundle,
-        $importer,
-        $launcher,
-        new ComposeInputResolver
+        $services['executor'],
+        $services['planner'],
+        $services['bundle'],
+        $services['importer'],
+        $services['launcher'],
+        $services['resolver']
     );
 
     // Create a partial mock that records deploy() calls and verifies the Restore argument
