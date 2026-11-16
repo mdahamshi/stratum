@@ -93,7 +93,7 @@ class InFlightReaper
         string $errorField,
         bool $errorFieldHoldsJson,
         string $thresholdKey,
-        string $fallbackKey,
+        ?string $fallbackKey = null,
         int $fallbackDefault = 7200,
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,
@@ -102,7 +102,7 @@ class InFlightReaper
         array $extraAttributes = [],
     ): EloquentCollection {
         $orphanedThreshold = now()->subSeconds(
-            config($thresholdKey) ?? config($fallbackKey, $fallbackDefault)
+            config($thresholdKey) ?? config($fallbackKey ?? $thresholdKey, $fallbackDefault)
         );
 
         $orphanedRunning = $scope()
@@ -142,7 +142,7 @@ class InFlightReaper
         string $errorField,
         bool $errorFieldHoldsJson,
         string $thresholdKey,
-        string $fallbackKey,
+        ?string $fallbackKey = null,
         int $fallbackDefault = 7200,
         string $runningNote = self::DEFAULT_RUNNING_NOTE,
         string $queuedNote = self::DEFAULT_QUEUED_NOTE,

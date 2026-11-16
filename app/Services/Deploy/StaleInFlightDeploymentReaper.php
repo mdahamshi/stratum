@@ -32,7 +32,7 @@ class StaleInFlightDeploymentReaper
      */
     public function reap(Restore $restore): int
     {
-        $reaped = $this->reaper->reapRows(
+        return $this->reaper->reap(
             scope: fn (): Builder => Deployment::query()->where('restore_id', $restore->getKey()),
             runningStatus: DeploymentStatus::RUNNING,
             queuedStatus: DeploymentStatus::PENDING,
@@ -41,7 +41,6 @@ class StaleInFlightDeploymentReaper
             errorField: 'error',
             errorFieldHoldsJson: false,
             thresholdKey: 'deploy.reap_threshold_seconds',
-            fallbackKey: 'deploy.reap_threshold_seconds',
             queuedColumn: 'updated_at',
             completedAtMode: CompletedAtStamp::Now,
             extraAttributes: [
@@ -49,7 +48,5 @@ class StaleInFlightDeploymentReaper
                 'log_tail' => null,
             ],
         );
-
-        return $reaped->count();
     }
 }

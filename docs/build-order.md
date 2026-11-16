@@ -1081,3 +1081,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1065 A reaper throwable records the durable whole-run failure row
 - 2026-11-16 task-1061 completedAtMode becomes a backed enum (typo-safe stamp mode)
 - 2026-11-16 task-1066 The failure write never lets extraAttributes override engine-owned keys
+- 2026-11-16 task-1067 The engine's fallbackKey becomes optional; the deploy wrapper's call is minimal and uniform
