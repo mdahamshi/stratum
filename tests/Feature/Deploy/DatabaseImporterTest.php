@@ -90,7 +90,11 @@ if (! class_exists(DbImporterRecordingExecutor::class)) {
 
         public function execute(Server $server, string $command, ?int $timeoutSeconds = null): CommandResult
         {
-            $response = array_shift($this->responses) ?? new CommandResult(0, '', '');
+            if ($this->responses === []) {
+                throw new RuntimeException('canned executor exhausted at command: '.$command);
+            }
+
+            $response = array_shift($this->responses);
 
             $this->executed[] = [
                 'server' => $server,
