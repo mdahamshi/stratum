@@ -1633,3 +1633,63 @@ describe('N/A fold-back integration', function (): void {
         });
     });
 });
+
+describe('advisory pick determinism', function (): void {
+    it('picks the newest qualifying advisory when older is inserted first', function (): void {
+        $olderStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $olderAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $olderStorage->id,
+            'created_at' => now()->subDay(),
+        ]);
+        $olderRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+        $olderAdvisory->update(['last_restore_safety_result_id' => $olderRun->id]);
+
+        $newerStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $newerAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $newerStorage->id,
+            'created_at' => now(),
+        ]);
+        $newerRun = VerificationRun::factory()->failed()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+        ]);
+        $newerAdvisory->update(['last_restore_safety_result_id' => $newerRun->id]);
+
+        // Newest advisory's result is FAILED -> restore safety score 0.
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+
+    it('picks the newest qualifying advisory regardless of insertion order', function (): void {
+        // Insert newer first, then older.
+        $newerStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $newerAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $newerStorage->id,
+            'created_at' => now(),
+        ]);
+        $newerRun = VerificationRun::factory()->failed()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+        ]);
+        $newerAdvisory->update(['last_restore_safety_result_id' => $newerRun->id]);
+
+        $olderStorage = StorageItem::factory()->create(['server_id' => $this->server->id]);
+        $olderAdvisory = DiskLayoutAdvisory::factory()->create([
+            'storage_item_id' => $olderStorage->id,
+            'created_at' => now()->subDay(),
+        ]);
+        $olderRun = VerificationRun::factory()->create([
+            'server_id' => $this->server->id,
+            'kind' => VerificationRunKind::RESTORE_SAFETY,
+            'status' => VerificationRunStatus::PASSED,
+            'completed_at' => now(),
+        ]);
+        $olderAdvisory->update(['last_restore_safety_result_id' => $olderRun->id]);
+
+        expect($this->calculator->restoreSafetyScore($this->server))->toBe(0);
+    });
+});

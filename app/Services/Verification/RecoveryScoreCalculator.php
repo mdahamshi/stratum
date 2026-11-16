@@ -191,6 +191,8 @@ class RecoveryScoreCalculator
             ->whereHas('storageItem', function ($query) use ($server) {
                 $query->where('server_id', $server->id);
             })
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->first();
 
         $restoreSafetyRun = $escalatedAdvisory->lastRestoreSafetyResult;
@@ -372,6 +374,8 @@ class RecoveryScoreCalculator
                     ->whereHas('storageItem', function ($query) use ($server) {
                         $query->where('server_id', $server->id);
                     })
+                    ->orderBy('created_at', 'desc')
+                    ->orderBy('id', 'desc')
                     ->first();
 
                 $run = $advisory?->lastRestoreSafetyResult;

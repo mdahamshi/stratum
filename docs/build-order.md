@@ -1101,3 +1101,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1082 A failed skipped-dump notification can no longer rewrite a COMPLETED backup run to FAILED
 - 2026-11-16 task-1083 The restore free-space gate pre-creates base_dir through RootTree so it probes the target disk, not /
 - 2026-11-16 task-1084 A failed docker inspect is indeterminate: the container reaper never cleans up on unknown state
+- 2026-11-16 task-1085 The advisory pick in recovery scoring is deterministic (ordered, not bare first())
