@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Reaping;
+namespace App\Enums;
 
 enum CompletedAtStamp: string
 {

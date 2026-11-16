@@ -2,6 +2,7 @@
 
 namespace App\Services\Reaping;
 
+use App\Enums\CompletedAtStamp;
 use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
