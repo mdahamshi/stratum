@@ -1085,3 +1085,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1062 One RootTree failure-log helper; every arm logs server + a discriminating key
 - 2026-11-16 task-1063 Document RunDeploymentJob's nullable reaper resolution and scope the catch comment
 - 2026-11-16 task-1068 Null-safe the engine's omitted-fallbackKey arm; pin it; update the threshold docblock
+- 2026-11-16 task-1069 The rm arm's discrimination becomes a persistent test; the accept arm pins the mount

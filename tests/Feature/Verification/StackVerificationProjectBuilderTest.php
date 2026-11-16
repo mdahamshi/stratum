@@ -109,6 +109,18 @@ final class StackVerificationFakeExecutor implements ServerExecutor
     public function disconnect(Server $server): void {}
 }
 
+function stagingRootTreeSanctioned(string $command): bool
+{
+    return (str_contains($command, 'docker run --rm')
+            && str_contains($command, '--entrypoint sh')
+            && str_contains($command, 'mkdir -p')
+            && str_contains($command, 'chown'))
+        || (str_contains($command, 'docker run --rm')
+            && str_contains($command, '--entrypoint rm')
+            && preg_match("/-v '([^']+)':'\\1'/", $command) === 1
+            && preg_match("/-rf '[^']+'/", $command) === 1);
+}
+
 function makeVerificationStackSubject(string $project = 'myapp', string $workingDir = '/srv/myapp'): RestoreTestSubject
 {
     return new RestoreTestSubject(
@@ -176,15 +188,8 @@ it('stages the rewritten compose file and the verification override under the sc
     expect(collect($executor->commands)->contains(fn (string $command): bool => str_contains($command, 'docker ')))
         ->toBeFalse('verification staging must not start containers');
 
-    expect(collect($executor->rootTreeCommands)->every(fn (string $command): bool => (str_contains($command, 'docker run --rm')
-            && str_contains($command, '--entrypoint sh')
-            && str_contains($command, 'mkdir -p')
-            && str_contains($command, 'chown'))
-        || (str_contains($command, 'docker run --rm')
-            && str_contains($command, '--entrypoint rm')
-            && str_contains($command, "-rf '")
-            && preg_match("/-rf '[^']+'/", $command) === 1)
-    ))->toBeTrue('verification staging root-tree commands must only be sanctioned boundary-prep shapes');
+    expect(collect($executor->rootTreeCommands)->every(fn (string $command): bool => stagingRootTreeSanctioned($command)))
+        ->toBeTrue('verification staging root-tree commands must only be sanctioned boundary-prep shapes');
 });
 
 it('copies the restored .env and carries volumes and databases into the project and override', function (): void {
@@ -837,4 +842,13 @@ it('throws RuntimeException for an unrecognized staging command', function (): v
 
     expect(fn () => $executor->execute($server, 'rm -rf /tmp/x'))
         ->toThrow(RuntimeException::class, 'unsanctioned staging command: rm -rf /tmp/x');
+});
+
+it('rejects a rogue rm payload in the staging invariant', function (): void {
+    $executor = new StackVerificationFakeExecutor;
+    $executor->rootTreeCommands[] = 'docker run --rm -v /:/host --entrypoint rm some-image -rf /host/etc';
+
+    $sanctioned = collect($executor->rootTreeCommands)->every(fn (string $command): bool => stagingRootTreeSanctioned($command));
+
+    expect($sanctioned)->toBeFalse();
 });
