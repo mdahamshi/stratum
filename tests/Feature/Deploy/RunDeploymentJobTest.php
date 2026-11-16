@@ -20,6 +20,7 @@ use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\Deploy\DeploymentPlanner;
 use App\Services\Deploy\MigrationDeployer;
 use App\Services\Deploy\StackProjectPlanBuilder;
+use App\Services\Deploy\StaleInFlightDeploymentReaper;
 use App\Services\RemoteContainerProbe;
 use App\Services\Restore\RestoreRunner;
 use App\Services\Restore\StaleInFlightRestoreReaper;
@@ -459,6 +460,30 @@ describe('RunDeploymentJob', function (): void {
         expect($deployment)->not->toBeNull();
         expect($deployment->status)->toBe(DeploymentStatus::FAILED);
         expect($deployment->error)->not->toContain('super-secret-db-password-123');
+    });
+
+    it('handle reaps stale in-flight deployments before deploying', function (): void {
+        $restore = Restore::factory()->create([
+            'server_id' => $this->server->id,
+            'backup_id' => $this->backup->id,
+            'status' => RestoreStatus::COMPLETED,
+            'deploy_after_restore' => true,
+            'target_server_id' => Server::factory()->create()->id,
+            'target_path' => '/restore/path',
+        ]);
+
+        $reaperSpy = Mockery::spy(StaleInFlightDeploymentReaper::class);
+        $this->app->instance(StaleInFlightDeploymentReaper::class, $reaperSpy);
+
+        $deployer = Mockery::mock(MigrationDeployer::class);
+        $deployer->shouldReceive('deploy')->once();
+
+        $job = new RunDeploymentJob($restore->id);
+        $job->handle($deployer);
+
+        $reaperSpy->shouldHaveReceived('reap')
+            ->once()
+            ->with(Mockery::on(fn ($r) => $r instanceof Restore && $r->id === $restore->id));
     });
 });
 

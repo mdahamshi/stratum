@@ -22,7 +22,8 @@ use Throwable;
  * Mirrors RunRestoreJob's queue setup: redis-long connection, restore queue,
  * 2-hour timeout, one attempt. The MigrationDeployer owns all guard logic
  * (deploy_after_restore flag, COMPLETED status, target server presence);
- * this job adds none.
+ * this job adds the pre-deploy reap of stale in-flight deployment rows
+ * via StaleInFlightDeploymentReaper.
  *
  * Implements ShouldBeUnique to ensure only one live deployment per restore.
  * The unique lock TTL (14400s) exceeds the job timeout (7200s) so a duplicate
@@ -63,11 +64,11 @@ class RunDeploymentJob implements ShouldBeUnique, ShouldQueue
         $restore = Restore::with(['server', 'backup', 'targetServer'])
             ->findOrFail($this->restoreId);
 
-        // Reap orphaned PENDING/RUNNING deployment rows for this restore before
-        // any work — a stranded row must not wedge the retry/deploy path.
-        $reaper->reap($restore);
-
         try {
+            // Reap orphaned PENDING/RUNNING deployment rows for this restore before
+            // any work — a stranded row must not wedge the retry/deploy path.
+            $reaper->reap($restore);
+
             $deployer->deploy($restore);
         } catch (Throwable $e) {
             // Safety net: MigrationDeployer::deploy() should not throw, but if it does,
