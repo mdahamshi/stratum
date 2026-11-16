@@ -111,6 +111,20 @@ function bindProbeTester(DestinationCheckResult $result, array &$calls): MockInt
 }
 
 /**
+ * Model the engine's post-dump lockdown command.
+ *
+ * The moment a dump sidecar exits successfully, DatabaseDumpEngine chmods the
+ * dump file to 0600 so it is owner-only for the rest of its life on the target
+ * host. Canned executors answer this command with success here so their strict
+ * dispatch tables model the new member of the dump sequence instead of tripping
+ * their "Unexpected command" guard.
+ */
+function isDumpChmodCommand(string $command): bool
+{
+    return preg_match("/^chmod 0600 '.+\\.dump'$/", $command) === 1;
+}
+
+/**
  * Canned ServerExecutor covering the whole verified-restore-test command surface
  * (restic snapshots + restore containers, the scratch container lifecycle, the
  * free-space probe and the scratch-tree housekeeping).
@@ -1270,6 +1284,11 @@ JSON,
             // test -f for dump file verification
             if (str_contains($command, 'test -f') && str_contains($command, '.dump')) {
                 return new CommandResult(0, "OK\n");
+            }
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
             }
 
             // docker rm -f for dump containers

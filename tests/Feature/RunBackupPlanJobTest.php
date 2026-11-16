@@ -68,6 +68,11 @@ function cannedFailingBackupExecutor(Server $server, array &$executed): array
         ->andReturnUsing(function ($srv, $command) use ($defaults, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             // RootTree prepare (uid/gid probes + root-container boundary)
             if ($command === 'id -u') {
                 return new CommandResult(0, "1000\n");

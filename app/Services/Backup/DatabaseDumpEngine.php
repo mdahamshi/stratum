@@ -174,6 +174,10 @@ class DatabaseDumpEngine
                 ];
             }
 
+            // Dump files land 0644 from the sidecar; lock them down to
+            // owner-only for the rest of their life on the target host.
+            $this->executor->execute($server, 'chmod 0600 '.ShellQuote::quote($dumpPath));
+
             // Verify dump file was created
             $verifyResult = $this->executor->execute($server, 'test -f '.ShellQuote::quote($dumpPath).' && echo OK');
 

@@ -272,6 +272,12 @@ final class WireHost
             return $this->testFile(unquote($m['path']));
         }
 
+        // The engine locks each finished dump down to owner-only immediately
+        // after the dump sidecar exits; chmod 0600 succeeds on the virtual host.
+        if (preg_match("/^chmod 0600 (?<path>'.+\\.dump')$/", $normalised, $m) === 1) {
+            return new CommandResult(0, '');
+        }
+
         if (str_starts_with($normalised, 'df -Pk ')) {
             return $this->df();
         }

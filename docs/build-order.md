@@ -1107,3 +1107,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1088 Quote the docker run image reference and RUN_LABEL in the restore test runner
 - 2026-11-16 task-1089 SSH exec output reads are bounded
 - 2026-11-16 task-1090 Quote the docker inspect container-id list in StorageDiscoveryService
+- 2026-11-17 task-1091 Database dumps are owner-only (0600) for their whole life on the target host

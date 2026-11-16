@@ -67,6 +67,11 @@ function executionSeamBackupExecutor(array &$executed, array $overrides = []): S
                 return new CommandResult(0, "OK\n");
             }
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker run -d')) {
                 if ($integrityStderr !== null && str_contains($command, 'pg_restore')) {
                     return new CommandResult(1, '', $integrityStderr);

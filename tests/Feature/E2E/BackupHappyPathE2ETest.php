@@ -369,11 +369,13 @@ it('S5 quotes database credentials so shell metacharacters cannot execute', func
     // via RootTree (id -u, id -g, then a docker run), then compose staging
     // creates the base mkdir -p (no project mkdir). Cleanup runs for both
     // staging and compose dirs via RootTree (docker run --entrypoint rm, not
-    // shell rm -rf, so they are filtered out as docker commands). Plus the
-    // dump file verification (test -f).
-    expect($shellShaped)->toHaveCount(4)
+    // shell rm -rf, so they are filtered out as docker commands). The engine
+    // locks the finished dump down with chmod 0600 right after the dump, then
+    // verifies it with test -f.
+    expect($shellShaped)->toHaveCount(5)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'id -')))->toHaveCount(2)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'mkdir -p ')))->toHaveCount(1)
+        ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'chmod 0600 ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'test -f ')))->toHaveCount(1)
         ->and(collect($shellShaped)->filter(fn (string $c) => str_starts_with($c, 'rm -rf ')))->toHaveCount(0);
 });

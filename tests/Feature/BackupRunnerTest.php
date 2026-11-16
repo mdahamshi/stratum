@@ -117,6 +117,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             // RootTree prepare (uid/gid probes + root-container boundary)
             if ($command === 'id -u') {
                 return new CommandResult(0, "1000\n");
@@ -809,6 +814,11 @@ it('dump poll timeout is reported distinctly, not as an exit-code failure', func
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker rm -f')) {
                 return new CommandResult(0, '');
             }
@@ -958,6 +968,11 @@ it('max run timeout: kills container and marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -1066,6 +1081,11 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$inFlightStatus, $queued): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // The first host command of a run happens after the row is adopted —
             // observe the row mid-flight, not just at the end.
@@ -1283,6 +1303,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -1342,6 +1367,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -1408,6 +1438,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -1537,6 +1572,11 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -1629,6 +1669,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -1807,6 +1852,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll, &$snapshotsPoll): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // RootTree prepare (uid/gid probes + root-container boundary)
             if ($command === 'id -u') {
@@ -2006,6 +2056,11 @@ it('successful probe (exit 0) skips init entirely', function (): void {
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
                 return new CommandResult(0, 'probe-container-id');
             }
@@ -2068,6 +2123,11 @@ it('failed probe (non-zero) triggers init', function (): void {
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
                 return new CommandResult(0, 'probe-container-id');
@@ -2154,6 +2214,11 @@ it('failed init throws immediately with captured error', function (): void {
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_contains($command, 'restic/restic') && str_contains($command, 'cat config')) {
                 return new CommandResult(0, 'probe-container-id');
@@ -2947,6 +3012,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -3175,6 +3245,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -3357,6 +3432,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -3554,6 +3634,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
@@ -3905,6 +3990,11 @@ it('backup run completes successfully even when refresh docker ps fails', functi
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 $psCalls++;
                 // First call (refresh) FAILS, second call (detectDatabases) succeeds
@@ -4107,6 +4197,11 @@ it('backup run completes successfully even when refresh docker inspect fails', f
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             if (str_starts_with($command, 'docker ps -q')) {
                 $psCalls++;
@@ -4417,6 +4512,11 @@ it('snapshotPaths: locked repository error throws on first attempt (no retry)', 
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
+
             // restic snapshots (snapshotPaths) — first attempt
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
                 return $config['restic_snapshots_launch'];
@@ -4497,6 +4597,11 @@ it('snapshotPaths: flag rejection error retries without --summary and succeeds',
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // restic snapshots (snapshotPaths)
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
@@ -4580,6 +4685,11 @@ it('snapshotPaths: bad snapshot id error throws on first attempt (no retry)', fu
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // restic snapshots (snapshotPaths) — first attempt
             if (str_contains($command, 'restic/restic') && str_contains($command, 'snapshots') && str_contains($command, '--json')) {
@@ -4674,6 +4784,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // RootTree prepare (uid/gid probes + root-container boundary)
             if ($command === 'id -u') {
@@ -5572,6 +5687,11 @@ it('inspect failure writes empty images array, failed capture status, and backup
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
+
+            // chmod 0600 on the dump file (engine locks it down right after the dump)
+            if (isDumpChmodCommand($command)) {
+                return new CommandResult(0, '');
+            }
 
             // RootTree prepare (uid/gid probes + root-container boundary)
             if ($command === 'id -u') {
