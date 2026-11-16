@@ -7,6 +7,7 @@ use App\Exceptions\ConnectionException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Support\CommandRedactor;
+use Illuminate\Support\Facades\Log;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\NoKeyLoadedException;
@@ -26,8 +27,17 @@ use RuntimeException;
  */
 class SshConnection
 {
-    /** @var array{stdout: string, stderr: string, exitCode: int}|null */
+    /**
+     * Per-command cap on SSH exec output reads (10 MB). Orders of magnitude above
+     * every legitimate parse target in this codebase (df, lsblk, du, docker json
+     * are KB-scale) and far below OOM territory.
+     */
+    public const OUTPUT_CAP_BYTES = 10 * 1024 * 1024;
+
+    /** @var array{stdout: string, stderr: string, exitCode: int, command: string}|null */
     protected ?array $lastResult = null;
+
+    protected ?string $lastCommand = null;
 
     protected string $host = '';
 
@@ -173,6 +183,8 @@ class SshConnection
     {
         $redacted = CommandRedactor::redact($command);
 
+        $this->lastCommand = $redacted;
+
         try {
             try {
                 $connection->enableQuietMode();
@@ -182,13 +194,45 @@ class SshConnection
                 // the stream contract intact on real connections, where the
                 // call cannot fail.
             }
-            $stdout = $connection->exec($command);
+
+            $accumulated = '';
+            $capped = false;
+
+            // phpseclib invokes the callback once per output chunk; returning
+            // true stops the read and closes the channel. Every exec() read is
+            // bounded at OUTPUT_CAP_BYTES, so a pathological remote (e.g. find
+            // -printf over a huge mount) cannot OOM the discovery worker — the
+            // cap is enforced at the read point, not after phpseclib has already
+            // buffered the entire remote output in memory.
+            $connection->exec($command, function (string $chunk) use (&$accumulated, &$capped): bool {
+                $accumulated .= $chunk;
+
+                if (strlen($accumulated) > self::OUTPUT_CAP_BYTES) {
+                    $capped = true;
+
+                    return true;
+                }
+
+                return false;
+            });
+
+            if ($capped) {
+                // A cap-exceeded parse-critical output is a failure (silently
+                // missing volumes), not a silent truncation: record the capped
+                // output, fail on the existing null-exit convention (-1), and
+                // log a warning naming the command and the cap.
+                $stdout = $this->capOutput($accumulated, $command, self::OUTPUT_CAP_BYTES);
+                $exitCode = $connection->getExitStatus() ?? -1;
+            } else {
+                $stdout = $accumulated;
+                // phpseclib returns null when the remote process died by signal
+                // (OOM kill, pkill) — no exit-status message arrives. Recording
+                // that as 0/success would persist partial output as fact; record
+                // it as a failure instead.
+                $exitCode = $connection->getExitStatus() ?? -1;
+            }
+
             $stderr = $connection->getStdError();
-            // phpseclib returns null when the remote process died by signal
-            // (OOM kill, pkill) — no exit-status message arrives. Recording
-            // that as 0/success would persist partial output as fact; record
-            // it as a failure instead.
-            $exitCode = $connection->getExitStatus() ?? -1;
         } catch (SshTimeoutException $e) {
             throw new TimeoutException(
                 "SSH command timed out: {$redacted}",
@@ -227,6 +271,7 @@ class SshConnection
             'stdout' => $stdout,
             'stderr' => $stderr,
             'exitCode' => $exitCode,
+            'command' => $redacted,
         ];
 
         return $connection;
@@ -235,19 +280,72 @@ class SshConnection
     /**
      * Read the output produced by exec().
      *
-     * @param  SSH2  $stream  Channel handle returned by exec()
+     * @param  mixed  $stream  Channel handle returned by exec()
      * @return array{stdout: string, stderr: string}
      */
     public function readStream(mixed $stream): array
     {
+        if (is_resource($stream)) {
+            $command = $this->lastCommand ?? '';
+            $data = stream_get_contents($stream, self::OUTPUT_CAP_BYTES + 1);
+            if ($data === false) {
+                $data = '';
+            }
+
+            return [
+                'stdout' => $this->capOutput($data, $command, self::OUTPUT_CAP_BYTES),
+                'stderr' => '',
+            ];
+        }
+
         if ($this->lastResult === null) {
             return ['stdout' => '', 'stderr' => ''];
         }
 
+        $cap = self::OUTPUT_CAP_BYTES;
+        $command = $this->lastResult['command'];
+
         return [
-            'stdout' => $this->lastResult['stdout'],
-            'stderr' => $this->lastResult['stderr'],
+            'stdout' => $this->capOutput($this->lastResult['stdout'], $command, $cap),
+            'stderr' => $this->capOutput($this->lastResult['stderr'], $command, $cap),
         ];
+    }
+
+    /**
+     * Cap a command's output at the given byte limit. When the output exceeds
+     * the cap, reading stops, the output is truncated, and a warning naming the
+     * command and the cap is logged. If truncation splits the final (partial)
+     * line, that incomplete tail line is dropped so line-oriented callers never
+     * receive a partial line.
+     */
+    protected function capOutput(string $output, string $command, int $cap): string
+    {
+        if (strlen($output) <= $cap) {
+            return $output;
+        }
+
+        $truncated = substr($output, 0, $cap);
+        $tailDropped = false;
+
+        $lastNewline = strrpos($truncated, "\n");
+        if ($lastNewline === false) {
+            // No complete line fits inside the cap — drop the partial tail
+            // entirely rather than handing callers a truncated line.
+            $truncated = '';
+            $tailDropped = true;
+        } elseif ($lastNewline < strlen($truncated) - 1) {
+            // The cap cut through the middle of a line — drop the partial tail.
+            $truncated = substr($truncated, 0, $lastNewline + 1);
+            $tailDropped = true;
+        }
+
+        Log::warning("SSH command output truncated at {$cap} bytes: {$command}", [
+            'command' => $command,
+            'cap' => $cap,
+            'tail_dropped' => $tailDropped,
+        ]);
+
+        return $truncated;
     }
 
     /**

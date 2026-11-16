@@ -5,7 +5,11 @@ use App\Exceptions\ConnectionException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Services\SshConnection;
+use Illuminate\Support\Facades\Log;
 use phpseclib4\Crypt\RSA;
+use Tests\TestCase;
+
+uses(TestCase::class);
 use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\ServiceUnavailableException;
 use phpseclib4\Exception\TimeoutException as SshTimeoutException;
@@ -75,10 +79,11 @@ it('translates a ConnectionClosedException into ConnectionException on exec', fu
 it('translates a phpseclib TimeoutException into TimeoutException on exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode');
-    $ssh->shouldReceive('exec')->andThrow(new SshTimeoutException('timed out'));
+    $ssh->shouldReceive('exec')->with('sleep 40', Mockery::type(Closure::class))
+        ->andThrow(new SshTimeoutException('timed out'));
 
     $handle = $this->connection->connect('192.168.1.100', 22);
-    $this->connection->exec($ssh, 'uname -a');
+    $this->connection->exec($ssh, 'sleep 40');
 })->throws(TimeoutException::class, 'timed out');
 
 it('translates a silent internal exec timeout into TimeoutException', function (): void {
@@ -88,7 +93,7 @@ it('translates a silent internal exec timeout into TimeoutException', function (
     // TimeoutException so the executor can drop the poisoned session.
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode');
-    $ssh->shouldReceive('exec')->with('sleep 40')->andReturn('');
+    $ssh->shouldReceive('exec')->with('sleep 40', Mockery::type(Closure::class))->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturnNull();
     $ssh->shouldReceive('isTimeout')->andReturnTrue();
@@ -227,7 +232,12 @@ it('leaves a credential-free command untouched in the failure message', function
 it('assembles CommandResult fields from a successful exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode');
-    $ssh->shouldReceive('exec')->with('uname -a')->andReturn("Linux stratum\n");
+    $ssh->shouldReceive('exec')->with('uname -a', Mockery::type(Closure::class))
+        ->andReturnUsing(function ($command, $callback) {
+            $callback("Linux stratum\n");
+
+            return null;
+        });
     $ssh->shouldReceive('getStdError')->andReturn('warning');
     $ssh->shouldReceive('getExitStatus')->andReturn(0);
     $ssh->shouldReceive('isTimeout')->andReturnFalse();
@@ -245,7 +255,7 @@ it('assembles CommandResult fields from a successful exec', function (): void {
 it('calls enableQuietMode on the SSH2 handle before exec', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode')->once()->ordered();
-    $ssh->shouldReceive('exec')->with('uname -a')->andReturn('')->once()->ordered();
+    $ssh->shouldReceive('exec')->with('uname -a', Mockery::type(Closure::class))->andReturn('')->once()->ordered();
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturn(0);
     $ssh->shouldReceive('isTimeout')->andReturnFalse();
@@ -257,7 +267,7 @@ it('calls enableQuietMode on the SSH2 handle before exec', function (): void {
 it('preserves non-zero exit codes', function (): void {
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode');
-    $ssh->shouldReceive('exec')->with('false')->andReturn('');
+    $ssh->shouldReceive('exec')->with('false', Mockery::type(Closure::class))->andReturn('');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturn(1);
     $ssh->shouldReceive('isTimeout')->andReturnFalse();
@@ -275,7 +285,7 @@ it('records a null exit status (remote process killed by signal) as failure', fu
     // the failure mode the executor seam exists to prevent.
     $ssh = Mockery::mock(SSH2::class);
     $ssh->shouldReceive('enableQuietMode');
-    $ssh->shouldReceive('exec')->with('du -sb /data')->andReturn('1024\t/data');
+    $ssh->shouldReceive('exec')->with('du -sb /data', Mockery::type(Closure::class))->andReturn('1024\t/data');
     $ssh->shouldReceive('getStdError')->andReturn('');
     $ssh->shouldReceive('getExitStatus')->andReturnNull();
     $ssh->shouldReceive('isTimeout')->andReturnFalse();
@@ -337,4 +347,84 @@ it('throws HostKeyMismatchException when getServerPublicHostKey returns false', 
     } catch (HostKeyMismatchException $e) {
         expect($e->getMessage())->toBe('Unable to retrieve or verify the server host key');
     }
+});
+
+it('caps SSH exec output reads at 10 MB and drops a split tail line', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once();
+
+    $cap = 10 * 1024 * 1024;
+    $line = str_repeat('a', 99)."\n"; // 100 bytes per line
+    $full = str_repeat($line, (int) ceil(($cap + 500) / 100));
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
+    $ssh->shouldReceive('exec')->with('find / -printf %p\n', Mockery::type(Closure::class))
+        ->andReturnUsing(function ($command, $callback) use ($full): ?string {
+            foreach (str_split($full, 64 * 1024) as $chunk) {
+                if ($callback($chunk) === true) {
+                    return null;
+                }
+            }
+
+            return null;
+        });
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturn(0);
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $stream = $this->connection->exec($ssh, 'find / -printf %p\n');
+    $output = $this->connection->readStream($stream);
+
+    expect(strlen($output['stdout']))->toBeLessThanOrEqual($cap)
+        ->and($output['stdout'])->toEndWith("\n");
+});
+
+it('fails loud at the exec read point when remote output exceeds the 10 MB cap', function (): void {
+    Log::spy();
+
+    $cap = 10 * 1024 * 1024;
+    $command = 'find / -printf %p\n';
+    $line = str_repeat('a', 99)."\n"; // 100 bytes per line
+
+    Log::shouldReceive('warning')->once()->with(
+        Mockery::on(function (string $message) use ($command): bool {
+            return str_contains($message, $command)
+                && str_contains($message, (string) SshConnection::OUTPUT_CAP_BYTES);
+        }),
+        Mockery::on(function (array $context): bool {
+            return array_key_exists('cap', $context)
+                && ! array_key_exists('limit', $context)
+                && ! array_key_exists('max_bytes', $context);
+        }),
+    );
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
+    $ssh->shouldReceive('exec')->with($command, Mockery::type(Closure::class))
+        ->andReturnUsing(function ($command, $callback) use ($line, $cap): ?string {
+            // Simulate phpseclib: feed chunks until the callback returns true,
+            // then close the channel and return null.
+            $sent = 0;
+            while ($sent <= $cap + strlen($line)) {
+                if ($callback($line) === true) {
+                    return null;
+                }
+                $sent += strlen($line);
+            }
+
+            return null;
+        });
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturnNull();
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $stream = $this->connection->exec($ssh, $command);
+    $output = $this->connection->readStream($stream);
+
+    expect($this->connection->getExitStatus($stream))->toBe(-1)
+        ->and(strlen($output['stdout']))->toBeLessThanOrEqual($cap)
+        ->and($output['stdout'])->toEndWith("\n");
 });
