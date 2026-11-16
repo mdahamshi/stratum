@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Log;
  */
 final class RootTree
 {
+    private const IDENTITY_PROBE_FAILURE = 'identity probe returned no numeric uid/gid';
+
     public function __construct(protected ServerExecutor $executor) {}
 
     /**
@@ -46,6 +48,7 @@ final class RootTree
                 $this->logFailure('root tree prepare failed', [
                     'path' => $path,
                     'server' => $server->id,
+                    'reason' => self::IDENTITY_PROBE_FAILURE,
                 ]);
 
                 return false;
@@ -138,6 +141,7 @@ final class RootTree
                 $this->logFailure('root tree prepare failed', [
                     'paths' => $normalized,
                     'server' => $server->id,
+                    'reason' => self::IDENTITY_PROBE_FAILURE,
                 ]);
 
                 return false;
@@ -259,6 +263,7 @@ final class RootTree
                     'source' => $source,
                     'destination' => $destination,
                     'server' => $server->id,
+                    'reason' => self::IDENTITY_PROBE_FAILURE,
                 ]);
 
                 return false;
@@ -363,21 +368,16 @@ final class RootTree
     /**
      * Single home for failure logging of root-tree operations.
      *
-     * Every `Log::warning` arm in prepare/prepareAll/move routes through here so
-     * the identity-probe reason literal lives in exactly one place. Identity
-     * failures carry no `exit_code`/`exception` key, so the reason is injected
-     * here; non-zero-exit and catch arms carry their own discriminating key.
+     * Every `Log::warning` arm in prepare/prepareAll/move routes through here.
+     * Callers pass their discriminating key explicitly: identity-probe failures
+     * pass `'reason' => self::IDENTITY_PROBE_FAILURE`, non-zero-exit arms pass
+     * `exit_code`, and catch arms pass `exception`. This method is a plain
+     * passthrough and performs no inference.
      *
      * @param  array<string, mixed>  $context
      */
     private function logFailure(string $event, array $context): void
     {
-        if (! array_key_exists('reason', $context)
-            && ! array_key_exists('exit_code', $context)
-            && ! array_key_exists('exception', $context)) {
-            $context['reason'] = 'identity probe returned no numeric uid/gid';
-        }
-
         Log::warning($event, $context);
     }
 

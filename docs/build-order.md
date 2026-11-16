@@ -1088,3 +1088,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1069 The rm arm's discrimination becomes a persistent test; the accept arm pins the mount
 - 2026-11-16 task-1070 The extraAttributes guard test probes all three stripped keys
 - 2026-11-16 task-1071 Pin prepare/prepareAll's four unified failure-log arms
+- 2026-11-16 task-1072 logFailure's identity reason passed explicitly, not inferred by absence
