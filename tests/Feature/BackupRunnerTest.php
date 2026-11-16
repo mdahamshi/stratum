@@ -5554,3 +5554,61 @@ JSON,
         ->and($backup->manifest['db_dumps'])->toHaveCount(1)
         ->and($backup->manifest['db_dumps'][0]['container_name'])->toBe('myproject-db-1');
 });
+
+it('REQUIRED included item with null host_path becomes a recorded skip', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'container_name' => 'orphan-app',
+    ]);
+    $orphanStorage = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app2->id,
+        'mount_path' => '/data/orphan',
+        'host_path' => null,
+        'mount_type' => MountType::BIND,
+        'is_tmpfs' => false,
+    ]);
+    $orphanItem = BackupPlanItem::factory()->create([
+        'plan_id' => $plan->id,
+        'storage_item_id' => $orphanStorage->id,
+        'policy' => Policy::REQUIRED,
+        'included' => true,
+        'size_bytes' => 1024,
+    ]);
+
+    $config = [
+        'docker_ps' => '',
+        'docker_inspect' => '',
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
+
+    $runner = makeBackupRunner($executor);
+
+    $backup = $runner->run($server, $destination, $plan);
+
+    $resticCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'backup --json'))->values()->all();
+    expect($resticCmds)->toHaveCount(1);
+    expect($resticCmds[0])->not->toContain('orphan')
+        ->and($resticCmds[0])->toContain('/mnt/data/test-app');
+
+    expect($backup->manifest['skipped_items'])->toHaveCount(1)
+        ->and($backup->manifest['skipped_items'][0]['reason'])->toBe('no host path measured')
+        ->and($backup->manifest['skipped_items'][0]['backup_plan_item_id'])->toBe($orphanItem->id);
+
+    // The skip entry carries exactly these five fields — no alias keys (id,
+    // plan_item_id, plan_item, item_id, path) and no 'status' field, so no
+    // consumer name can match a hedged alias that drifts from the canonical
+    // shape (audit P2-1 / run-2 feedback).
+    expect($backup->manifest['skipped_items'][0])->toHaveKeys([
+        'backup_plan_item_id',
+        'storage_item_id',
+        'mount_path',
+        'host_path',
+        'reason',
+    ])->and(array_keys($backup->manifest['skipped_items'][0]))->toHaveCount(5);
+});

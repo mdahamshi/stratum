@@ -10,6 +10,7 @@ use App\Enums\AuditResult;
 use App\Enums\BackupPhase;
 use App\Enums\BackupStatus;
 use App\Enums\DestinationCheckStatus;
+use App\Enums\Policy;
 use App\Enums\RestoreStatus;
 use App\Models\Application;
 use App\Models\Backup;
@@ -200,6 +201,11 @@ class BackupRunner
             // Get included paths from plan items (includes path-boundary guard)
             $includedPaths = $this->getIncludedPaths($plan);
 
+            // REQUIRED included items whose storage item has no measured host path
+            // are never handed to restic: record them as explicit skips instead of
+            // dropping them silently (audit P2-1).
+            $skippedIncludedItems = $this->getSkippedIncludedItems($plan);
+
             // Pre-create the per-backup run directory (the parent of both the dumps and
             // compose staging trees) as the SSH user. Docker creates nonexistent
             // bind-mount sources as root, which left the staging tree root-owned and
@@ -304,6 +310,7 @@ class BackupRunner
             $manifest = [
                 'db_dumps' => $dbDumpResults,
                 'compose_files' => $composeFileResults,
+                'skipped_items' => $skippedIncludedItems,
                 'snapshot' => [
                     'snapshot_id' => $resticResult['snapshot_id'],
                     'files_new' => $resticResult['files_new'],
@@ -374,6 +381,10 @@ class BackupRunner
                 // Include compose_files results in the error manifest for the same reason.
                 if (isset($composeFileResults)) {
                     $errorManifest['compose_files'] = $composeFileResults;
+                }
+                // Include skipped host-path items in the error manifest for the same reason.
+                if (isset($skippedIncludedItems)) {
+                    $errorManifest['skipped_items'] = $skippedIncludedItems;
                 }
                 // Same scrubbed tail the FAILED row stores, so the audit row
                 // and the backup row can never disagree about what went wrong.
@@ -580,6 +591,32 @@ class BackupRunner
         }
 
         return $paths;
+    }
+
+    /**
+     * Collect REQUIRED included plan items whose storage item has no measured
+     * host path. These are never handed to restic; they are recorded as explicit
+     * skips so the run's coverage reporting stays honest (audit P2-1).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function getSkippedIncludedItems(BackupPlan $plan): array
+    {
+        return $plan->items()
+            ->where('included', true)
+            ->orderBy('id')
+            ->with('storageItem')
+            ->get()
+            ->filter(fn ($item): bool => $item->policy === Policy::REQUIRED && blank($item->storageItem?->host_path))
+            ->map(fn ($item): array => [
+                'backup_plan_item_id' => $item->id,
+                'storage_item_id' => $item->storage_item_id,
+                'mount_path' => $item->storageItem?->mount_path,
+                'host_path' => $item->storageItem?->host_path,
+                'reason' => 'no host path measured',
+            ])
+            ->values()
+            ->all();
     }
 
     /**
