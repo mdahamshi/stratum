@@ -8,6 +8,7 @@ use App\Jobs\CreateIntegrityVerificationRunsJob;
 use App\Jobs\CreateRestoreTestVerificationRunsJob;
 use App\Jobs\RecordDailyMetricsJob;
 use App\Jobs\SweepRestoreTreesJob;
+use App\Jobs\SweepScratchRetentionJob;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -51,4 +52,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Run daily at 03:45 to sweep expired restore target trees
         $schedule->job(new SweepRestoreTreesJob)->dailyAt('03:45');
+
+        // Run daily at 03:50 to sweep expired scratch restore-test trees
+        $schedule->job(new SweepScratchRetentionJob)->dailyAt('03:50');
     })->create();
