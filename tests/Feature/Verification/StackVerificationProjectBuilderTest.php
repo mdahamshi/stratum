@@ -182,7 +182,8 @@ it('stages the rewritten compose file and the verification override under the sc
             && str_contains($command, 'chown'))
         || (str_contains($command, 'docker run --rm')
             && str_contains($command, '--entrypoint rm')
-            && str_contains($command, 'rm'))
+            && str_contains($command, "-rf '")
+            && preg_match("/-rf '[^']+'/", $command) === 1)
     ))->toBeTrue('verification staging root-tree commands must only be sanctioned boundary-prep shapes');
 });
 
