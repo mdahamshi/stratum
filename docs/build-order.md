@@ -1079,3 +1079,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1064 The staging invariant's rm arm pins the real remove shape
 - 2026-11-16 task-1060 RunDeploymentJob's job-level reaper test exercises real stale rows and order
 - 2026-11-16 task-1065 A reaper throwable records the durable whole-run failure row
+- 2026-11-16 task-1061 completedAtMode becomes a backed enum (typo-safe stamp mode)

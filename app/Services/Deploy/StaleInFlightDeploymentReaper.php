@@ -5,6 +5,7 @@ namespace App\Services\Deploy;
 use App\Enums\DeploymentStatus;
 use App\Models\Deployment;
 use App\Models\Restore;
+use App\Services\Reaping\CompletedAtStamp;
 use App\Services\Reaping\InFlightReaper;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -42,7 +43,7 @@ class StaleInFlightDeploymentReaper
             thresholdKey: 'deploy.reap_threshold_seconds',
             fallbackKey: 'deploy.reap_threshold_seconds',
             queuedColumn: 'updated_at',
-            completedAtMode: 'now',
+            completedAtMode: CompletedAtStamp::Now,
             extraAttributes: [
                 'phase' => null,
                 'log_tail' => null,
