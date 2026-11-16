@@ -242,7 +242,7 @@ BASH;
         string $diskDevice,
     ): string {
         $mountPoint = '/mnt/cache';
-        $sourcePath = $item->host_path ?? $item->mount_path;
+        $sourcePath = self::escapeShellSingleQuoted($item->host_path ?? $item->mount_path);
 
         $isVm = $guestType === 'VM';
 

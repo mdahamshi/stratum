@@ -426,3 +426,35 @@ it('accepts valid Proxmox pool names without modification', function (): void {
             ->and($scripts['hypervisor'])->not->toContain("'$pool'\\''"); // no extra escaping for valid chars
     }
 });
+
+it('escapes host_path with double quote, dollar sign and space in guest script', function (): void {
+    $server = Server::factory()->create();
+    $hostFact = HostFact::factory()->proxmoxGuest(ProxmoxGuestType::VM)->create([
+        'server_id' => $server->id,
+    ]);
+
+    $rawPath = '/var/lib/docker/my "cache" $dir with space';
+
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => $rawPath,
+        'mount_path' => '/cache',
+        'size_bytes' => 10 * 1024 ** 3,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+    ]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item->id,
+    ]);
+
+    $scripts = ScriptGenerator::generate($advisory, $item, $hostFact, 'local-zfs');
+
+    $escapedPath = "'".$rawPath."'";
+
+    // Every interpolation of host_path in the guest script is escaped.
+    expect(substr_count($scripts['guest'], $escapedPath))->toBe(9);
+});
