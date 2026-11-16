@@ -80,12 +80,26 @@ it('prepare resolves uid/gid and runs the root-container preparation command', f
 });
 
 it('prepare returns false on a non-zero exit', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+        return ($context['path'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exit_code'] ?? null) === 1;
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
 
     expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
 });
 
 it('prepare returns false on a throwable', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+        return ($context['path'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exception'] ?? null) === RuntimeException::class;
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
 
     expect($rootTree->prepare($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
@@ -175,6 +189,13 @@ it('prepareAll runs the root-container preparation command with provided uid/gid
 });
 
 it('prepareAll returns false on a non-zero exit', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+        return ($context['paths'] ?? null) === ['/var/tmp/stratum/restores/1/2/3']
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exit_code'] ?? null) === 1;
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, null, 1));
 
     expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
@@ -187,6 +208,13 @@ it('prepareAll returns false on a non-zero exit with provided uid/gid', function
 });
 
 it('prepareAll returns false on a throwable', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
+        return ($context['paths'] ?? null) === ['/var/tmp/stratum/restores/1/2/3']
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exception'] ?? null) === RuntimeException::class;
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
 
     expect($rootTree->prepareAll($this->server, ['/var/tmp/stratum/restores/1/2/3']))->toBeFalse();
