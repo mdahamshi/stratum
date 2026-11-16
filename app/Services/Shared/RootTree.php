@@ -321,7 +321,8 @@ final class RootTree
      * Remove a root-written tree.
      *
      * Returns whether the root-container removal succeeded; refuses empty/root
-     * paths with false.
+     * paths with false. Best-effort, never throws. Logs `root tree remove failed`
+     * on throwable.
      */
     public function remove(Server $server, string $path): bool
     {
@@ -339,7 +340,15 @@ final class RootTree
             $mounts = "-v {$quotedParent}:{$quotedParent} --entrypoint rm";
 
             return $this->runRootContainer($server, $mounts, "-rf {$quotedPath}")->successful();
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->logFailure('root tree remove failed', [
+                'path' => $path,
+                'source' => $path,
+                'server' => $server->id,
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ]);
+
             return false;
         }
     }
@@ -374,7 +383,7 @@ final class RootTree
      * Every `Log::warning` arm in prepare/prepareAll/move routes through here.
      * Callers pass their discriminating key explicitly: identity-probe failures
      * pass `'reason' => self::IDENTITY_PROBE_FAILURE`, non-zero-exit arms pass
-     * `exit_code`, and catch arms pass `exception`. This method is a plain
+     * `exit_code`, and catch arms pass `exception` and `message`. This method is a plain
      * passthrough and performs no inference.
      *
      * @param  array<string, mixed>  $context

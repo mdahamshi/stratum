@@ -328,6 +328,14 @@ it('remove returns false on a non-zero exit', function (): void {
 });
 
 it('remove swallows throwables and returns false', function (): void {
+    Log::spy();
+    Log::shouldReceive('warning')->once()->with('root tree remove failed', Mockery::on(function (array $context): bool {
+        return ($context['path'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
+            && ($context['server'] ?? null) === $this->server->id
+            && ($context['exception'] ?? null) === RuntimeException::class
+            && ($context['message'] ?? null) === 'boom';
+    }));
+
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
 
     expect($rootTree->remove($this->server, '/var/tmp/stratum/restores/1/2/3'))->toBeFalse();
