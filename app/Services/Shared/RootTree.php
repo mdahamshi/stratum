@@ -81,7 +81,8 @@ final class RootTree
             $this->logFailure('root tree prepare failed', [
                 'path' => $path,
                 'server' => $server->id,
-                'exception' => get_class($e),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
             ]);
 
             return false;
@@ -226,7 +227,8 @@ final class RootTree
             $this->logFailure('root tree prepare failed', [
                 'paths' => $normalized,
                 'server' => $server->id,
-                'exception' => get_class($e),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
             ]);
 
             return false;
@@ -306,7 +308,8 @@ final class RootTree
             $this->logFailure('root tree move failed', [
                 'source' => $source,
                 'destination' => $destination,
-                'exception' => get_class($e),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
                 'server' => $server->id,
             ]);
 

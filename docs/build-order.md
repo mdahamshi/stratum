@@ -1092,3 +1092,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-16 task-1073 CompletedAtStamp moves to App\Enums (the repo's enum home)
 - 2026-11-16 task-1074 One wired-deployer helper for RunDeploymentJobTest's four near-identical builders
 - 2026-11-16 task-1075 Drop the fake executor's dead rm-pair family; name the remaining recognizers
+- 2026-11-16 task-1076 RootTree's catch arms carry the exception message

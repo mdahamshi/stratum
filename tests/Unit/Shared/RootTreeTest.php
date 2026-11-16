@@ -97,7 +97,8 @@ it('prepare returns false on a throwable', function (): void {
     Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
         return ($context['path'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
             && ($context['server'] ?? null) === $this->server->id
-            && ($context['exception'] ?? null) === RuntimeException::class;
+            && ($context['exception'] ?? null) === RuntimeException::class
+            && ($context['message'] ?? null) === 'boom';
     }));
 
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
@@ -212,7 +213,8 @@ it('prepareAll returns false on a throwable', function (): void {
     Log::shouldReceive('warning')->once()->with('root tree prepare failed', Mockery::on(function (array $context): bool {
         return ($context['paths'] ?? null) === ['/var/tmp/stratum/restores/1/2/3']
             && ($context['server'] ?? null) === $this->server->id
-            && ($context['exception'] ?? null) === RuntimeException::class;
+            && ($context['exception'] ?? null) === RuntimeException::class
+            && ($context['message'] ?? null) === 'boom';
     }));
 
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
@@ -417,7 +419,8 @@ it('move swallows throwables and returns false', function (): void {
         return ($context['source'] ?? null) === '/var/tmp/stratum/restores/1/2/3'
             && ($context['destination'] ?? null) === '/var/tmp/stratum/restores/1/2/4'
             && ($context['server'] ?? null) === $this->server->id
-            && ($context['exception'] ?? null) === RuntimeException::class;
+            && ($context['exception'] ?? null) === RuntimeException::class
+            && ($context['message'] ?? null) === 'boom';
     }));
 
     $rootTree = new RootTree(cannedRootTreeExecutor($this->executed, new RuntimeException('boom')));
