@@ -33,7 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withSchedule(function (Schedule $schedule): void {
         // Run every minute to check for due backup plans
-        $schedule->job(new CreateBackupJob)->everyMinute();
+        $schedule->job(new CreateBackupJob)->everyMinute()->withoutOverlapping();
 
         // Run hourly to check for due integrity verification runs
         $schedule->job(new CreateIntegrityVerificationRunsJob)->hourly();
@@ -48,7 +48,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->job(new RecordDailyMetricsJob)->dailyAt('05:00');
 
         // Run daily at 03:30 to clean up old backups per retention policy
-        $schedule->job(new CleanupOldBackupsJob)->dailyAt('03:30');
+        $schedule->job(new CleanupOldBackupsJob)->dailyAt('03:30')->withoutOverlapping();
 
         // Run daily at 03:45 to sweep expired restore target trees
         $schedule->job(new SweepRestoreTreesJob)->dailyAt('03:45');
