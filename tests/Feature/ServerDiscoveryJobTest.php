@@ -609,3 +609,66 @@ test('a discovery run transitions an advisory to STALE when the escalation condi
 
     expect($advisory2->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
 });
+
+test('a discovery run creates exactly one DETECTED advisory carrying the host fact proxmox_guest_type for a flagged item with no advisory row', function (): void {
+    $hostFixture = [
+        'disk_layout' => [
+            'lsblk' => [
+                ['name' => 'sda', 'size' => '512G', 'type' => 'disk', 'children' => [
+                    ['name' => 'sda1', 'size' => '512G', 'type' => 'part'],
+                ]],
+            ],
+            'findmnt' => [
+                ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'children' => [
+                    ['target' => '/var/lib/docker', 'source' => '/dev/sda1', 'fstype' => 'ext4'],
+                ]],
+            ],
+        ],
+    ];
+
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    HostFact::factory()->proxmoxGuest(ProxmoxGuestType::LXC)->create([
+        'server_id' => $server->id,
+        'disk_layout' => $hostFixture['disk_layout'],
+        'proxmox_storage_pools' => ['local-zfs'],
+    ]);
+
+    $application = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'host_path' => '/var/lib/docker/cache',
+        'mount_path' => '/cache',
+        'is_stale' => false,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->once()->andReturn(0);
+
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+    $builder->shouldNotReceive('build');
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    $advisories = DiskLayoutAdvisory::where('storage_item_id', $item->id)->get();
+
+    expect($advisories)->toHaveCount(1)
+        ->and($advisories->first()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED)
+        ->and($advisories->first()->proxmox_guest_type)->toBe(ProxmoxGuestType::LXC);
+});
