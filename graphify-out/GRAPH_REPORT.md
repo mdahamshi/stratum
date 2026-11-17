@@ -1,17 +1,17 @@
 # Graph Report - stratum  (2026-11-18)
 
 ## Corpus Check
-- 1095 files · ~840,461 words
+- 1095 files · ~840,503 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 27 file(s) not represented in the graph (top: (none) 19, .shell 3, .example 1)
 
 ## Summary
-- 11102 nodes · 28392 edges · 540 communities (329 shown, 211 thin omitted)
-- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 4268 edges (avg confidence: 0.87)
+- 11102 nodes · 28393 edges · 540 communities (329 shown, 211 thin omitted)
+- Extraction: 85% EXTRACTED · 15% INFERRED · 0% AMBIGUOUS · INFERRED: 4269 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `2e5db0e1`
+- Built from commit: `9f0e8f6a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1868,7 +1868,7 @@ Nodes (3): {closure#64}(), {closure#67}(), restoreLsFixture()
 
 ## Knowledge Gaps
 - **724 isolated node(s):** `VOLUME_GROWTH`, `DISK_USAGE`, `REQUIRED_MOUNT_GONE`, `BACKUP_FAILED`, `RESTORE_FAILED` (+719 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3979 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 3978 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **211 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
