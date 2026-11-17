@@ -102,7 +102,7 @@ Implementation: `app/Services/Verification/RestoreTestRunner.php` (scratch resto
 ## 4. Modifiers (applied after the weighted sum)
 
 - **Staleness cap:** if the verified restore test hasn't passed within 2× the scheduled test interval (or has never run), cap the total score at 50 regardless of every other component. A green checksum with no boot test should never read as "safe."
-- **Unknown-data penalty:** subtract 1 point per 5% of total host storage still classified UNKNOWN, capped at −15. This keeps the classification engine and the Recovery Score honestly coupled — a host with a large UNKNOWN pile shouldn't score as if everything's accounted for.
+- **Unknown-data penalty:** subtract 1 point per 5% of the plan's covered bytes (`total_size_bytes`) still classified UNKNOWN (`unknown_size_bytes` — the numerator is the plan's UNKNOWN bytes, the denominator is the plan's covered bytes), capped at −15. This keeps the classification engine and the Recovery Score honestly coupled — a plan with a large UNKNOWN pile shouldn't score as if everything's accounted for. Because the denominator is what the plan covers rather than total host storage, the penalty is conservative: when the plan covers only a subset of the host it reads the UNKNOWN share against a smaller base, so the score lands on the lower side (a host-storage measurement is deferred post-release).
 
 ## 5. Worked examples (sanity check against the two illustrative cards in the roadmap)
 
@@ -121,13 +121,13 @@ Left: a host with a detected DB and no Proxmox guest. The restore-safety row doe
 so its 10 points fold into "verified restore test passed" (§2). All applicable components
 pass: backup 20 + DB 20 + persistent 20 + derived-excluded 10 + verified restore 30 (20 +
 the folded 10) = 100. The restore test passed within the window, so no staleness cap. The
-only erosion is the unknown-data penalty: ~32% of the host's storage still UNKNOWN → −6
+only erosion is the unknown-data penalty: ~32% of the plan's covered bytes still UNKNOWN → −6
 (1 point per 5%, floored, §4) → exactly 94. (RTO is displayed on the card but does not feed
 the score.)
 
 Right: backup 20 + DB 0 + persistent 20 + derived-excluded 10 + restore-safety 0 + verified
 restore 0 = 50. The restore test has never passed, so the staleness cap applies:
-min(50, 50) = 50. Then the unknown-data penalty: 62 GB UNKNOWN on a ~130 GB host ≈ 48% →
+min(50, 50) = 50. Then the unknown-data penalty: 62 GB UNKNOWN of the plan's ~130 GB covered bytes ≈ 48% →
 −9 (floored, §4) → exactly 41. (Whether restore-safety scores 0 here or is N/A and folds
 into the already-zero verified restore, the sum is the same 50.)
 
