@@ -16,6 +16,17 @@ worker-authored.
       carries the doc's confidence band (95–99 exact known path, 85–94 partial /
       pattern). App-group → separate atomic tasks; each extends the
       `CuratedRuleMatcherTest` table. Remove the TODO when done.
+      — **Correction (2026-11-16, user decision, triage Q5 item 8):** the
+      dev-infra category (`node_modules/.cache`, `.next/cache`, build caches) was
+      **never** authored as curated rules and was deliberately not retro-authored —
+      it ships as the generic disposable-pattern heuristics at **LIKELY** tier
+      (`classification-model.md §2.3`), which resolves to **ASK** at plan-build
+      time, never a silent auto-exclude. The above row's "Every rule names
+      `data_nature` explicitly per path" therefore applies to the 18 distinct
+      apps / 19 keys that ARE curated; dev-infra is covered by heuristic, not by
+      rule. See the §2.2 amendment in `classification-model.md` for the canonical
+      statement. (Append-only correction — the original GF-1 text is a record of
+      the 2026-09-12 plan and is not rewritten.)
 - [x] **GF-2 — UNKNOWN-resolution audit fields** (`classification-model.md` §5:
       "the schema should support it from day one"). Migration + capture of
       resolution context on the correction record: size, mount type, host OS/app

@@ -129,15 +129,23 @@ Detected during discovery from `findmnt` fstype: `nfs`, `nfs4`, `cifs`, `smb2`/`
 
 ### 2.2 CONFIDENT — curated app table
 
-Hand-written rules for ~25 apps, matched via detected image name + known path:
+Hand-written rules for 18 distinct apps (19 keys — `immich` and `immich-server`
+share one rule set), matched via detected image name + known path:
 
 ```
 Databases:   PostgreSQL, MySQL/MariaDB, MongoDB, Redis
 Media:       Jellyfin, Plex, Immich
 Self-host:   Nextcloud, Vaultwarden, Ghost, WordPress, n8n, Gitea
 *arr stack:  Sonarr, Radarr, Prowlarr, qBittorrent
-Dev infra:   node_modules/.cache, .next/cache, build caches
 ```
+
+> **Dev infra is NOT in the curated table.** `node_modules/.cache`, `.next/cache`,
+> and build caches are covered by the generic disposable-pattern heuristics at
+> **LIKELY** tier (`§2.3`), which resolves to **ASK** at plan-build time
+> (`backup-model.md §1`) — never a silent auto-exclude. Deliberately not authored
+> as curated CONFIDENT rules: ASK is the safer direction (it never silently
+> excludes), and the correction loop (`UserClassificationCorrection`, `§3.1`) is
+> the intended path to a confident answer for these paths.
 
 Confidence within this tier scales with match specificity:
 

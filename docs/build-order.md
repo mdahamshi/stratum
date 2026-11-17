@@ -1117,3 +1117,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1098 verification-model.md's unknown-penalty denominator states the shipped plan-covered basis
 - 2026-11-17 task-1099 Advisory STALE/reopen transitions move from the server-show render path into ServerDiscoveryJob
 - 2026-11-17 task-1100 Assigning a storage account to a server provisions the backup repository immediately
+- 2026-11-17 task-1101 classification-model.md's dev-infra row and app-corpus count match shipped behavior
