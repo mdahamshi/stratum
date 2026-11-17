@@ -1126,3 +1126,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1105 The purge-repository lock key has one named home; the cleanup lock's ordering and contention skip are pinned
 - 2026-11-17 task-1106 The legacy malformed-JSON probe test can no longer pass without the no-destroy guarantee
 - 2026-11-17 task-1107 Two doc residuals: the RunState IN_FLIGHT color row and the config's stale ~25-app docblock
+- 2026-11-17 task-1108 Models & relations developer reference (docs/reference/models-and-relations.md) - docs only
