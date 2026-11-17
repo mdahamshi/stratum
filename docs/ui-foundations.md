@@ -88,7 +88,7 @@ land on and don't drift from it):
 | | SUCCEEDED | teal (recovery-teal) — done, verified |
 | | FAILED | red — failed |
 | | SKIPPED | amber — skipped |
-| **RunState** | IN_FLIGHT | blue (access-blue) — in progress |
+| **RunState** | IN_FLIGHT | gray or zinc while the underlying status is queued/pending, blue when running — the feed colors from each domain's status enum |
 | | SUCCEEDED | teal (recovery-teal) — done, verified |
 | | FAILED | red — failed |
 | | CANCELED | amber — canceled |

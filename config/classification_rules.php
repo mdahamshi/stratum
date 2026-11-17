@@ -4,7 +4,7 @@ use App\Enums\DataNature;
 use App\Enums\Tier;
 
 /**
- * The curated ~25-app rule table. Versioned config, shipped inside the
+ * The curated rule table — 18 distinct apps / 19 keys (the immich twins share one rule set). Versioned config, shipped inside the
  * Laravel app — deliberately NOT an external repo/YAML/PR pipeline.
  * See classification-model.md §6.
  *
