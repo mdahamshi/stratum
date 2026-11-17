@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class CleanupBackupRepositoryJob implements ShouldQueue
@@ -41,26 +42,40 @@ class CleanupBackupRepositoryJob implements ShouldQueue
             return;
         }
 
-        $prunedSnapshots = $runner->forget(
-            $repository->server,
-            $repository->destination,
-            $repository->keep_daily,
-            $repository->keep_weekly,
-            $repository->keep_monthly,
-            $repository,
-        );
+        $lock = Cache::lock('purge-repository-'.$repository->id, 6900);
 
-        if (! empty($prunedSnapshots)) {
-            Backup::query()
-                ->where('repository_id', $repository->id)
-                ->whereIn('snapshot_id', $prunedSnapshots)
-                ->update(['pruned_at' => now()]);
+        if (! $lock->get()) {
+            Log::info('CleanupBackupRepositoryJob: cleanup already in progress for repository, skipping', [
+                'backup_repository_id' => $repository->id,
+            ]);
+
+            return;
         }
 
-        Log::info('CleanupBackupRepositoryJob: pruned snapshots', [
-            'backup_repository_id' => $repository->getKey(),
-            'server_id' => $repository->server_id,
-            'pruned_count' => count($prunedSnapshots),
-        ]);
+        try {
+            $prunedSnapshots = $runner->forget(
+                $repository->server,
+                $repository->destination,
+                $repository->keep_daily,
+                $repository->keep_weekly,
+                $repository->keep_monthly,
+                $repository,
+            );
+
+            if (! empty($prunedSnapshots)) {
+                Backup::query()
+                    ->where('repository_id', $repository->id)
+                    ->whereIn('snapshot_id', $prunedSnapshots)
+                    ->update(['pruned_at' => now()]);
+            }
+
+            Log::info('CleanupBackupRepositoryJob: pruned snapshots', [
+                'backup_repository_id' => $repository->getKey(),
+                'server_id' => $repository->server_id,
+                'pruned_count' => count($prunedSnapshots),
+            ]);
+        } finally {
+            $lock->release();
+        }
     }
 }

@@ -15,7 +15,9 @@ use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
@@ -156,4 +158,22 @@ it('no-ops when forget returns an empty list', function (): void {
     (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
 
     expect($backup->fresh()->pruned_at)->toBeNull();
+});
+
+it('acquires the per-repository lock before forget --prune and releases it afterwards', function (): void {
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('get')->once()->andReturn(true);
+    $lock->shouldReceive('release')->once();
+
+    Cache::shouldReceive('lock')
+        ->once()
+        ->with('purge-repository-'.$this->repository->id, 6900)
+        ->andReturn($lock);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('forget')
+        ->once()
+        ->andReturn([]);
+
+    (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
 });
