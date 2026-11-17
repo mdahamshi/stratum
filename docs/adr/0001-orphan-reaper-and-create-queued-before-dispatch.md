@@ -134,3 +134,22 @@ accepts a `BackupRepository` model (not a `BackupDestination`) as its scope argu
 This aligns the ADR with the shipped `BackupRepository` model introduced in Phase 7
 and the `backup_repositories` table. The `Backup` row's `repository_id` FK replaces
 the former `destination_id`; `destination_id` no longer exists on `backups`.
+
+## Amendment (2026-11-17, task-1102)
+
+The ADR's title and decision scope read "on all backup paths" — the orphan reaper
+was originally specified for backup runs only. Phase 17 (engineering-review
+remediation, see `docs/build-order/phase-17-engineering-review-remediation.md:164-167`)
+unified the three near-identical reaper implementations (backup, restore,
+verification) and the two sweeper implementations (restore-tree, scratch-tree)
+into a single parameterized engine: `app/Services/Reaping/InFlightReaper.php`.
+That engine now serves **backup, restore, verification, and deployment** reapers
+and sweepers. The ADR's backup-only scope is extended to cover all four in-flight
+pipelines. The engine accepts per-domain scope closures, status enum pairs,
+heartbeat columns, error fields, threshold config keys, and completed-at-stamp
+modes — the domain supplies only what genuinely differs. The QUEUED arm keys on
+a liveness column (`created_at` by default, `updated_at` when a pipeline
+heartbeats its queued row, e.g. migration's pre-created restore row during the
+backup phase). The RUNNING arm keys on the caller's heartbeat column
+(`updated_at` for all current callers). This amendment documents the extension;
+no decision logic changes.

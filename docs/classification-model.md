@@ -7,9 +7,9 @@ This is the core IP. Deterministic rules only — no ML in v1. Every classificat
 `data_nature` and `tier` answer different questions and neither one promotes or demotes the other:
 
 ```
-data_nature  →  WHAT is this data?          (persistent / regeneratable / derived / not_backable / unknown)
+data_nature  →  WHAT is this data?          (persistent / regeneratable / derived / not_backable / unresolved)
 tier         →  HOW did we determine it,
-                and how sure are we?         (explicit / confident / likely / unknown)
+                 and how sure are we?         (explicit / confident / likely / unknown)
 ```
 
 Implementation: `app/Enums/DataNature.php`, `app/Enums/Tier.php`, `app/Enums/Policy.php`. Engine entry points `app/Services/ClassificationEngine.php` / `app/Services/ClassificationRunner.php`.

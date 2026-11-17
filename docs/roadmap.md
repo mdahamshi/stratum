@@ -35,7 +35,7 @@ interface ServerExecutor {
 }
 ```
 
-v1 implementation: `SshServerExecutor`. Add `AgentServerExecutor` only when a real need forces it (see Phase 13).
+v1 implementation: `SshServerExecutor`. Add `AgentServerExecutor` only when a real need forces it (see "Deliberately deferred" below).
 
 Stack: PHP 8.5 / Laravel 13 / Livewire 4 / Tailwind / PostgreSQL / Redis / Horizon / Pest / Larastan / Pint — same as before, this part doesn't need to change.
 

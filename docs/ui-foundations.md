@@ -78,7 +78,21 @@ land on and don't drift from it):
 | | COMPLETED | teal (recovery-teal) — done, verified |
 | | FAILED | red — failed |
 | | CANCELED | amber — canceled |
-| **RestoreStatus** | CANCELED | amber — canceled before or during the run |
+| **RestoreStatus** | QUEUED | gray — waiting |
+| | RUNNING | blue (access-blue) — in progress |
+| | COMPLETED | teal (recovery-teal) — done, verified |
+| | FAILED | red — failed |
+| | CANCELED | amber — canceled before or during the run |
+| **DeploymentStatus** | PENDING | gray — waiting |
+| | RUNNING | blue (access-blue) — in progress |
+| | SUCCEEDED | teal (recovery-teal) — done, verified |
+| | FAILED | red — failed |
+| | SKIPPED | amber — skipped |
+| **RunState** | IN_FLIGHT | blue (access-blue) — in progress |
+| | SUCCEEDED | teal (recovery-teal) — done, verified |
+| | FAILED | red — failed |
+| | CANCELED | amber — canceled |
+| | SKIPPED | amber — skipped |
 | **VerificationRunStatus** | QUEUED | zinc — waiting |
 | | RUNNING | blue (access-blue) — in progress |
 | | PASSED | teal (recovery-teal) — passed, verified |

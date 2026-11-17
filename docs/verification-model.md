@@ -17,7 +17,7 @@ Keep these separate internally even though they roll into one score — a backup
 
 Stratum's own scratch and sidecar containers are never discovered or backed up. The verification stack containers and the standalone scratch container (`stratum-restore-test-` prefix) carry `com.stratum.managed` (the stack containers have no container-name prefix, only the label and the compose project slug); the backup/restore sidecar families (restic sidecars, database dump containers) carry no label and are covered by name prefixes only. All are filtered by label and/or by the `stratum-verify-`, `stratum-restore-test-`, `stratum-restic-`, `stratum-dump-`, and `stratum-deploy-` name prefixes.
 
-The database strategy: when the compose project contains applications with `PERSISTENT` data that include database services, the test restores the database from its persistent volume snapshot first. The database service boots inside the scratch target with its data directory mounted from the restored volume, then waits for its compose healthcheck. If the restored DB volume is absent or excluded, the test falls back to restoring SQL dump files captured during discovery.
+The database strategy: when the compose project contains applications with `PERSISTENT` data that include database services, the test restores the database from its persistent volume snapshot first. The database service boots inside the scratch target with its data directory mounted from the restored volume, then waits on an engine readiness probe (`pg_isready` / `mysqladmin ping`) inside `StackDatabaseBooter`; the compose healthcheck is polled afterwards at stack level by `StackRestoreTester`. If the restored DB volume is absent or excluded, the test falls back to restoring SQL dump files captured during discovery.
 
 The run passes **only when every service with a healthcheck is healthy** and **no service exits non-zero**. A service without a healthcheck passes while running and fails on a non-zero exit. The test waits for each healthcheck to reach `healthy` within a configurable window. At least one application service must be healthy/running.
 
@@ -83,7 +83,7 @@ Implementation: persistable state owned by `app/Models/RecoveryScore.php` and `a
 
 This exists because the roadmap is explicit that the restore-safety documentation matters more than the migration script itself: an excluded disk is not recreated from an empty state automatically or consistently across VM vs. LXC, and LXC mount points can be wiped on restore. A user should never rediscover this the hard way through your product.
 
-Pass condition, branching on `host.proxmox_guest_type` (from `architecture.md`):
+Pass condition, branching on the advisory's `proxmox_guest_type` (mirrored host fact per `architecture.md:201-206`):
 
 ```
 IF host.proxmox_guest_type == vm:
