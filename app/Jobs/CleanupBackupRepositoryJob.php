@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Backup;
 use App\Models\BackupRepository;
 use App\Services\Backup\BackupRunner;
+use App\Support\BackupRepositoryPurgeLock;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -42,7 +43,7 @@ class CleanupBackupRepositoryJob implements ShouldQueue
             return;
         }
 
-        $lock = Cache::lock('purge-repository-'.$repository->id, 6900);
+        $lock = Cache::lock(BackupRepositoryPurgeLock::key($repository->id), BackupRepositoryPurgeLock::TTL);
 
         if (! $lock->get()) {
             Log::info('CleanupBackupRepositoryJob: cleanup already in progress for repository, skipping', [

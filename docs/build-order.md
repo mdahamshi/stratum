@@ -1123,3 +1123,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1102 Doc-truthfulness pass: nine audit wordings (F-1, F-2, F-3, F-7, F-8, F-11, B-2, B-3, A-3 correction)
 - 2026-11-17 task-1103 The exec-path output-cap warning logs the redacted command, never the raw one
 - 2026-11-17 task-1104 The discovery sweep's advisory-creation branch is covered
+- 2026-11-17 task-1105 The purge-repository lock key has one named home; the cleanup lock's ordering and contention skip are pinned

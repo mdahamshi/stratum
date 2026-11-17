@@ -4,6 +4,7 @@ use App\Contracts\ServerExecutor;
 use App\Enums\BackupStatus;
 use App\Jobs\CleanupBackupRepositoryJob;
 use App\Jobs\CleanupOldBackupsJob;
+use App\Jobs\PurgeBackupRepositoryJob;
 use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupRepository;
@@ -15,6 +16,7 @@ use App\Services\Backup\ComposeStagingEngine;
 use App\Services\Backup\DatabaseDumpEngine;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Support\BackupRepositoryPurgeLock;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -162,18 +164,61 @@ it('no-ops when forget returns an empty list', function (): void {
 
 it('acquires the per-repository lock before forget --prune and releases it afterwards', function (): void {
     $lock = Mockery::mock(Lock::class);
-    $lock->shouldReceive('get')->once()->andReturn(true);
-    $lock->shouldReceive('release')->once();
+    $lock->shouldReceive('get')->once()->ordered()->andReturn(true);
+    $lock->shouldReceive('release')->once()->ordered();
 
     Cache::shouldReceive('lock')
         ->once()
-        ->with('purge-repository-'.$this->repository->id, 6900)
+        ->with(BackupRepositoryPurgeLock::key($this->repository->id), BackupRepositoryPurgeLock::TTL)
         ->andReturn($lock);
 
     $runner = Mockery::mock(BackupRunner::class);
     $runner->shouldReceive('forget')
         ->once()
+        ->ordered()
         ->andReturn([]);
 
     (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
+});
+
+it('skips forget --prune and logs when the per-repository lock is held', function (): void {
+    Log::spy();
+
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('get')->once()->andReturn(false);
+    $lock->shouldNotReceive('release');
+
+    Cache::shouldReceive('lock')
+        ->once()
+        ->with(BackupRepositoryPurgeLock::key($this->repository->id), BackupRepositoryPurgeLock::TTL)
+        ->andReturn($lock);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldNotReceive('forget');
+
+    (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
+
+    Log::shouldHaveReceived('info')->once();
+});
+
+it('uses the same lock key for the purge job uniqueId and the cleanup job lock', function (): void {
+    $capturedKey = null;
+
+    $lock = Mockery::mock(Lock::class);
+    $lock->shouldReceive('get')->once()->andReturn(true);
+    $lock->shouldReceive('release')->once()->andReturnNull();
+
+    Cache::shouldReceive('lock')
+        ->once()
+        ->with(Mockery::capture($capturedKey), Mockery::any())
+        ->andReturn($lock);
+
+    $runner = Mockery::mock(BackupRunner::class);
+    $runner->shouldReceive('forget')->once()->andReturn([]);
+
+    (new CleanupBackupRepositoryJob($this->repository->id))->handle($runner);
+
+    $purgeJob = new PurgeBackupRepositoryJob($this->repository->id, $this->user->id);
+
+    expect($purgeJob->uniqueId())->toBe($capturedKey);
 });

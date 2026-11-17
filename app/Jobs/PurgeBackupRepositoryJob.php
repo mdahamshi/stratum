@@ -9,6 +9,7 @@ use App\Services\AuditLogger;
 use App\Services\Backup\BackupRunner;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Support\BackupRepositoryPurgeLock;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -35,7 +36,7 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
 
     public function uniqueId(): string
     {
-        return 'purge-repository-'.$this->backupRepositoryId;
+        return BackupRepositoryPurgeLock::key($this->backupRepositoryId);
     }
 
     public function __construct(
@@ -58,7 +59,7 @@ class PurgeBackupRepositoryJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $lock = Cache::lock('purge-repository-'.$repository->id, 6900);
+        $lock = Cache::lock(BackupRepositoryPurgeLock::key($repository->id), BackupRepositoryPurgeLock::TTL);
 
         if (! $lock->get()) {
             Log::info('PurgeBackupRepositoryJob: purge already in progress for repository, skipping', [
