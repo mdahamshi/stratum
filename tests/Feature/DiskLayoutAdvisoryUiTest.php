@@ -68,7 +68,7 @@ function makeAdvisoryUiServer(array $overrides = []): array
     return ['user' => $user, 'server' => $server, 'hostFact' => $hostFact, 'item' => $item];
 }
 
-it('creates a DETECTED advisory on load for an escalated path and shows the banner', function (): void {
+it('shows the escalated banner on load and creates no advisory', function (): void {
     $f = makeAdvisoryUiServer();
 
     $this->actingAs($f['user'])
@@ -78,8 +78,7 @@ it('creates a DETECTED advisory on load for an escalated path and shows the bann
         ->assertSee('jellyfin_cache')
         ->assertSee('1 item on the vzdump disk');
 
-    expect(DiskLayoutAdvisory::where('storage_item_id', $f['item']->id)->exists())->toBeTrue()
-        ->and(DiskLayoutAdvisory::where('storage_item_id', $f['item']->id)->first()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
+    expect(DiskLayoutAdvisory::where('storage_item_id', $f['item']->id)->exists())->toBeFalse();
 });
 
 it('does not show the advisory section for a non-Proxmox host', function (): void {
@@ -773,7 +772,7 @@ it('regenerateScript rejects invalid pool name with shell metacharacters', funct
         ->and($advisory->host_script_content)->not->toContain('curl evil.com');
 });
 
-it('marks an advisory at USER_CONFIRMED_RUN as STALE when its item no longer meets the escalation condition', function (): void {
+it('leaves a USER_CONFIRMED_RUN advisory untouched on render when its item no longer meets the escalation condition', function (): void {
     $f = makeAdvisoryUiServer();
 
     $advisory = DiskLayoutAdvisory::factory()->create([
@@ -793,10 +792,10 @@ it('marks an advisory at USER_CONFIRMED_RUN as STALE when its item no longer mee
         ->get(route('servers.show', $f['server']))
         ->assertOk();
 
-    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN);
 });
 
-it('marks an advisory as STALE when the latest host fact is not a proxmox guest', function (): void {
+it('leaves an advisory untouched on render when the latest host fact is not a proxmox guest', function (): void {
     $f = makeAdvisoryUiServer();
 
     $advisory = DiskLayoutAdvisory::factory()->create([
@@ -812,7 +811,7 @@ it('marks an advisory as STALE when the latest host fact is not a proxmox guest'
         ->get(route('servers.show', $f['server']))
         ->assertOk();
 
-    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN);
 });
 
 it('keeps an advisory status when its item still meets the escalation condition', function (): void {
@@ -852,7 +851,7 @@ it('reopens a stale advisory to DETECTED when its item is escalated again', func
 
     $advisory->refresh();
 
-    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED)
+    expect($advisory->status)->toBe(DiskLayoutAdvisoryStatus::STALE)
         ->and($advisory->host_script_content)->toBe('#!/usr/bin/env bash\nhost')
         ->and($advisory->guest_script_content)->toBe('#!/usr/bin/env bash\nguest')
         ->and($advisory->host_confirmed_at)->not->toBeNull()
@@ -934,6 +933,11 @@ it('keeps a long advisory volume name clear of the status badge', function (): v
         'tier' => Tier::CONFIDENT,
     ]);
 
+    DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item->id,
+        'status' => DiskLayoutAdvisoryStatus::DETECTED,
+    ]);
+
     $this->actingAs($user);
 
     $response = $this->get(route('servers.show', $server))->assertOk();
@@ -945,7 +949,7 @@ it('keeps a long advisory volume name clear of the status badge', function (): v
         ->and($html)->toMatch('/<h3\b[^>]*break-words[^>]*>\s*'.preg_quote($longName, '/').'\s*<\/h3>/');
 });
 
-it('renders a flagged item discovered after mount on refresh', function (): void {
+it('a flagged item without an advisory renders cleanly on refresh and creates none', function (): void {
     $f = makeAdvisoryUiServer();
 
     $this->actingAs($f['user']);
@@ -969,8 +973,7 @@ it('renders a flagged item discovered after mount on refresh', function (): void
     $component->call('$refresh')
         ->assertSee('deferred_cache');
 
-    expect(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->exists())->toBeTrue()
-        ->and(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->first()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
+    expect(DiskLayoutAdvisory::where('storage_item_id', $newItem->id)->exists())->toBeFalse();
 });
 
 it('renders the confirmed run timestamp in the user timezone', function (): void {

@@ -119,85 +119,6 @@ new #[Title('Server')] class extends Component {
         $this->selectedPool = $this->defaultPoolSelections();
     }
 
-    public function booted(): void
-    {
-        $this->syncAdvisories();
-    }
-
-    /**
-     * Idempotently create DiskLayoutAdvisory rows (status DETECTED) for the
-     * storage items that currently meet the escalation condition but do not
-     * have an advisory yet. Runs on page load so the banner and its actions
-     * always have a row to operate on; safe to call again after a re-scan or
-     * re-classification — existing advisories keep their status.
-     */
-    private function syncAdvisories(): void
-    {
-        $hostFact = $this->server->hostFacts()->latest('probed_at')->first();
-
-        $storageItems = $this->server->storageItems()->with('classifications')->get();
-
-        $flagged = [];
-
-        if ($hostFact !== null) {
-            $correctedNatures = UserClassificationCorrection::query()
-                ->where('user_id', Auth::id())
-                ->get(['path_signature', 'data_nature'])
-                ->mapWithKeys(
-                    fn(UserClassificationCorrection $c): array => [
-                        $c->path_signature => $c->data_nature,
-                    ],
-                );
-
-            $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
-        }
-
-        $flaggedIds = collect($flagged)->pluck('id')->all();
-
-        // Mark each existing non-STALE advisory as STALE when its storage item
-        // no longer meets the escalation condition (including missing/non-Proxmox
-        // host facts, which yield an empty flagged set). Leave STALE rows alone.
-        $serverStorageItemIds = $this->server->storageItems()->pluck('id');
-
-        $existingAdvisories = DiskLayoutAdvisory::query()->whereIn('storage_item_id', $serverStorageItemIds)->get();
-
-        foreach ($existingAdvisories as $advisory) {
-            if ($advisory->status === DiskLayoutAdvisoryStatus::STALE) {
-                // Reopen a stale advisory when its storage item meets the
-                // escalation condition again: back to DETECTED for re-review.
-                // Leave STALE rows whose item is outside the flagged set
-                // untouched, and do not clear any stored content or timestamps.
-                if (in_array($advisory->storage_item_id, $flaggedIds, true)) {
-                    $advisory->update(['status' => DiskLayoutAdvisoryStatus::DETECTED]);
-                }
-
-                continue;
-            }
-
-            if (!in_array($advisory->storage_item_id, $flaggedIds, true)) {
-                $advisory->update(['status' => DiskLayoutAdvisoryStatus::STALE]);
-            }
-        }
-
-        if ($flagged === []) {
-            return;
-        }
-
-        $existingItemIds = DiskLayoutAdvisory::query()->whereIn('storage_item_id', collect($flagged)->pluck('id'))->pluck('storage_item_id')->flip();
-
-        foreach ($flagged as $item) {
-            if ($existingItemIds->has($item->id)) {
-                continue;
-            }
-
-            DiskLayoutAdvisory::create([
-                'storage_item_id' => $item->id,
-                'proxmox_guest_type' => $hostFact->proxmox_guest_type,
-                'status' => DiskLayoutAdvisoryStatus::DETECTED,
-            ]);
-        }
-    }
-
     /**
      * Pre-populate the pool selector defaults from the host facts before the
      * first {@see generatedHtml} pass, so the wire:click -> generateScript
@@ -1951,7 +1872,7 @@ new #[Title('Server')] class extends Component {
                     $item = $flaggedItem;
                     $poolNames = $this->hostFact?->proxmox_storage_pools ?? [];
                     $lifecycleSteps = [\App\Enums\DiskLayoutAdvisoryStatus::DETECTED, \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED, \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN, \App\Enums\DiskLayoutAdvisoryStatus::RESTORE_VERIFIED];
-                    $currentStepIndex = array_search($advisory->status, $lifecycleSteps, true);
+                    $currentStepIndex = $advisory !== null ? array_search($advisory->status, $lifecycleSteps, true) : false;
                 @endphp
 
                 <flux:card class="mb-4 overflow-hidden">
@@ -1961,12 +1882,14 @@ new #[Title('Server')] class extends Component {
                                 <flux:heading level="3" class="break-words">{{ $item->name }}</flux:heading>
                                 <flux:text class="break-all">{{ $item->mount_path }}</flux:text>
                             </div>
-                            <flux:badge :color="$advisory->status->badgeColor()" size="lg" class="shrink-0">
-                                {{ $advisory->status->label() }}
-                            </flux:badge>
+                            @if ($advisory !== null)
+                                <flux:badge :color="$advisory->status->badgeColor()" size="lg" class="shrink-0">
+                                    {{ $advisory->status->label() }}
+                                </flux:badge>
+                            @endif
                         </div>
 
-                        @unless ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
+                        @unless ($advisory === null || $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
                             <div class="-mx-4 overflow-x-auto px-4 focus-visible:ring-2 focus-visible:ring-blue-500" data-test="advisory-stepper-scroll" tabindex="0" role="region" aria-label="{{ __('Advisory lifecycle') }}">
                                 <div class="mt-4 flex min-w-max items-center gap-2 text-sm text-zinc-500">
                                     @foreach ($lifecycleSteps as $stepIndex => $step)
@@ -1987,7 +1910,7 @@ new #[Title('Server')] class extends Component {
                             </div>
                         @endunless
 
-                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
+                        @if ($advisory !== null && $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::STALE)
                             <flux:callout variant="warning" class="mt-4" icon="exclamation-triangle">
                                 <flux:callout.heading>{{ __('This advisory has gone stale.') }}</flux:callout.heading>
                                 <flux:callout.text>
@@ -1996,7 +1919,7 @@ new #[Title('Server')] class extends Component {
                             </flux:callout>
                         @endif
 
-                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::DETECTED)
+                        @if ($advisory !== null && $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::DETECTED)
                             <div class="mt-4 space-y-3">
                                 <p class="text-sm text-zinc-600 dark:text-zinc-400">
                                     {{ __('This path is DERIVED/REGENERATABLE and shares a disk with the vzdump system disk. Generating a migration script will move it onto a dedicated disk excluded from backup.') }}
@@ -2023,7 +1946,7 @@ new #[Title('Server')] class extends Component {
                             </div>
                         @endif
 
-                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+                        @if ($advisory !== null && $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
                             <div class="mt-4 space-y-4">
                                 <div class="flex flex-wrap items-center gap-2">
                                     @if (count($poolNames) > 0)
@@ -2159,7 +2082,7 @@ new #[Title('Server')] class extends Component {
                             </div>
                         @endif
 
-                        @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
+                        @if ($advisory !== null && $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN)
                             <div class="mt-4">
                                 <flux:callout variant="success" icon="check-circle">
                                     <flux:callout.heading>{{ __('Marked as run') }}</flux:callout.heading>
@@ -2193,7 +2116,7 @@ new #[Title('Server')] class extends Component {
             @endforeach
 
             @foreach ($this->diskLayoutAdvisories as $advisory)
-                @if ($advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
+                @if ($advisory !== null && $advisory->status === \App\Enums\DiskLayoutAdvisoryStatus::SCRIPT_GENERATED)
                     <flux:modal name="confirm-run-{{ $advisory->id }}" class="max-w-lg">
                         <form wire:submit="confirmRun({{ $advisory->id }})" class="space-y-6">
                             <div>

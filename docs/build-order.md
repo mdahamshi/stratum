@@ -1115,3 +1115,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1096 The repo cleanup path coordinates forget --prune through the same lock the purge path uses
 - 2026-11-17 task-1097 The scheduler pins withoutOverlapping on the two contention-prone backup jobs
 - 2026-11-17 task-1098 verification-model.md's unknown-penalty denominator states the shipped plan-covered basis
+- 2026-11-17 task-1099 Advisory STALE/reopen transitions move from the server-show render path into ServerDiscoveryJob

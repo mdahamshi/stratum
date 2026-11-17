@@ -2,6 +2,8 @@
 
 use App\Contracts\ServerExecutor;
 use App\Enums\DataNature;
+use App\Enums\DiskLayoutAdvisoryStatus;
+use App\Enums\ProxmoxGuestType;
 use App\Enums\ServerConnectionStatus;
 use App\Enums\Tier;
 use App\Exceptions\AuthenticationException;
@@ -14,6 +16,8 @@ use App\Jobs\ServerDiscoveryJob;
 use App\Models\Application;
 use App\Models\BackupPlan;
 use App\Models\Classification;
+use App\Models\DiskLayoutAdvisory;
+use App\Models\HostFact;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Services\BackupPlanBuilder;
@@ -487,4 +491,121 @@ test('a probe throwing ConnectionProbeFailedException marks the server FAILED wi
 
     expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::FAILED)
         ->and($server->last_scan_error)->toBe($message);
+});
+
+test('a discovery run transitions an advisory to STALE when the escalation condition no longer holds, and reopens to DETECTED when it holds again', function (): void {
+    $hostFixture = [
+        'disk_layout' => [
+            'lsblk' => [
+                ['name' => 'sda', 'size' => '512G', 'type' => 'disk', 'children' => [
+                    ['name' => 'sda1', 'size' => '512G', 'type' => 'part'],
+                ]],
+            ],
+            'findmnt' => [
+                ['target' => '/', 'source' => '/dev/sda1', 'fstype' => 'ext4', 'children' => [
+                    ['target' => '/var/lib/docker', 'source' => '/dev/sda1', 'fstype' => 'ext4'],
+                ]],
+            ],
+        ],
+    ];
+
+    // STALE case: host is no longer a Proxmox guest, so the item no longer escalates.
+    $server = Server::factory()->create(['connection_status' => 'connecting']);
+
+    HostFact::factory()->create([
+        'server_id' => $server->id,
+        'is_proxmox_guest' => false,
+        'disk_layout' => $hostFixture['disk_layout'],
+        'proxmox_storage_pools' => ['local-zfs'],
+    ]);
+
+    $application = Application::factory()->create(['server_id' => $server->id]);
+    $item = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $application->id,
+        'host_path' => '/var/lib/docker/cache',
+        'mount_path' => '/cache',
+        'is_stale' => false,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $advisory = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::USER_CONFIRMED_RUN,
+        'confirmed_run_at' => now(),
+    ]);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->once()->andReturn(0);
+
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+    $builder->shouldNotReceive('build');
+
+    runScanJob($server, $probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($advisory->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::STALE);
+
+    // Reopen case: item escalates again, so a stale advisory reopens to DETECTED.
+    $server2 = Server::factory()->create(['connection_status' => 'connecting']);
+
+    HostFact::factory()->proxmoxGuest(ProxmoxGuestType::VM)->create([
+        'server_id' => $server2->id,
+        'disk_layout' => $hostFixture['disk_layout'],
+        'proxmox_storage_pools' => ['local-zfs'],
+    ]);
+
+    $application2 = Application::factory()->create(['server_id' => $server2->id]);
+    $item2 = StorageItem::factory()->create([
+        'server_id' => $server2->id,
+        'application_id' => $application2->id,
+        'host_path' => '/var/lib/docker/cache',
+        'mount_path' => '/cache',
+        'is_stale' => false,
+    ]);
+
+    Classification::factory()->create([
+        'storage_item_id' => $item2->id,
+        'data_nature' => DataNature::DERIVED,
+        'tier' => Tier::CONFIDENT,
+    ]);
+
+    $advisory2 = DiskLayoutAdvisory::factory()->create([
+        'storage_item_id' => $item2->id,
+        'proxmox_guest_type' => ProxmoxGuestType::VM,
+        'status' => DiskLayoutAdvisoryStatus::STALE,
+    ]);
+
+    $probe2 = Mockery::mock(ConnectionProbe::class);
+    $probe2->shouldReceive('probe')->once()->with($server2);
+
+    $discovery2 = Mockery::mock(StorageDiscoveryService::class);
+    $discovery2->shouldReceive('discover')->once()->with($server2);
+
+    $executor2 = Mockery::mock(ServerExecutor::class);
+    $executor2->shouldReceive('disconnect')->once()->with($server2);
+
+    $classificationRunner2 = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner2->shouldReceive('run')->once()->andReturn(0);
+
+    $builder2 = Mockery::mock(BackupPlanBuilder::class);
+    $builder2->shouldNotReceive('build');
+
+    runScanJob($server2, $probe2, $discovery2, $executor2, $classificationRunner2, $builder2);
+
+    expect($advisory2->refresh()->status)->toBe(DiskLayoutAdvisoryStatus::DETECTED);
 });

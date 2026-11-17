@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
 use App\Exceptions\ConnectionException;
@@ -10,10 +11,13 @@ use App\Exceptions\ConnectionProbeFailedException;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
+use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
+use App\Models\UserClassificationCorrection;
 use App\Services\BackupPlanBuilder;
 use App\Services\ClassificationRunner;
 use App\Services\ConnectionProbe;
+use App\Services\DiskLayout\EscalationResolver;
 use App\Services\StorageDiscoveryService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -136,6 +140,8 @@ class ServerDiscoveryJob implements ShouldQueue
                 }
             }
 
+            $this->sweepAdvisories();
+
             $this->server->update([
                 'connection_status' => ServerConnectionStatus::CONNECTED,
                 'last_scan_error' => null,
@@ -171,6 +177,67 @@ class ServerDiscoveryJob implements ShouldQueue
                     'exception' => $e,
                 ]);
             }
+        }
+    }
+
+    private function sweepAdvisories(): void
+    {
+        $hostFact = $this->server->hostFacts()->latest('probed_at')->first();
+
+        $storageItems = $this->server->storageItems()->with('classifications')->get();
+
+        $flagged = [];
+
+        if ($hostFact !== null) {
+            $correctedNatures = UserClassificationCorrection::query()
+                ->where('user_id', $this->server->user_id)
+                ->get(['path_signature', 'data_nature'])
+                ->mapWithKeys(fn (UserClassificationCorrection $c): array => [
+                    $c->path_signature => $c->data_nature,
+                ]);
+
+            $flagged = EscalationResolver::evaluate($hostFact, $storageItems, $correctedNatures);
+        }
+
+        $flaggedIds = collect($flagged)->pluck('id')->all();
+
+        $serverStorageItemIds = $this->server->storageItems()->pluck('id');
+
+        $existingAdvisories = DiskLayoutAdvisory::query()->whereIn('storage_item_id', $serverStorageItemIds)->get();
+
+        foreach ($existingAdvisories as $advisory) {
+            if ($advisory->status === DiskLayoutAdvisoryStatus::STALE) {
+                if (in_array($advisory->storage_item_id, $flaggedIds, true)) {
+                    $advisory->update(['status' => DiskLayoutAdvisoryStatus::DETECTED]);
+                }
+
+                continue;
+            }
+
+            if (! in_array($advisory->storage_item_id, $flaggedIds, true)) {
+                $advisory->update(['status' => DiskLayoutAdvisoryStatus::STALE]);
+            }
+        }
+
+        if ($flagged === []) {
+            return;
+        }
+
+        $existingItemIds = DiskLayoutAdvisory::query()
+            ->whereIn('storage_item_id', collect($flagged)->pluck('id'))
+            ->pluck('storage_item_id')
+            ->flip();
+
+        foreach ($flagged as $item) {
+            if ($existingItemIds->has($item->id)) {
+                continue;
+            }
+
+            DiskLayoutAdvisory::create([
+                'storage_item_id' => $item->id,
+                'proxmox_guest_type' => $hostFact->proxmox_guest_type,
+                'status' => DiskLayoutAdvisoryStatus::DETECTED,
+            ]);
         }
     }
 
