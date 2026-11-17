@@ -9,7 +9,9 @@ use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\User;
 use App\Models\UserSshKey;
+use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\SshServerExecutor;
+use Illuminate\Support\Facades\Log;
 use Livewire\Livewire;
 
 function createUserWithKeyForEdit(): array
@@ -404,4 +406,41 @@ test('provisions the repository after the preferred destination is saved', funct
         'backup_destination_id' => $destination->id,
         'path' => 'backups/server-'.$server->getKey(),
     ]);
+});
+
+test('assignment persists when repository provisioning fails', function (): void {
+    $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create([
+        'user_id' => $user->id,
+        'name' => 'Name',
+        'hostname' => 'host.example.com',
+        'ssh_port' => 22,
+        'ssh_user' => 'deploy',
+        'ssh_key_id' => $key->id,
+        'preferred_backup_destination_id' => null,
+    ]);
+
+    $this->actingAs($user);
+
+    $mock = Mockery::mock(BackupRepositoryProvisioner::class);
+    $mock->shouldReceive('forServerAndDestination')->andThrow(new RuntimeException('provision boom'));
+    app()->instance(BackupRepositoryProvisioner::class, $mock);
+
+    Log::spy();
+
+    Livewire::test('pages::servers.edit', ['server' => $server])
+        ->set('name', 'Name')
+        ->set('hostname', 'host.example.com')
+        ->set('ssh_port', 22)
+        ->set('ssh_user', 'deploy')
+        ->set('ssh_key_id', $key->id)
+        ->set('preferred_backup_destination_id', $destination->id)
+        ->call('update')
+        ->assertHasNoErrors();
+
+    expect($server->refresh()->preferred_backup_destination_id)->toBe($destination->id);
+
+    Log::shouldHaveReceived('error')->once();
 });

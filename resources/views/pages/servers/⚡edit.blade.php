@@ -16,6 +16,7 @@ use App\Services\HostConnectionTester;
 use Flux\Flux;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -228,7 +229,17 @@ new #[Title('Edit Server')] class extends Component {
         $this->server->save();
 
         if ($this->server->preferred_backup_destination_id !== null) {
-            $provisioner->forServerAndDestination($this->server, $this->server->preferredBackupDestination);
+            try {
+                $provisioner->forServerAndDestination($this->server, $this->server->preferredBackupDestination);
+            } catch (\Throwable $e) {
+                Log::error('Failed to provision backup repository on assignment', [
+                    'server_id' => $this->server->id,
+                    'backup_destination_id' => $this->server->preferred_backup_destination_id,
+                    'exception' => $e,
+                ]);
+
+                Flux::toast(variant: 'danger', text: __('Backup repository could not be provisioned: :message', ['message' => $e->getMessage()]));
+            }
         }
 
         $audit->record(AuditAction::SERVER_UPDATE, AuditResult::SUCCESS, Server::class, $this->server->id, $this->server->name);

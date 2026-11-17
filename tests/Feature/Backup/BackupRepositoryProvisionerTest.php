@@ -11,6 +11,18 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
+test('leaves initialized_at null at provisioning time (restic init is lazy)', function (): void {
+    $user = User::factory()->create();
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $repository = app(BackupRepositoryProvisioner::class)->forServerAndDestination($server, $destination);
+
+    expect($repository->initialized_at)->toBeNull()
+        ->and($repository->last_checked_at)->toBeNull()
+        ->and($repository->last_check_status)->toBeNull();
+});
+
 test('creates one repository with the derived path and account retention defaults', function (): void {
     $user = User::factory()->create();
     $destination = BackupDestination::factory()->create([
