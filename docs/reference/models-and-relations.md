@@ -458,7 +458,7 @@ No status column: lifecycle is timestamp + probe outcome.
 
 Fresh re-check of every audit lead against current source on 2026-11-17. **A-3 is settled** (false positive — not re-derived). All other prior leads were either fixed in accepted tasks or are unverifiable in source and therefore dropped; only the two below survive.
 
-**Spec drift:** `AGENTS.md:54-55` lists four `data_nature` values (`PERSISTENT / REGENERATABLE / DERIVED / UNRESOLVED`) but the enum has five — `DataNature::NOT_BACKABLE` (`app/Enums/DataNature.php:10`); `docs/architecture.md:194` agrees with the enum.
+**Spec drift:** `AGENTS.md:54-55` lists four `data_nature` values (`PERSISTENT / REGENERATABLE / DERIVED / UNRESOLVED`) but the enum has five — `DataNature::NOT_BACKABLE` (`app/Enums/DataNature.php:10`); `docs/architecture.md:194` agrees with the enum. **Fixed 2026-11-18:** the list now carries all five values in enum order.
 
 **Spec drift:** dead `classification_rules` entry in `app/Support/Database/EnumCheckConstraints.php:59` (table dropped by `database/migrations/2026_10_02_000001_drop_classification_rules_table.php`).
 

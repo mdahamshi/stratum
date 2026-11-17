@@ -52,7 +52,7 @@ Violating them isn't a style issue — it breaks the domain model.
    root session.
 
 4. **`data_nature` and `tier` are separate fields, never merged.** `data_nature`
-   (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `UNRESOLVED`) answers *what* the data is.
+   (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `NOT_BACKABLE` / `UNRESOLVED`) answers *what* the data is.
    `tier` (`EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`) answers *how sure* the engine
    is. Don't add a shortcut enum that collapses these, and don't rename either back to a
    shared "UNKNOWN" — that collision was deliberately resolved (see `classification-model.md` §0.1).
