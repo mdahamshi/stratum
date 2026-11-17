@@ -10,6 +10,7 @@ use phpseclib4\Crypt\RSA;
 use Tests\TestCase;
 
 uses(TestCase::class);
+use App\Support\CommandRedactor;
 use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\ServiceUnavailableException;
 use phpseclib4\Exception\TimeoutException as SshTimeoutException;
@@ -427,4 +428,53 @@ it('fails loud at the exec read point when remote output exceeds the 10 MB cap',
     expect($this->connection->getExitStatus($stream))->toBe(-1)
         ->and(strlen($output['stdout']))->toBeLessThanOrEqual($cap)
         ->and($output['stdout'])->toEndWith("\n");
+});
+
+it('redacts credentials in the exec-path output-cap truncation warning', function (): void {
+    Log::spy();
+
+    $cap = 10 * 1024 * 1024;
+    $command = resticCommandWithCredentials();
+    $redacted = CommandRedactor::redact($command);
+    $line = str_repeat('a', 99)."\n";
+
+    Log::shouldReceive('warning')->once()->with(
+        Mockery::on(function (string $message) use ($redacted): bool {
+            return str_contains($message, $redacted)
+                && ! str_contains($message, 'hunter2-correct-horse')
+                && ! str_contains($message, 'aws-secret-value')
+                && ! str_contains($message, 'AKIAEXAMPLE');
+        }),
+        Mockery::on(function (array $context) use ($redacted): bool {
+            return isset($context['command'])
+                && $context['command'] === $redacted
+                && ! str_contains($context['command'], 'hunter2-correct-horse')
+                && ! str_contains($context['command'], 'aws-secret-value')
+                && ! str_contains($context['command'], 'AKIAEXAMPLE');
+        }),
+    );
+
+    $ssh = Mockery::mock(SSH2::class);
+    $ssh->shouldReceive('enableQuietMode');
+    $ssh->shouldReceive('exec')->with($command, Mockery::type(Closure::class))
+        ->andReturnUsing(function ($cmd, $callback) use ($line, $cap): ?string {
+            $sent = 0;
+            while ($sent <= $cap + strlen($line)) {
+                if ($callback($line) === true) {
+                    return null;
+                }
+                $sent += strlen($line);
+            }
+
+            return null;
+        });
+    $ssh->shouldReceive('getStdError')->andReturn('');
+    $ssh->shouldReceive('getExitStatus')->andReturnNull();
+    $ssh->shouldReceive('isTimeout')->andReturnFalse();
+
+    $handle = $this->connection->connect('192.168.1.100', 22);
+    $stream = $this->connection->exec($ssh, $command);
+    $output = $this->connection->readStream($stream);
+
+    expect($this->connection->getExitStatus($stream))->toBe(-1);
 });

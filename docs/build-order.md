@@ -1121,3 +1121,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-15 note: task-979 through 1021 client-container import family removed by task-1024 (commit 2eac3a17), replaced by fail-closed version-naming refusal in DatabaseImporter
 - 2026-10-25 note: task-290 first-run-row selection superseded by task-299 (commit 6d5daacd) — measured footprint, no first-run fallback
 - 2026-11-17 task-1102 Doc-truthfulness pass: nine audit wordings (F-1, F-2, F-3, F-7, F-8, F-11, B-2, B-3, A-3 correction)
+- 2026-11-17 task-1103 The exec-path output-cap warning logs the redacted command, never the raw one

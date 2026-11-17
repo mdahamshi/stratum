@@ -221,7 +221,7 @@ class SshConnection
                 // missing volumes), not a silent truncation: record the capped
                 // output, fail on the existing null-exit convention (-1), and
                 // log a warning naming the command and the cap.
-                $stdout = $this->capOutput($accumulated, $command, self::OUTPUT_CAP_BYTES);
+                $stdout = $this->capOutput($accumulated, $redacted, self::OUTPUT_CAP_BYTES);
                 $exitCode = $connection->getExitStatus() ?? -1;
             } else {
                 $stdout = $accumulated;
