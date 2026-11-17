@@ -1124,3 +1124,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1103 The exec-path output-cap warning logs the redacted command, never the raw one
 - 2026-11-17 task-1104 The discovery sweep's advisory-creation branch is covered
 - 2026-11-17 task-1105 The purge-repository lock key has one named home; the cleanup lock's ordering and contention skip are pinned
+- 2026-11-17 task-1106 The legacy malformed-JSON probe test can no longer pass without the no-destroy guarantee

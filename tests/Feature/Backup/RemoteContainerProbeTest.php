@@ -349,11 +349,12 @@ it('cleanupContainer issues the exact docker rm -f idiom', function (): void {
 });
 
 it('handles malformed json from docker inspect gracefully', function (): void {
-    $server = Server::factory()->create();
-    $executed = [];
-
     config(['backup.poll_interval_ms' => 250]);
     config(['backup.max_run_seconds' => 1]);
+    Carbon::setTestNow(now());
+
+    $server = Server::factory()->create();
+    $executed = [];
 
     $executor = cannedRemoteContainerProbeExecutor($server, $executed, [
         'inspect_sequence' => array_fill(0, 10, 'not json at all'),
@@ -365,6 +366,18 @@ it('handles malformed json from docker inspect gracefully', function (): void {
     // Malformed JSON -> indeterminate -> retries; ends timed out
     expect($result->timed_out)->toBeTrue()
         ->and($result->health_status)->toBe('timeout');
+
+    // Retries within the budget before giving up.
+    $inspectCount = collect($executed)->filter(fn ($c) => str_contains($c, 'docker inspect --format') && str_contains($c, '{{json .State}}'))->count();
+    expect($inspectCount)->toBeGreaterThanOrEqual(2);
+
+    // No container cleanup beyond the pre-launch rm -f: unknown state never destroys.
+    $rmCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker rm -f') && str_contains($c, 'test-container'));
+    expect($rmCmds)->toHaveCount(1); // pre-cleanup only
+
+    // Unknown state never issues docker kill.
+    $killCmds = collect($executed)->filter(fn ($c) => str_contains($c, 'docker kill'));
+    expect($killCmds)->toHaveCount(0);
 });
 
 it('instant-exit container returns on first inspect without initial usleep', function (): void {
