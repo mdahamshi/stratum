@@ -95,7 +95,7 @@ erDiagram
     USER ||--o{ USER_SSH_KEY : "cascade"
     USER ||--o{ BACKUP_DESTINATION : "cascade"
     USER ||--o{ USER_CLASSIFICATION_CORRECTION : "cascade"
-    USER }o--o{ AUDIT_LOG : "nullable nullOnDelete"
+    USER |o--o{ AUDIT_LOG : "nullable nullOnDelete"
     SERVER ||--o{ HOST_FACT : "cascade"
     SERVER ||--o{ APPLICATION : "cascade"
     SERVER ||--o{ STORAGE_ITEM : "cascade"
@@ -103,8 +103,8 @@ erDiagram
     SERVER ||--o{ DAILY_METRIC_SNAPSHOT : "cascade"
     SERVER ||--o{ ALERT : "server_id cascade"
     SERVER ||--o{ REPORT : "cascade"
-    SERVER }o--|| USER_SSH_KEY : "ssh_key_id nullOnDelete"
-    SERVER }o--|| BACKUP_DESTINATION : "preferred_backup_destination_id nullOnDelete"
+    SERVER }o--o| USER_SSH_KEY : "ssh_key_id nullOnDelete"
+    SERVER }o--o| BACKUP_DESTINATION : "preferred_backup_destination_id nullOnDelete"
     APPLICATION ||--o{ STORAGE_ITEM : "application_id nullOnDelete"
     STORAGE_ITEM ||--o{ STORAGE_ITEM_SIZE_SNAPSHOT : "cascade"
     STORAGE_ITEM ||--o{ ALERT : "storage_item_id RESTRICT"
@@ -115,7 +115,7 @@ erDiagram
 ```mermaid
 erDiagram
     STORAGE_ITEM ||--o{ CLASSIFICATION : "cascade"
-    CLASSIFICATION }o--o{ USER_CLASSIFICATION_CORRECTION : "source_classification_resolution_id nullOnDelete"
+    CLASSIFICATION |o--o{ USER_CLASSIFICATION_CORRECTION : "source_classification_resolution_id nullOnDelete"
     USER ||--o{ USER_CLASSIFICATION_CORRECTION : "user_id cascade"
 ```
 
@@ -128,13 +128,13 @@ erDiagram
     SERVER ||--o{ BACKUP_REPOSITORY : "server_id cascade"
     BACKUP_REPOSITORY ||--o{ BACKUP : "repository_id cascade"
     SERVER ||--o{ BACKUP_PLAN : "cascade"
-    BACKUP_PLAN }o--|| BACKUP_PLAN : "previous_plan_id nullOnDelete"
+    BACKUP_PLAN }o--o| BACKUP_PLAN : "previous_plan_id nullOnDelete"
     BACKUP_PLAN ||--o{ BACKUP_PLAN_ITEM : "plan_id cascade"
     STORAGE_ITEM ||--o{ BACKUP_PLAN_ITEM : "storage_item_id cascade"
-    CLASSIFICATION }o--|| BACKUP_PLAN_ITEM : "classification_id nullOnDelete"
-    BACKUP_PLAN }o--|| BACKUP : "plan_id nullOnDelete"
+    CLASSIFICATION |o--o{ BACKUP_PLAN_ITEM : "classification_id nullOnDelete"
+    BACKUP_PLAN |o--o{ BACKUP : "plan_id nullOnDelete"
     SERVER ||--o{ BACKUP : "server_id cascade"
-    USER }o--|| BACKUP : "triggered_by nullOnDelete"
+    USER |o--o{ BACKUP : "triggered_by nullOnDelete"
 ```
 
 ### 2.5 Restore / verification
@@ -143,7 +143,7 @@ erDiagram
 erDiagram
     BACKUP ||--o{ RESTORE : "backup_id RESTRICT"
     SERVER ||--o{ RESTORE : "server_id cascade"
-    SERVER }o--|| RESTORE : "target_server_id nullOnDelete"
+    SERVER |o--o{ RESTORE : "target_server_id nullOnDelete"
     RESTORE ||--o{ DEPLOYMENT : "restore_id cascade"
     SERVER ||--o{ VERIFICATION_RUN : "cascade"
     VERIFICATION_RUN ||--o{ RECOVERY_SCORE : "verification_run_id nullOnDelete"
@@ -151,9 +151,9 @@ erDiagram
     VERIFICATION_RUN ||--o{ VERIFICATION_RUN_APPLICATION : "verification_run_id cascade"
     VERIFICATION_RUN ||--o{ VERIFICATION_RUN_STACK : "cascade"
     VERIFICATION_RUN_STACK ||--o{ VERIFICATION_RUN_APPLICATION : "verification_run_stack_id nullOnDelete"
-    APPLICATION }o--|| VERIFICATION_RUN_APPLICATION : "application_id nullOnDelete"
+    APPLICATION |o--o{ VERIFICATION_RUN_APPLICATION : "application_id nullOnDelete"
     STORAGE_ITEM ||--o{ DISK_LAYOUT_ADVISORY : "cascade"
-    VERIFICATION_RUN }o--|| DISK_LAYOUT_ADVISORY : "last_restore_safety_result_id nullOnDelete"
+    VERIFICATION_RUN |o--o{ DISK_LAYOUT_ADVISORY : "last_restore_safety_result_id nullOnDelete"
 ```
 
 ### 2.6 Deploy / migration
@@ -163,14 +163,14 @@ erDiagram
     RESTORE ||--o{ DEPLOYMENT : "restore_id cascade"
     SERVER ||--o{ COMPOSE_STACK : "server_id cascade"
     SERVER ||--o{ APPLICATION_IDENTITY_PROPOSAL : "server_id cascade"
-    APPLICATION }o--|| APPLICATION_IDENTITY_PROPOSAL : "application_id no onDelete rule"
+    APPLICATION |o--o{ APPLICATION_IDENTITY_PROPOSAL : "application_id no onDelete rule"
 ```
 
 ### 2.7 Cross-cutting (audit)
 
 ```mermaid
 erDiagram
-    USER }o--|| AUDIT_LOG : "user_id nullOnDelete"
+    USER |o--o{ AUDIT_LOG : "user_id nullOnDelete"
     SERVER ||--o{ REPORT : "server_id cascade"
 ```
 
@@ -226,6 +226,7 @@ erDiagram
 | verification_run_apps | verification_run_stack_id | verification_run_stacks | SET NULL | `2026_11_08_000001:29` |
 | application_identity_proposals | server_id | servers | CASCADE | `2026_11_05_000006:16` |
 | application_identity_proposals | application_id | applications | NO ACTION (no `onDelete` rule) | `2026_11_05_000006:17` |
+| compose_stacks | server_id | servers | CASCADE | `2026_11_06_000003:13` (created as backup_exclusions; carried through the 2026_11_06_000005 rename) |
 | audit_logs | user_id | users | SET NULL | `2026_09_16_020416:13` |
 | passkeys (framework) | user_id | users | CASCADE | `2024_01_01_000000_create_passkeys_table.php:16` |
 
@@ -242,14 +243,14 @@ Deleting a `User` cascades to servers, SSH keys, backup destinations (then repos
 | Model | Purpose | Key columns | Relations | Casts / enums | Ownership → policy | Writer |
 |---|---|---|---|---|---|---|
 | Alert | Host/storage alert | server_id, alert_type, storage_item_id, message, context, dedup_key | server, storageItem | alert_type→AlertType, context→array | User→Server→Alert · AlertPolicy | alert evaluator |
-| Application | Discovered containerized app | server_id, slug, name, name_override, container_name, image, image_digest, runtime_env, metadata, compose_project, compose_working_dir, archived_at, backup_excluded_at | server, storageItems | metadata/runtime_env/compose_config_files→array, archived_at/backup_excluded_at→datetime | User→Server→Application · ApplicationPolicy | ServerDiscoveryJob |
+| Application | Discovered containerized app | server_id, slug, name, name_override, container_name, image, image_digest, runtime_env, metadata, compose_project, compose_working_dir, archived_at, backup_excluded_at, compose_service, compose_container_number, identity_key | server, storageItems | metadata/runtime_env/compose_config_files→array, archived_at/backup_excluded_at→datetime | User→Server→Application · ApplicationPolicy | ServerDiscoveryJob |
 | ApplicationIdentityProposal | App-identity matching proposal | server_id, application_id, candidate_application_ids, status, resolved_at | server, application | candidate_application_ids→array, resolved_at→datetime | User→Server→Proposal · no policy | app-identity matching |
 | AuditLog | Immutable audit trail | user_id, action, resource_type, resource_id, resource_label, ip_address, result, context | user | action→AuditAction, result→AuditResult, context→array, created_at→datetime | User (nullable) · no policy | Fortify / action listeners |
 | Backup | One restic backup run | server_id, plan_id, repository_id, status, phase, trigger, triggered_by, snapshot_id, started_at, completed_at, pruned_at, manifest, progress_* | server, plan, repository, triggeredBy, restores | status→BackupStatus, trigger→BackupTrigger, phase→BackupPhase, progress_percent→float, progress_*→integer, manifest→array | User→Server→Backup · BackupPolicy | `Backup::createQueuedRow()` (`app/Models/Backup.php:93`) |
 | BackupDestination | Backup account / endpoint | user_id, name, driver, endpoint, bucket, region, access_key, secret_key, path_prefix, keep_daily/weekly/monthly | user, repositories, backups | access_key/secret_key→encrypted, keep_*→integer | User→BackupDestination · BackupDestinationPolicy | destination provisioner |
 | BackupPlan | Generated, frozen plan snapshot | server_id, previous_plan_id, name, total/required/excluded/review/unknown_size_bytes, generated_at, finalized_at, blocked_reason, schedule_*, verification_* | server, previousPlan, items, backups, backup | size_*→integer, generated_at/finalized_at→datetime, schedule_enabled/verification_enabled→boolean | User→Server→BackupPlan · BackupPlanPolicy | `BackupPlanBuilder::build()` (`app/Services/BackupPlanBuilder.php:44`) |
 | BackupPlanItem | One storage item in a plan | plan_id, storage_item_id, classification_id, policy, included, size_bytes, reason, excludes, deploy_source_path | plan, storageItem, classification | policy→Policy, included→boolean, size_bytes→integer, excludes→array | User→Server→Plan→Item · BackupPlanItemPolicy | `BackupPlanBuilder` (`app/Services/BackupPlanBuilder.php:397`) |
-| BackupRepository | Restic repository instance | backup_destination_id, server_id, path, driver, repository_password, keep_* , initialized_at, last_checked_at, purged_at | destination, server, backups | repository_password→encrypted, keep_*→integer, *_at→datetime | User→Destination→Repository · BackupRepositoryPolicy | boot hook pins driver/endpoint/bucket/region; `recordCheck()` |
+| BackupRepository | Restic repository instance | backup_destination_id, server_id, path, driver, repository_password, keep_* , initialized_at, last_checked_at, purged_at, deleted_at (SoftDeletes) | destination, server, backups | repository_password→encrypted, keep_*→integer, *_at→datetime | User→Server→Repository · BackupRepositoryPolicy | boot hook pins driver/endpoint/bucket/region; `recordCheck()` |
 | Classification | Data nature + tier verdict | storage_item_id, data_nature, tier, confidence, reason, excludes | storageItem, userClassificationCorrections | data_nature→DataNature, tier→Tier, confidence→integer, excludes→array | User→Server→StorageItem→Classification · ClassificationPolicy | classification engine |
 | ComposeStack | Compose stack exclusion marker | server_id, compose_project, compose_working_dir, name_override, excluded_at | server | excluded_at→datetime | User→Server→ComposeStack · no policy | compose naming flow |
 | DailyMetricSnapshot | Daily rollup metrics | server_id, recorded_at, classified_items, unknown_items, unknown/included/excluded_bytes, restores_total/failed, verification_runs_total/failed, avg_rto_seconds, first_backup_seconds | server | recorded_at→datetime, counters→integer | User→Server→Snapshot · no policy | RecordDailyMetricsJob |
@@ -259,8 +260,8 @@ Deleting a `User` cascades to servers, SSH keys, backup destinations (then repos
 | HostFact | Probed host facts | server_id, os, kernel, docker_version, disk_layout, is_proxmox_guest, proxmox_guest_type, proxmox_storage_pools, probed_at | server | disk_layout/proxmox_storage_pools→array, is_proxmox_guest→boolean, proxmox_guest_type→ProxmoxGuestType, probed_at→datetime | User→Server→HostFact · HostFactPolicy | ServerDiscoveryJob |
 | RecoveryScore | Recovery Score result | server_id, verification_run_id, backup_completed_score, db_dump_integrity_score, persistent_volumes_score, derived_excluded_score, restore_safety_score, verified_restore_score, unknown_data_penalty, total, staleness_capped, calculated_at | server, verificationRun | scores→integer, staleness_capped→boolean, calculated_at→datetime | User→Server→Score · RecoveryScorePolicy | `RecoveryScoreCalculator` |
 | Report | Shareable report | server_id, payload, payload_schema_version, stratum_version | server | payload→array, payload_schema_version→integer, stratum_version→string | User→Server→Report · ReportPolicy | report generator |
-| Restore | One restic restore | server_id, backup_id, target_server_id, status, restore_databases, restore_persistent, deploy_after_restore, target_path, include_paths, progress_*, started_at, completed_at | server, backup, targetServer, deployments | status→RestoreStatus, booleans→boolean, progress_percent→float, progress_*→integer, include_paths→array, *_at→datetime | User→Server→Backup→Restore · RestorePolicy | restore dispatch / RestoreRunner |
-| Server | Host endpoint | user_id, name, hostname, ssh_port, ssh_user, ssh_key_id, preferred_backup_destination_id, connection_status, last_scan_error, host_key_fingerprint | user, sshKey, preferredBackupDestination, hostFacts, applications, storageItems, backupPlans, backups, verificationRuns, recoveryScores, diskUsageSnapshots, alerts, metricSnapshots, reports | ssh_port→integer, connection_status→ServerConnectionStatus | User→Server · ServerPolicy | create / reScan (`app/Jobs/ServerDiscoveryJob.php:115`) |
+| Restore | One restic restore | server_id, backup_id, target_server_id, status, restore_databases, restore_persistent, deploy_after_restore, target_path, include_paths, progress_*, started_at, completed_at | server, backup, targetServer, deployments | status→RestoreStatus, booleans→boolean, progress_percent→float, progress_*→integer, include_paths→array, *_at→datetime | User→Server (source) + User→Server (target) · RestorePolicy | restore dispatch / RestoreRunner |
+| Server | Host endpoint | user_id, name, hostname, ssh_port, ssh_user, ssh_key_id, preferred_backup_destination_id, connection_status, last_scan_error, host_key_fingerprint | user, sshKey, preferredBackupDestination, hostFacts, applications, storageItems, backupPlans, backups, verificationRuns, recoveryScores, diskUsageSnapshots, alerts, metricSnapshots, reports | ssh_port→integer, connection_status→ServerConnectionStatus | User→Server · ServerPolicy | ServerDiscoveryJob (`app/Jobs/ServerDiscoveryJob.php:115`) |
 | StorageItem | Discovered mount / volume / disk | server_id, application_id, name, mount_path, host_path, docker_volume_name, backup_policy_declaration, mount_type, size_bytes, size_unresolved_reason, is_tmpfs, is_not_backable, plan_skip, is_stale, mount_scope | server, application, classifications, diskLayoutAdvisories, sizeSnapshots | mount_type→MountType, size_unresolved_reason→SizeUnresolvedReason, size_bytes/file_count→integer, is_*/plan_skip→boolean, stale_since→datetime, mount_scope→string | User→Server→StorageItem · StorageItemPolicy | storage discovery |
 | StorageItemSizeSnapshot | Per-item size measurement | storage_item_id, size_bytes, recorded_at | storageItem | size_bytes→integer, recorded_at→datetime | User→Server→StorageItem→Snapshot · no policy | storage measurement job |
 | User | Account owner | id, name, email | servers, sshKeys, userClassificationCorrections, backupDestinations | email_verified_at→datetime, password→hashed | root · no policy | Fortify registration |
@@ -362,7 +363,7 @@ Enums are the source of truth for the state sets; "writer" is where code persist
 | RUNNING | `BackupRunner` (`app/Services/Backup/BackupRunner.php:528`) | COMPLETED, FAILED, CANCELED | same index; phase progresses DUMPING_DATABASES → STAGING_COMPOSE → BACKING_UP → FINALIZING (`:265`, `:277`, `:283`, `:301`) |
 | COMPLETED | `BackupRunner` (`:332`) | terminal | snapshot restorable |
 | FAILED | `BackupRunner` (`:405`), reaper | terminal | reaped after `backup.reap_threshold_seconds` (follows `max_run_seconds`) |
-| CANCELED | `BackupRunCanceler` (`app/Services/Backup/BackupRunCanceler.php:51`, `:85`) | terminal | checked before dispatch in `RunBackupPlanJob.php:81` |
+| CANCELED | `BackupRunCanceler` (`app/Services/Backup/BackupRunCanceler.php:51`, `:85`) | terminal | the runner's catch preserves an operator cancel (`app/Services/Backup/BackupRunner.php:382`); `RunBackupPlanJob.php:81` re-checks CANCELED after a failed run before flipping FAILED |
 
 **Reaper:** `StaleInFlightBackupReaper` (`app/Services/Backup/StaleInFlightBackupReaper.php:50`) flips stale QUEUED/RUNNING → FAILED so the in-flight index can free up.
 
@@ -406,8 +407,8 @@ No in-flight index exists for advisories.
 
 | State | Who writes it | Meaning |
 |---|---|---|
-| PENDING | column default | row created before / outside the async-scan flow |
-| CONNECTING | `create`/`reScan` before dispatch (`app/Jobs/ServerDiscoveryJob.php:115`) | SSH handshake starting |
+| PENDING | column default | column default; every new server row until the scan job's first write (`database/migrations/2026_09_11_170000_add_connection_status_to_servers_table.php:16`) |
+| CONNECTING | ServerDiscoveryJob at the top of `handle()` (`app/Jobs/ServerDiscoveryJob.php:115`), before the probe | SSH handshake starting |
 | DISCOVERING | `ServerDiscoveryJob.php:121` | between the probe and storage discovery |
 | CONNECTED | `ServerDiscoveryJob.php:146` | SSH reachable, discovery succeeded |
 | FAILED | `failScan()` (`ServerDiscoveryJob.php:244`) | SSH failure; `last_scan_error` populated |
@@ -436,14 +437,14 @@ No status column: lifecycle is timestamp + probe outcome.
 | initialized_at set | `BackupRepository::recordCheck(INITIALIZED)` (`app/Models/BackupRepository.php:125-128`), called at `app/Services/Backup/BackupRunner.php:288` | restic repo found/initialized; last_checked_at stamped |
 | initialized_at cleared | `recordCheck(UNINITIALIZED)` (`app/Models/BackupRepository.php:130-133`) | reachable but no repo yet |
 | FAILED | `recordCheck(FAILED)` (`app/Models/BackupRepository.php:135-137`), `BackupRunner.php:290` | probe failed; phase recorded via `DestinationProbePhase` |
-| purged_at set | `PurgeBackupRepositoryJob.php:137` | repo purged; `isPurged()` (`app/Models/BackupRepository.php:194`) gates restorability |
+| purged_at set | `PurgeBackupRepositoryJob.php:137` | repo purged; `isPurged()` (`app/Models/BackupRepository.php:197`) gates restorability |
 
 ## 7. Invariants & Enforcers
 
 | Invariant | Enforcer (file:line) |
 |---|---|
 | UNKNOWN paths block plan finalization; REGENERATABLE does not | `app/Services/BackupPlanBuilder.php:437-465` (unclassified → `blocked_reason` at `:465`); dispatch guard `app/Services/Backup/BackupRunner.php:163` |
-| Policy is a pure function of `(data_nature, tier)` plus shared-mount / NOT_BACKABLE early steps | `app/Services/BackupPolicyResolver.php:42-90` (match over the pair; NOT_BACKABLE → EXCLUDE at `:86-89`); `app/Services/SharedMountPolicy.php:8-20`; `app/Services/BackupPlanBuilder.php:89` |
+| Policy is a pure function of `(data_nature, tier)` plus shared-mount / NOT_BACKABLE early steps | `app/Services/BackupPolicyResolver.php:42-90` (match over the pair; NOT_BACKABLE → EXCLUDE at `:86-89`); `app/Services/SharedMountPolicy.php:8-20`; `app/Services/BackupPlanBuilder.php:152` |
 | Plans are frozen snapshots | `app/Services/BackupPlanBuilder.php:44-60` — each build `BackupPlan::create()`s a new row and links `previous_plan_id`; existing rows are never mutated to re-plan (`app/Services/PlanDiffService.php:75` walks the chain) |
 | Restores are never in-place | `app/Services/Restore/RestoreRunner.php:102-108` (`buildTargetPath()` → `<base>/<server>/<backup>/<restore>`) used unconditionally at `:373-375` ("always buildTargetPath", P2-13) |
 | One-in-flight is a DB constraint (not an app check) | `database/migrations/2026_10_02_000002_partial_unique_indexes_in_flight_guards.php` (`ux_restores_*`, `ux_verification_runs_server_kind_in_flight`); `database/migrations/2026_11_01_000009_contract_backup_repositories.php:33` (`ux_backups_server_repository_in_flight`) |
@@ -467,4 +468,4 @@ Dropped as **unverifiable in source**: A-2 (a DB data-state claim); C-6 (no lowe
 
 ## 9. Validation
 
-Mermaid blocks (§2.1–§2.7) were validated with a real `mmdc` (mermaid-cli) binary at `/home/mohammad/.nvm/versions/node/v22.17.0/bin/mmdc`, using a puppeteer config with `--no-sandbox`; each block was rendered to SVG with exit 0 and no parse errors. Relationship labels are quoted. Baseline gate results are recorded in `.foreman-report.md`.
+Mermaid blocks (§2.1–§2.7) were validated with a real `mmdc` (mermaid-cli) binary at `/home/mohammad/.nvm/versions/node/v22.17.0/bin/mmdc`, using a puppeteer config with `--no-sandbox`; each block was rendered to SVG with exit 0 and no parse errors. Relationship labels are quoted. Baseline gate results are recorded in `.foreman/reviews/task-1108.md`.

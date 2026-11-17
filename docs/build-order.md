@@ -1128,3 +1128,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-17 task-1107 Two doc residuals: the RunState IN_FLIGHT color row and the config's stale ~25-app docblock
 - 2026-11-17 task-1108 Models & relations developer reference (docs/reference/models-and-relations.md) - docs only
 - 2026-11-17 task-1109 Docs index lists docs/reference/models-and-relations.md (umbrella review S1)
+- 2026-11-18 task-1110 Apply the models-doc audit corrections to docs/reference/models-and-relations.md - docs only
