@@ -330,7 +330,7 @@ A confidence number never changes behavior; only a rule match promotes a tier. U
 
 ### 5.3 CHECK-constrained columns
 
-`app/Support/Database/EnumCheckConstraints::constrained()` (`:59-94`) is the canonical list; constraints were first added by `2026_09_30_000001_harden_domain_schema.php:62` (`EnumCheckConstraints::add()`), refreshed for new cases by the migrations below.
+`app/Support/Database/EnumCheckConstraints::constrained()` (`:59-90`) is the canonical list; constraints were first added by `2026_09_30_000001_harden_domain_schema.php:62` (`EnumCheckConstraints::add()`), refreshed for new cases by the migrations below.
 
 | Table | Column | Enum | Declared / refreshed by |
 |---|---|---|---|
@@ -349,7 +349,7 @@ A confidence number never changes behavior; only a rule match promotes a tier. U
 | deployments | status | DeploymentStatus | `2026_10_26_000001:28`; SKIPPED refresh `2026_11_15_000000:16` |
 | deployments | phase | DeploymentPhase | `2026_10_26_000001:28` |
 
-**Spec drift:** the map also carries a dead `classification_rules` entry (`app/Support/Database/EnumCheckConstraints.php:59`) for a table dropped by `2026_10_02_000001_drop_classification_rules_table.php` — see §8.
+**Spec drift:** the map also carries a dead `classification_rules` entry (`app/Support/Database/EnumCheckConstraints.php:59`) for a table dropped by `2026_10_02_000001_drop_classification_rules_table.php` — see §8. **Fixed 2026-11-18:** the entry was deleted; the map now matches the table exactly.
 
 ## 6. Lifecycle & State Machines
 
@@ -460,7 +460,7 @@ Fresh re-check of every audit lead against current source on 2026-11-17. **A-3 i
 
 **Spec drift:** `AGENTS.md:54-55` lists four `data_nature` values (`PERSISTENT / REGENERATABLE / DERIVED / UNRESOLVED`) but the enum has five — `DataNature::NOT_BACKABLE` (`app/Enums/DataNature.php:10`); `docs/architecture.md:194` agrees with the enum. **Fixed 2026-11-18:** the list now carries all five values in enum order.
 
-**Spec drift:** dead `classification_rules` entry in `app/Support/Database/EnumCheckConstraints.php:59` (table dropped by `database/migrations/2026_10_02_000001_drop_classification_rules_table.php`).
+**Spec drift:** dead `classification_rules` entry in `app/Support/Database/EnumCheckConstraints.php:59` (table dropped by `database/migrations/2026_10_02_000001_drop_classification_rules_table.php`). **Fixed 2026-11-18:** the entry was deleted from `constrained()`.
 
 Dropped as **fixed** (verifying source): A-1 `config/classification_rules.php` exists (251 lines) and is consumed at `app/Providers/AppServiceProvider.php:105`; B-1 `docs/verification-model.md:105` settles the plan-covered denominator; B-2 `docs/verification-model.md:86` branches on the advisory's mirrored `proxmox_guest_type`; F-2 amendment `docs/adr/0001-orphan-reaper-and-create-queued-before-dispatch.md:138-145` names `app/Services/Reaping/InFlightReaper.php`; F-7 `docs/ui-foundations.md:86` and `:91`; F-8 `docs/roadmap.md:38` points at "Deliberately deferred"; P2-1 `app/Services/Backup/BackupRunner.php:606-630` records REQUIRED items with no measured host_path as explicit skips; P2-14 no `DiskLayoutAdvisory::first()` exists in `app/` (only the `whereHas` at `app/Services/Verification/RestoreTestRunner.php:1563`).
 

@@ -56,10 +56,6 @@ final class EnumCheckConstraints
     public static function constrained(): array
     {
         return [
-            'classification_rules' => [
-                ['column' => 'data_nature', 'enum' => DataNature::class],
-                ['column' => 'tier', 'enum' => Tier::class],
-            ],
             'classifications' => [
                 ['column' => 'data_nature', 'enum' => DataNature::class],
                 ['column' => 'tier', 'enum' => Tier::class],

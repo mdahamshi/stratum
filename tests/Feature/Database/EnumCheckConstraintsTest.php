@@ -64,7 +64,6 @@ test('the shipped migration delegates to the helper instead of keeping a private
 
 test('the helper constrains the domain tables and columns the shipped migration installs', function (): void {
     $expected = [
-        'classification_rules' => ['data_nature', 'tier'],
         'classifications' => ['data_nature', 'tier'],
         'backup_plan_items' => ['policy'],
         'user_classification_corrections' => ['data_nature', 'original_tier'],
@@ -82,8 +81,8 @@ test('the helper constrains the domain tables and columns the shipped migration 
     );
 
     expect($actual)->toBe($expected)
-        ->and(EnumCheckConstraints::constrained())->toHaveCount(10)
-        ->and(array_sum(array_map('count', $expected)))->toBe(16);
+        ->and(EnumCheckConstraints::constrained())->toHaveCount(9)
+        ->and(array_sum(array_map('count', $expected)))->toBe(14);
 });
 
 test('every constrained column gets one named check constraint', function (): void {
