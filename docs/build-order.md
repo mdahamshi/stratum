@@ -1136,3 +1136,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1115 Full VitePress IA: sidebar sections and Draft-callout stub pages
 - 2026-11-18 task-1116 Start Here: real first-pass content (what/prereqs/install/quick start)
 - 2026-11-18 task-1117 Concepts: real first-pass content (nature/tier, resolution order, policy matrix)
+- 2026-11-18 task-1118 Trust & Recovery: real first-pass content (Recovery Score, staleness cap, restore-safety)
