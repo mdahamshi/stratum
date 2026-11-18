@@ -102,6 +102,19 @@ If a task seems to require one of these, flag it instead of implementing it.
 
 The three gates (pint, phpstan, pest) run on every task; machine-specific gate-binary rules and the domain-testing requirements live in `.ai/rules/general.md`; per-path code conventions (Livewire, Form Requests, enums, services, queues, factories) live in `.ai/rules/laravel.md`, loaded by glob.
 
+## Documentation site
+
+`site/` is the user-facing documentation (VitePress). Spec docs in `docs/` stay frozen -
+they are summarized or linked there, never copied (duplicated docs drift).
+
+- A task that changes anything the site documents (flows, buttons, defaults, schedules,
+  queues, new user-visible features) updates the affected `site/` pages in the same task -
+  behavior and its claim sites are one change.
+- Every user-facing claim on a site page carries file:line evidence verified against live
+  code; unsure -> TODO callout, never a guess.
+- If an affected page is still a `Draft` stub, update its callout to name the new
+  verification need - never force-write stub content.
+
 ## Agent skills
 
 ### Issue tracker
