@@ -1149,3 +1149,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1128 Fix the CONNECTING/DISCOVERING state-machine compression in quick-start.md
 - 2026-11-18 task-1129 Using Stratum — connection arc: ssh-keys, servers-and-discovery, classification-review
 - 2026-11-18 task-1130 Using Stratum — backup arc: plans-and-finalization, storage-and-repositories, schedules-and-retention
+- 2026-11-18 task-1131 Using Stratum — restore/ops arc: restore, restore-file-browser, migration-helper, alerts

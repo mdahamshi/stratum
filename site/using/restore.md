@@ -1,7 +1,54 @@
 # Restore
 
-::: warning Draft
-Stub — content not written yet. Verify against `docs/backup-model.md` §4 (selective
-restore, always into a fresh location, `RestoreRunner`, `RestoreStatus`) and the purge
-cutoff / `Backup::scopeRestorable()` behaviour before writing the restore overview.
-:::
+Restore copies data out of a restic snapshot into a **fresh directory alongside the original** — never on top of it. Restores are never in-place (architecture rule 9, `docs/architecture.md`); each run lands under `config('restore.base_dir')` (`RESTORE_BASE_DIR`, default `/var/tmp/stratum/restores`) in a collision-proof directory keyed by the target (`config/restore.php:10-11`).
+
+## What you can restore
+
+The restore wizard offers three component presets — database, persistent files, or both (`docs/backup-model.md:222-223`):
+
+- **Database only** — restores the captured `pg_dump`/`mysqldump` directory; the compose staging dir is excluded.
+- **Persistent only** — restores all snapshot paths except the dump dir; the compose staging dir rides along automatically.
+- **Both** — restores everything (empty include list).
+
+**"Cache" is greyed out, not merely unchecked** — excluded data was never a restore option (`docs/backup-model.md:225`). This matters for the Proxmox restore-safety conversation: excluded cache paths must be recreated empty on the target, not expected to reappear from the snapshot.
+
+## Purge cutoff
+
+If a repository has been purged (`purged_at` set), backups completed at or before `purged_at` are hidden from the restore and migration pickers — they are not restorable. A backup completed after the purge stays restorable (`docs/backup-model.md:219`).
+
+## Explicit path selection (`include_paths`)
+
+Instead of a component preset you can restore exactly the paths you choose, via `Restore.include_paths` (nullable JSON array, `app/Models/Restore.php:27`). Behavior (`docs/backup-model.md:229-246`):
+
+- `null` (default) → component-preset behavior, byte-identical.
+- `[]` (empty array) → `InvalidArgumentException` — selecting nothing is an error, never "restore everything".
+- Non-null, non-empty → every path is validated **against the snapshot**, not the user string: it must be absolute, contain no `..` segments, and exist as a listed node (proven via a `ResticWrapper::listDirectory` probe on the path's parent). Rejected paths throw `InvalidArgumentException` listing every rejected path — never best-effort; a listing that cannot run propagates and fails the row. Paths are deduplicated and capped at `restore.browse_max_selected` (default 50, `config/restore.php:172`); over-cap lists are rejected.
+- Glob metacharacters (`* ? [ ] \`) in each path are backslash-escaped before shell-quoting so restic receives the literal path — proven live against `restic/restic:0.19.1` (`docs/backup-model.md:241`).
+- The target is always `RestoreRunner::buildTargetPath()` — a user-supplied `target_path` is never used (P2-13), so path selection never changes where data lands (`docs/backup-model.md:242`).
+- `include_paths_count` goes into the `restore.run` audit context on both SUCCESS and FAILURE — count only, no paths, no secrets (`docs/backup-model.md:243`).
+
+## Fresh target, no leftovers
+
+A FAILED run never leaves its partial tree behind: `RestoreRunner`'s teardown removes the target tree (`App\Services\Restore\RestoreTreeRetention`), because a partial copy of a whole snapshot can never be delivered (`docs/backup-model.md:227`). A COMPLETED run keeps its target — that tree is the delivered data.
+
+The only retention window, `restore.scratch_failed_retention_days` (default 7, `config/restore.php:32`), applies to a failed **verified restore test**'s scratch tree, kept for inspection and reaped by `ScratchRetentionSweeper`. It never keeps a failed restore's target.
+
+Before writing anything, the restore checks free space on the base dir against the snapshot size plus `restore.min_free_bytes` (default 2 GiB, `config/restore.php:87`). v1 limitation: this gate covers full-snapshot restores only (`include_paths === null`); path-selected restores are not size-gated (`config/restore.php:82-85`).
+
+## Verified restore test
+
+A restore can be followed by a verified restore test: the persistent volumes plus captured compose files and `.env` launch in an isolated scratch environment (unique `stratum-verify-<server id>-<run id>-<project slug>` slug, no `container_name` overrides, no published ports, internal-only network, scratch volumes, per-service memory/CPU caps) (`docs/verification-model.md:10-16`). The run passes only when every service with a healthcheck is healthy and no service exits non-zero (`docs/verification-model.md:22`). See [Restore-safety (Proxmox VM vs LXC)](../trust/restore-safety) for the VM/LXC restore-safety branch that scores alongside it (`docs/verification-model.md:82-98`).
+
+## How it runs
+
+The Restore wizard dispatches `RunRestoreJob` (`app/Jobs/RunRestoreJob.php:26`), which flips QUEUED → RUNNING, reaps stranded in-flight rows via `StaleInFlightRestoreReaper`, then hands off to `RestoreRunner` (`app/Services/Restore/RestoreRunner.php`). `RunRestoreJob` runs on the `restore` queue with a 7200s wall-clock ceiling and one attempt (`app/Jobs/RunRestoreJob.php:30-41`).
+
+Restore statuses: `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, `CANCELED` (`app/Enums/RestoreStatus.php:7-11`).
+
+## Links
+
+- `docs/backup-model.md` §4 (restore), §4.1 (include_paths mode)
+- `docs/verification-model.md` §1 (verified restore test), §3 (restore-safety)
+- `config/restore.php` (`base_dir`, `scratch_failed_retention_days`, `min_free_bytes`, `browse_max_selected`)
+- `app/Jobs/RunRestoreJob.php`, `app/Services/Restore/RestoreRunner.php`, `app/Enums/RestoreStatus.php`, `app/Models/Restore.php`
+- [Restore-safety (Proxmox VM vs LXC)](../trust/restore-safety)
