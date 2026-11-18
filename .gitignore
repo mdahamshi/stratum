@@ -92,3 +92,5 @@ id_rsa*
 /site/node_modules/
 /site/.vitepress/cache/
 /site/.vitepress/dist/
+
+/site/reference/curated-rules.md
