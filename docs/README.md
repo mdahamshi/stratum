@@ -14,5 +14,8 @@ product's actual IP, namely the six frozen spec docs (`architecture.md`, `classi
 | [`storvanta-site-identity.md`](./storvanta-site-identity.md) | Brand identity: palette, logo, voice, product tokens — NON-FROZEN, marketing-facing | any UI/theme/brand-color work or website/doc-site work |
 | [`storvanta-website-copy.md`](./storvanta-website-copy.md) | Launch-scoped website copy — not identity, not spec | any guest-facing landing/site copy work |
 | [`reference/models-and-relations.md`](./reference/models-and-relations.md) | Model-layer reference: 28 models + 1 concern trait, 32 enums with exact cases, every migration-level FK with ON DELETE, CHECK-constrained columns, lifecycle state machines, invariants with file:line enforcers, open spec drift | Models, migrations, enums, policies, FK/plan/restore behavior |
+
+- **User-facing docs site:** `site/` - VitePress; run `npm run docs:dev` inside `site/` (production build: `npm run docs:build`).
+
 If a task needs a design decision none of these cover, stop and ask rather than inventing
 one — see `AGENTS.md` at the repo root for the coding rules derived from these docs.
