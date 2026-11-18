@@ -25,7 +25,7 @@ Fill in:
 - SSH key — pick `default` (or any registered key)
 - Connect — the **Connect & Save** button runs `save()` (`:309`, `:190`)
 
-What happens next: the **Connect & Save** action builds a transient unsaved `Server` from what you typed and runs it through `HostConnectionTester::test()` (`resources/views/pages/servers/⚡create.blade.php:206`), which executes the remote command `true` over SSH (`app/Services/HostConnectionTester.php:39`). If the check passes, `ServerDiscoveryJob` is dispatched to a Horizon worker (`resources/views/pages/servers/⚡create.blade.php:231`). The server lands in `CONNECTING` until the scan finishes (`docs/roadmap.md:333-334`).
+What happens next: the **Connect & Save** action builds a transient unsaved `Server` from what you typed and runs it through `HostConnectionTester::test()` (`resources/views/pages/servers/⚡create.blade.php:206`), which executes the remote command `true` over SSH (`app/Services/HostConnectionTester.php:39`). If the check passes, `ServerDiscoveryJob` is dispatched to a Horizon worker (`resources/views/pages/servers/⚡create.blade.php:231`). The job pins the server to `CONNECTING` and clears `last_scan_error` (`app/Jobs/ServerDiscoveryJob.php:114-117`), runs the connection probe (`:119`), then pins `DISCOVERING` (`:121`) and runs the storage discovery sweep (`:123`), classification (`:126`), and — when paths were classified — the plan build (`:133-135`).
 
 ::: tip Next
 [Review classifications →](#3-classify-what-the-scan-found)
