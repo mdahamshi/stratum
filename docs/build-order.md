@@ -1141,3 +1141,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1120 Rewrite site/index.md as the real home landing (drop the placeholder claim)
 - 2026-11-18 task-1121 True up drifted line cites across six site pages (claims unchanged)
 - 2026-11-18 task-1122 Relabel the generated rules header: Apps -> App keys
+- 2026-11-18 task-1123 Paraphrase the two near-verbatim spec borrowings in the trust pages

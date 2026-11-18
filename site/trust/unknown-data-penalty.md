@@ -12,7 +12,7 @@ Subtract 1 point per 5% of the plan's covered bytes still classified `UNKNOWN`, 
 
 ## Why the denominator is "covered bytes"
 
-Because the denominator is what the plan covers rather than total host storage, the penalty is conservative: when the plan covers only a subset of the host, the UNKNOWN share is measured against a smaller base, so the score lands on the lower side. A host-storage measurement is deferred post-release (`docs/verification-model.md` §4).
+The penalty measures `UNKNOWN` bytes against the plan's covered bytes, not all host storage - so the smaller the covered base, the larger the UNKNOWN share reads, and the score errs low. Measuring against full host storage is deferred post-release (`docs/verification-model.md` §4).
 
 ## See also
 

@@ -2,7 +2,7 @@
 
 ## Rule
 
-If the verified restore test hasn't passed within 2× the scheduled test interval (or has never run), cap the total score at 50 regardless of every other component. A green checksum with no boot test should never read as "safe."
+When the latest passed verified-restore test is older than twice the scheduled test interval - or no test has ever passed - the total score is capped at 50 no matter how well every other component scores. A clean checksum alone must never read as "safe."
 
 - Spec: `docs/verification-model.md` §4.
 - Code: `RecoveryScoreCalculator::checkStalenessCap` (`app/Services/Verification/RecoveryScoreCalculator.php:474-489`); multiplier from `config/verification.php` (`staleness_multiplier` default 2, line 25; `restore_test_interval_minutes` default 10080, line 16). Window computed via `VerificationCadence::stalenessWindowMinutes` (`app/Services/Verification/VerificationCadence.php:26-30`).
