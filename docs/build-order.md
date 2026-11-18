@@ -1143,3 +1143,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1122 Relabel the generated rules header: Apps -> App keys
 - 2026-11-18 task-1123 Paraphrase the two near-verbatim spec borrowings in the trust pages
 - 2026-11-18 task-1124 Link the docs site from docs/README.md
+- 2026-11-18 task-1125 Trim the home landing to own-word summary (drop the near-verbatim echo)
