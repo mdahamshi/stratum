@@ -6,8 +6,8 @@ This check exists because an excluded disk is not recreated from an empty state 
 
 The check branches on the advisory's `proxmox_guest_type` field (mirrored host fact, `app/Models/DiskLayoutAdvisory.php:18,32,81`; `app/Models/HostFact.php:21,34,59`):
 
-- **VM** (`ProxmoxGuestType::VM`): pass = no excluded path leaked into the restored tree **AND** the stack's application service health check passed. Code: `RestoreSafetyChecker::evaluateVm` (`app/Services/Verification/RestoreSafetyChecker.php:58-72`).
-- **LXC** (`ProxmoxGuestType::LXC`): pass = no excluded path leaked into the restored tree **AND** the mount outcome is `SURVIVED` or `RECREATED_PER_PROCEDURE`. Mount absent + unhealthy = `SILENTLY_WIPED`. Code: `RestoreSafetyChecker::evaluateLxc` (`app/Services/Verification/RestoreSafetyChecker.php:74-95`).
+- **VM** (`ProxmoxGuestType::VM`): pass = no excluded path leaked into the restored tree **AND** the stack's application service health check passed. Code: `RestoreSafetyChecker::evaluateVm` (`app/Services/Verification/RestoreSafetyChecker.php:54-71`).
+- **LXC** (`ProxmoxGuestType::LXC`): pass = no excluded path leaked into the restored tree **AND** the mount outcome is `SURVIVED` or `RECREATED_PER_PROCEDURE`. Mount absent + unhealthy = `SILENTLY_WIPED`. Code: `RestoreSafetyChecker::evaluateLxc` (`app/Services/Verification/RestoreSafetyChecker.php:73-107`).
 
 ## Outcomes
 
@@ -17,7 +17,7 @@ The check branches on the advisory's `proxmox_guest_type` field (mirrored host f
 
 ## Persisted hook
 
-`DiskLayoutAdvisory.last_restore_safety_result_id` is the persisted hook the score reads (`docs/verification-model.md` §3; `app/Models/DiskLayoutAdvisory.php`). The Recovery Score's restore-safety component is `10` when the run passed, else `0` (or `null`/folded when no escalated advisory). Code: `RecoveryScoreCalculator::restoreSafetyScore` (`app/Services/Verification/RecoveryScoreCalculator.php:186-205`).
+`DiskLayoutAdvisory.last_restore_safety_result_id` is the persisted hook the score reads (`docs/verification-model.md` §3; `app/Models/DiskLayoutAdvisory.php`). The Recovery Score's restore-safety component is `10` when the run passed, else `0` (or `null`/folded when no escalated advisory). Code: `RecoveryScoreCalculator::restoreSafetyScore` (`app/Services/Verification/RecoveryScoreCalculator.php:181-205`).
 
 ## See also
 

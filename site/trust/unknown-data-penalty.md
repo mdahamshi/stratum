@@ -5,7 +5,7 @@
 Subtract 1 point per 5% of the plan's covered bytes still classified `UNKNOWN`, capped at −15. The numerator is the plan's UNKNOWN bytes (`unknown_size_bytes`); the denominator is the plan's covered bytes (`total_size_bytes`).
 
 - Spec: `docs/verification-model.md` §4.
-- Code: `RecoveryScoreCalculator::calculateUnknownDataPenalty` (`app/Services/Verification/RecoveryScoreCalculator.php:488-503`):
+- Code: `RecoveryScoreCalculator::calculateUnknownDataPenalty` (`app/Services/Verification/RecoveryScoreCalculator.php:491-508`):
   - `$percent = ($unknownSize / $totalSize) * 100;`
   - `$penalty = min(15, floor($percent / 5));`
   - Returns 0 when `totalSize <= 0` or plan is null.

@@ -1139,3 +1139,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1118 Trust & Recovery: real first-pass content (Recovery Score, staleness cap, restore-safety)
 - 2026-11-18 task-1119 Known limitations (v0.1): audit §G re-verified live + deferred non-features
 - 2026-11-18 task-1120 Rewrite site/index.md as the real home landing (drop the placeholder claim)
+- 2026-11-18 task-1121 True up drifted line cites across six site pages (claims unchanged)

@@ -13,11 +13,11 @@ The Recovery Score is the product's core trust mechanism: one number (0–100) s
 | Restore-safety procedure verified | 10 | See [Restore-safety](./restore-safety.md) | Proxmox guests with an escalated cache path |
 | Verified restore test passed | 20 | Every subject unit's stack boot and service health checks passed within the test-schedule window | all |
 
-Sums to 100 before the modifiers in [The staleness cap](./staleness-cap.md) and [The unknown-data penalty](./unknown-data-penalty.md). Source: `docs/verification-model.md` §2; weights in code `app/Services/Verification/RecoveryScoreCalculator.php` (20 at `backupCompletedScore` line 78, 20 at `dbDumpIntegrityScore` return, 20 at `persistentVolumesScore`, 10 at `derivedExcludedScore`, 10 at `restoreSafetyScore`, 20+folded at `verifiedRestoreScore`).
+Sums to 100 before the modifiers in [The staleness cap](./staleness-cap.md) and [The unknown-data penalty](./unknown-data-penalty.md). Source: `docs/verification-model.md` §2; weights in code `app/Services/Verification/RecoveryScoreCalculator.php` (20 at `backupCompletedScore` line 62, 20 at `dbDumpIntegrityScore` return line 94, 20 at `persistentVolumesScore`, 10 at `derivedExcludedScore`, 10 at `restoreSafetyScore`, 20+folded at `verifiedRestoreScore`).
 
 ## Weight fold-back
 
-When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100. Implemented in `calculateFoldedWeight` (`RecoveryScoreCalculator.php:496-518`).
+When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path) or DB dump integrity (no detected DB) — its weight folds into "verified restore test passed" (10 and 20 points respectively) so the denominator stays 100. Implemented in `calculateFoldedWeight` (`RecoveryScoreCalculator.php:515-532`).
 
 ## Modifiers (applied after the weighted sum)
 

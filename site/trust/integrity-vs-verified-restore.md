@@ -17,8 +17,8 @@ A backup that checksums clean is not the same thing as a backup that actually bo
 
 ## How they roll into the score
 
-- **Backup completed** (20) — latest completed restic backup succeeded (`app/Services/Verification/RecoveryScoreCalculator.php:78-84`).
-- **Verified restore test passed** (20) — every subject unit's stack boot and service health checks passed within the test-schedule window (`docs/verification-model.md` §2; `RecoveryScoreCalculator.php:240-260`).
+- **Backup completed** (20) — latest completed restic backup succeeded (`app/Services/Verification/RecoveryScoreCalculator.php:60-63`).
+- **Verified restore test passed** (20) — every subject unit's stack boot and service health checks passed within the test-schedule window (`docs/verification-model.md` §2; `RecoveryScoreCalculator.php:223-247`).
 
 ## See also
 
