@@ -13,5 +13,7 @@
   "compose_config": "mkdir -p /tmp/opencode/gates && sed '/^    exclude_from_hc:/d' docker-compose.yml > /tmp/opencode/gates/compose-main.yml && docker compose --project-directory . -f /tmp/opencode/gates/compose-main.yml --env-file .env.example config --quiet",
   "compose_config_prod": "mkdir -p /tmp/opencode/gates && sed '/^    exclude_from_hc:/d' docker-compose.prod.yml > /tmp/opencode/gates/compose-prod.yml && docker compose --project-directory . -f /tmp/opencode/gates/compose-prod.yml --env-file .env.example config --quiet",
   "compose_config_local": "mkdir -p /tmp/opencode/gates && sed '/^    exclude_from_hc:/d' docker-compose.yml > /tmp/opencode/gates/compose-main.yml && sed '/^    exclude_from_hc:/d' docker-compose.override.yml > /tmp/opencode/gates/compose-override.yml && docker compose --project-directory . -f /tmp/opencode/gates/compose-main.yml -f /tmp/opencode/gates/compose-override.yml --env-file .env.example config --quiet",
-  "restic_binary": "docker build -q -t stratum:latest . && docker run --rm --entrypoint sh stratum:latest -c 'restic version' | grep -F 'restic 0.19.1'"
+  "restic_binary": "docker build -q -t stratum:latest . && docker run --rm --entrypoint sh stratum:latest -c 'restic version' | grep -F 'restic 0.19.1'",
+  "compose_config_docs": "docker compose --project-directory . -f docker-compose.docs.yml config --quiet",
+  "docs_image": "docker build -q -t stratum-docs:gate -f site/Dockerfile . && docker run --rm --entrypoint /bin/sh stratum-docs:gate -c 'nginx && wget -q --spider http://127.0.0.1/'"
 }

@@ -1145,3 +1145,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1124 Link the docs site from docs/README.md
 - 2026-11-18 task-1125 Trim the home landing to own-word summary (drop the near-verbatim echo)
 - 2026-11-18 task-1126 Record the docs-site claim-site doctrine (AGENTS.md + NOTES.md + foreman master.md)
+- 2026-11-18 task-1127 Docs-site deploy infra: site/Dockerfile + docker-compose.docs.yml + two gate keys + runbook section

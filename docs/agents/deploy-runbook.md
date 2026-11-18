@@ -55,6 +55,16 @@ Coolify redeploys a previous SHA tag. The `docker-build-push.sh` script pushes b
 
 In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` is referenced, never `:latest`.
 
+## Docs site (VitePress)
+
+- **Resource type:** Coolify **Docker Compose** resource pointing at `docker-compose.docs.yml` in the repo.
+- **Build:** build-on-host (no GHCR/Jenkins path). Coolify runs `docker compose build` on the host using `site/Dockerfile`.
+- **Domain:** configured externally in the Coolify UI on the `docs` service (same wildcard-server note as existing note 6 — a domain/wildcard must be configured for routing to work).
+- **Routing:** Coolify's proxy routes the externally-set domain to internal port 80 on the `docs` service. No published ports in the compose file.
+- **Environment:** zero env vars required (no `SERVICE_*` generation, no app secrets).
+- **Trigger:** webhook/auto-deploy is the operator's Coolify-side choice; no repo-side deploy wiring.
+- **Rollback:** redeploy. Build-on-host has no SHA tags; content lives in git history — redeploy the desired commit/ref from Coolify.
+
 ## 15g — Operator Setup Items
 
 | Item | Description | Source |
@@ -69,6 +79,7 @@ In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` 
 | Component | Role | Queues / Schedules |
 |---|---|---|
 | **app** | php-fpm + nginx | — |
+| **docs** | nginx (VitePress static site) | — |
 | **horizon** | Queue worker | `default`, `discovery`, `backup`, `restore`, `cleanup`, `verification` |
 | **scheduler** | Scheduled tasks | `schedule:work` |
 | **postgres** | Primary data store | — |
