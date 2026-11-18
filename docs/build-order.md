@@ -1152,3 +1152,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1131 Using Stratum — restore/ops arc: restore, restore-file-browser, migration-helper, alerts
 - 2026-11-18 task-1132 Advanced Guides: docker, storage-policies, proxmox-disk-layout-advisor, coolify-dokploy
 - 2026-11-18 task-1133 Reference: config-and-env, enums, queues-and-supervisors, audit-log
+- 2026-11-18 task-1134 Contributing/Architecture — domain-execution: models-and-relations, server-executor, job-queue-topology
