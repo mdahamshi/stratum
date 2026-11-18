@@ -1133,3 +1133,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1112 Delete the dead classification_rules entry from EnumCheckConstraints' constrained() map
 - 2026-11-18 task-1113 Scaffold VitePress in site/ with pinned toolchain and docs_build gate key
 - 2026-11-18 task-1114 Build-time curated-rules generator in site/ (never hand-copied)
+- 2026-11-18 task-1115 Full VitePress IA: sidebar sections and Draft-callout stub pages
