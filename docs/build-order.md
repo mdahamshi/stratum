@@ -1131,3 +1131,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1110 Apply the models-doc audit corrections to docs/reference/models-and-relations.md - docs only
 - 2026-11-18 task-1111 AGENTS.md rule 4 lists all five data_nature values - docs only
 - 2026-11-18 task-1112 Delete the dead classification_rules entry from EnumCheckConstraints' constrained() map
+- 2026-11-18 task-1113 Scaffold VitePress in site/ with pinned toolchain and docs_build gate key

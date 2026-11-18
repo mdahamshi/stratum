@@ -89,3 +89,6 @@ id_rsa*
 /graphify-out/.graphify_labels.json.sig
 /graphify-out/.graphify_chunklist_*.json
 /graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
+/site/node_modules/
+/site/.vitepress/cache/
+/site/.vitepress/dist/
