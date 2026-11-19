@@ -12,8 +12,8 @@
 - The spec states this is recorded via a batched `stat -Lc '%F|%n'` probe (GNU coreutils), parsed on the Laravel side — never on the target host (AGENTS.md rule 2) — and stored on the `StorageItem` (`docs/classification-model.md` §0.1, line 25).
 - Live discovery code issues `stat -Lc '%F|%n'` for batched and single paths via the executor (`app/Services/StorageDiscoveryService.php:168-178`: `BATCHED_FILE_TYPE_COMMAND` / `FILE_TYPE_COMMAND`), consistent with the "stat on the Laravel side" host-fact model.
 
-::: info TODO — discovery parse/write path
-I did not trace the exact parsing of the `stat -Lc '%F|%n'` output into `StorageItem.is_not_backable` within this task. The authoritative classification and planner behavior below is evidenced; the discovery-to-field mapping should be confirmed in the discovery parsing/population code (see `app/Services/StorageDiscoveryService.php` around file-type probing) when documenting implementation internals.
+::: info Verification pending — discovery parse/write path
+The parsing of the `stat -Lc '%F|%n'` output into `StorageItem.is_not_backable` is not yet documented on this page. The authoritative classification and planner behavior below is evidenced; confirm the discovery-to-field mapping in the discovery parsing/population code (see `app/Services/StorageDiscoveryService.php` around file-type probing) before documenting implementation internals.
 :::
 
 ## Classification behavior (step 0, highest-precedence EXPLICIT)

@@ -7,8 +7,8 @@ A **shared mount** is a storage item whose bytes live on another host (e.g. NFS/
 - `docs/classification-model.md` §2.1 describes `mount_scope` detection during discovery from `findmnt` fstype: network/remote types such as `nfs`, `nfs4`, `cifs`, `smb2`/`smb3`, `9p`, `virtiofs`, `fuse.sshfs` → `shared_remote`; the exporting host's own dataset stays `local`. Like `is_tmpfs`, `mount_scope` does not set `data_nature` or `tier` by itself (`docs/classification-model.md` §2.1, lines 143–145).
 - `mount_scope` is stored on `StorageItem` and read by the planner/resolver as a host fact (`app/Services/SharedMountPolicyResolver.php:58-60`, `app/Services/BackupPlanBuilder.php:79-82,165-166`).
 
-::: info TODO — discovery implementation detail
-The exact `findmnt`/fstype parsing that populates `mount_scope` (and the "failed/empty findmnt fails the scan" behavior stated in the spec) lives in the discovery layer and was not fully traced in this task; spec reference: `docs/classification-model.md` §2.1. `SharedMountPolicyResolver` consumes the planned server's `HostFact.disk_layout['findmnt']` via `MountSourceResolver` (`app/Services/SharedMountPolicyResolver.php:51-56,66-67`).
+::: info Verification pending — discovery implementation detail
+The exact `findmnt`/fstype parsing that populates `mount_scope` (and the "failed/empty findmnt fails the scan" behavior stated in the spec) lives in the discovery layer and is not documented on this page; spec reference: `docs/classification-model.md` §2.1. `SharedMountPolicyResolver` consumes the planned server's `HostFact.disk_layout['findmnt']` via `MountSourceResolver` (`app/Services/SharedMountPolicyResolver.php:51-56,66-67`).
 :::
 
 ## Planner behavior (verified)

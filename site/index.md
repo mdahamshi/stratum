@@ -1,6 +1,6 @@
 # Stratum
 
-Stratum classifies every path on your servers before backing anything up, then proves each restore actually works and scores it - so what you sell is the verified recovery, not a smaller backup. The full picture: [What is Stratum](/start/what-is-stratum).
+Stratum classifies every path on your servers before backing anything up, then proves each restore actually works and scores it - so the number you can trust is verified recovery, not a smaller backup. The full picture: [What is Stratum](/start/what-is-stratum).
 
 ## How the pipeline fits together
 

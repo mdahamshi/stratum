@@ -39,7 +39,7 @@ Columns: `id`, `user_id` (nullable), `action`, `resource_type`, `resource_id` (n
 | Repository | REPOSITORY_PURGE, REPOSITORY_DELETE, REPOSITORY_PASSWORD_REVEAL, REPOSITORY_RETENTION_UPDATE |
 | Auth | AUTH_LOGIN, AUTH_LOGOUT, AUTH_LOGIN_FAILED, AUTH_LOCKOUT |
 
-Source: [`app/Enums/AuditAction.php`](https://git.l/mdahamshi/stratum/src/branch/main/app/Enums/AuditAction.php:7-61) (read this session). Each case carries a `label()` (`:63-101`) and a dot-separated string value (e.g. `SERVER_CREATE = 'server.create'`).
+Source: [`app/Enums/AuditAction.php`](https://git.l/mdahamshi/stratum/src/branch/main/app/Enums/AuditAction.php:7-61) (read at the time of writing). Each case carries a `label()` (`:63-101`) and a dot-separated string value (e.g. `SERVER_CREATE = 'server.create'`).
 
 Note on job-outcome events: `BACKUP_RUN`, `RESTORE_RUN`, `VERIFICATION_RUN` (and `MIGRATION_RUN` at dispatch) are recorded by the runner/job that writes the terminal status row — distinct from the `*.create` / `verification.run_now` request events recorded by the Livewire action (`app/Enums/AuditAction.php:20-25`).
 

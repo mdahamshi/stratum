@@ -1,6 +1,6 @@
 # File browser & selective restore
 
-Browse a restic snapshot's file tree one directory at a time, pick the paths you want, and restore only those into the fresh restore target. This is the phase-19 file browser (`restore-browser` umbrella, tasks task-132…task-138 — all checked, `docs/build-order/phase-19-restore-file-browser.md:1-15`).
+Browse a restic snapshot's file tree one directory at a time, pick the paths you want, and restore only those into the fresh restore target.
 
 ## How browsing works
 

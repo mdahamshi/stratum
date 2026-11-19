@@ -2,9 +2,9 @@
 
 Stratum is a storage-aware backup and recovery platform built around one idea: **classify storage before you back it up, and verify you can restore it before you need to.**
 
-It connects to your servers over SSH (never as root), discovers every Docker volume and bind mount, classifies each path as persistent, regeneratable, derived, or not-backable — with a confidence tier and a reason for every decision — then builds a backup plan that excludes disposable data (caches, transcode outputs, `node_modules`) so restic never sees it, and never wastes space or time on it. Every restore is tested into a fresh location alongside the original, and the result is expressed as a **Recovery Score** (0–100) you can show a client.
+It connects to your servers over SSH (never as root), discovers every Docker volume and bind mount, classifies each path as persistent, regeneratable, derived, or not-backable — with a confidence tier and a reason for every decision — then builds a backup plan that excludes disposable data (caches, transcode outputs, `node_modules`) so restic never sees it, and never wastes space or time on it. Every restore is tested into a fresh location alongside the original, and the result is expressed as a **Recovery Score** (0–100) for every restore.
 
-> **Lead with recovery confidence, not storage savings.** The smaller backup is the eye-catching number; the verified restore — "your client's Postgres came back in 4m32s, score 94/100" — is what you actually sell. Storage savings is the proof the classification works.
+> **Verified recovery, smaller backups — both from one classification.** Every restore is proven with a score ("your Postgres came back in 4m32s, 94/100"), and the backup itself shrinks because classification strips disposable data (caches, transcode outputs, `node_modules`) before restic runs — you stop paying to store data you never needed to back up.
 
 ## The five-second version
 

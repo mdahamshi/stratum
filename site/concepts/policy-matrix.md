@@ -32,8 +32,8 @@ The matrix is the default, but the plan builder applies host-fact and user-inten
 | `shared_remote` mount (default) | `SKIP` via shared-mount early step (host-managed), reason names source when resolvable | `app/Services/SharedMountPolicyResolver.php:56-80`; `app/Services/BackupPlanBuilder.php:165-173,178-184` |
 | `shared_remote` + personal correction opt-in | Shared gate stands down; normal `(data_nature, tier)` matrix decides | `app/Services/SharedMountPolicyResolver.php:62-64`; `app/Services/BackupPlanBuilder.php:132-138,156-159,167-173` |
 
-::: info TODO — exclusion service internals
-Stack/application exclusion resolution is delegated to `App\Services\Backup\BackupExclusionResolver` / `BackupExclusionSet` (`app/Services/BackupPlanBuilder.php:12-13,37,99`). Their internal query rules were not exhaustively re-read here; the plan-builder integration and spec semantics above are evidenced. Treat fine-grained exclusion edge cases as requiring those classes for authoritative detail.
+::: info Verification pending — exclusion service internals
+Stack/application exclusion resolution is delegated to `App\Services\Backup\BackupExclusionResolver` / `BackupExclusionSet` (`app/Services/BackupPlanBuilder.php:12-13,37,99`). Their internal query rules are not documented on this page; the plan-builder integration and spec semantics above are evidenced. Treat fine-grained exclusion edge cases as requiring those classes for authoritative detail.
 :::
 
 ## Policy meanings

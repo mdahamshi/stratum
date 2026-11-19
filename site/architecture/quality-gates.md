@@ -77,9 +77,9 @@ Pint-related (`.ai/rules/general.md:12`).
   `compose_config_prod`, `compose_config_local`, `restic_binary`, `compose_config_docs`,
   `docs_image` (lines 11-18)
 
-## Session exit rule
+## When Pest runs
 
 Pint, PHPStan, and Pest run on every task and must exit 0 before a task is done
 (`.ai/rules/general.md:21`); the docs build is required whenever a change touches
-anything the site documents (`AGENTS.md`, "Documentation site"). Pest is run by Foreman
-after this session exits — do not run the test suite during this session.
+anything the site documents (`AGENTS.md`, "Documentation site"). Pest runs inside the
+Foreman gate run for each task — the worker session itself does not run the test suite.

@@ -9,7 +9,7 @@
 
 This page links to the ledger; it does not copy its per-task detail.
 
-## Phase index (verified against `docs/build-order.md` this session)
+## Phase index (verified against `docs/build-order.md` at the time of writing)
 
 The table lists 21 numbered phases — -1 (repo analysis) through 19, with 7.5 as the
 gap-fill half-step — plus an "Explicitly not a session" row (`docs/build-order.md:16-40`).

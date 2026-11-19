@@ -3,7 +3,7 @@
 `docs/adr/` holds Stratum's ADRs. This page indexes and links them; it does not restate
 or fork their content.
 
-## Current set (verified against `docs/adr/` this session)
+## Current set (verified against `docs/adr/` at the time of writing)
 
 Nine files, seven numbers (0001–0007). Statuses are taken from each file's own
 `Status:`/`## Status` line; where a file records none, the table says so.
@@ -21,7 +21,7 @@ Nine files, seven numbers (0001–0007). Statuses are taken from each file's own
 | 0007 | [0007-stack-level-verified-restore.md](https://git.l/mdahamshi/stratum/src/branch/main/docs/adr/0007-stack-level-verified-restore.md) | Stack-level verified restore test | Accepted (`docs/adr/0007-stack-level-verified-restore.md:3-5`) |
 
 Counts: 6 Accepted, 1 Superseded, 2 without a recorded Status line — from a grep of
-`docs/adr/*` run this session.
+`docs/adr/*` at the time of writing.
 
 ## Numbering collision (known residue only)
 

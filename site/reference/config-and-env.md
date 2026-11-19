@@ -1,6 +1,6 @@
 # Config keys & env vars
 
-Stratum's runtime configuration lives in `config/` and is overridden via `.env` (`dotenv` / `env()`). This page groups every key by its config file, with the env var and default read straight from `config/` and `.env.example` this session. Keys with no env var are PHP defaults only — they cannot be set from `.env`. Nothing here is invented: if a key does not appear below, it is not in the config files.
+Stratum's runtime configuration lives in `config/` and is overridden via `.env` (`dotenv` / `env()`). This page groups every key by its config file, with the env var and default read straight from `config/` and `.env.example` at the time of writing. Keys with no env var are PHP defaults only — they cannot be set from `.env`. Nothing here is invented: if a key does not appear below, it is not in the config files.
 
 ## config/backup.php
 
@@ -180,7 +180,7 @@ Source: `config/app.php:16-125`. `version` falls through `APP_VERSION` → `SOUR
 
 Keys in `config/` that appear in `.env.example`: `BACKUP_RESTIC_IMAGE`, `RESTORE_BROWSE_*`, `SSH_TIMEOUT`, `QUEUE_CONNECTION`, `HORIZON_*`, `APP_*` (subset). Config keys without any `.env.example` entry (default-only in `config/`): all of `config/backup.php` except `restic_image`, all of `config/restore.php` except the `browse_*` trio + cache dir, all of `config/verification.php`, `config/stratum.php`, `config/alerts.php`, all of `config/deploy.php`, most of `config/queue.php`, and `config/app.php`'s `timezone`, `cipher`, `previous_keys`.
 
-Source: `.env.example:1-125` read line-by-line this session; each config key/env pair above was verified against `config/` directly.
+Source: `.env.example:1-125` read line-by-line at the time of writing; each config key/env pair above was verified against `config/` directly.
 
 ## See also
 

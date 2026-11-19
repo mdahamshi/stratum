@@ -1,6 +1,6 @@
 # Enums
 
-Stratum has **32 backed string enums** in `app/Enums/`, one file per enum, each declaring every case exactly as listed below (read from source this session). Enums are the source of truth for state sets; migration-level CHECK constraints read these cases via `app/Support/Database/EnumCheckConstraints.php` (`docs/reference/models-and-relations.md` §5.3).
+Stratum has **32 backed string enums** in `app/Enums/`, one file per enum, each declaring every case exactly as listed below (read from source at the time of writing). Enums are the source of truth for state sets; migration-level CHECK constraints read these cases via `app/Support/Database/EnumCheckConstraints.php` (`docs/reference/models-and-relations.md` §5.3).
 
 ## Enum index (32)
 
@@ -39,7 +39,7 @@ Stratum has **32 backed string enums** in `app/Enums/`, one file per enum, each 
 | `VerificationRunKind` | INTEGRITY, RESTORE_TEST, RESTORE_SAFETY | `verification_runs.kind` |
 | `VerificationRunStatus` | QUEUED, RUNNING, PASSED, FAILED, CANCELED | `verification_runs.status` (CHECK) |
 
-Source: `app/Enums/*.php` (32 files, read this session); case/usage cross-check against `docs/reference/models-and-relations.md` §5.1.
+Source: `app/Enums/*.php` (32 files, read at the time of writing); case/usage cross-check against `docs/reference/models-and-relations.md` §5.1.
 
 ## data_nature and tier are separate enums
 

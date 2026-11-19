@@ -68,4 +68,4 @@ These are **not bugs** — they are explicit product decisions from `docs/roadma
 
 ## Version note
 
-This page reflects the state at v0.1 pre-release (audit base `0b9cd35b`, re-verified against worktree `foreman/task-1119`). Limitations marked **Fixed in v0.1** are resolved in the shipped code; the others are known and documented for users and future work.
+This page reflects the state at v0.1 pre-release (audit base `0b9cd35b`). Limitations marked **Fixed in v0.1** are resolved in the shipped code; the others are known and documented for users and future work.
