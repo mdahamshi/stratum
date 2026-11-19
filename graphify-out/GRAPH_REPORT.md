@@ -1,7 +1,7 @@
-# Graph Report - stratum  (2026-11-18)
+# Graph Report - stratum  (2026-11-19)
 
 ## Corpus Check
-- 1140 files · ~863,804 words
+- 1140 files · ~863,835 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 29 file(s) not represented in the graph (top: (none) 20, .shell 3, .example 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `bd4917a0`
+- Built from commit: `618b6d5d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1863,11 +1863,11 @@ Nodes (31): Advisory lifecycle (`DiskLayoutAdvisory` model), Dynamic inputs (nev
 
 ### Community 539 - "Architecture decision records (ADRs)"
 Cohesion: 0.40
-Nodes (4): Architecture decision records (ADRs), Current set (verified against `docs/adr/` this session), How to read an ADR, Numbering collision (known residue only)
+Nodes (4): Architecture decision records (ADRs), Current set (verified against `docs/adr/` at the time of writing), How to read an ADR, Numbering collision (known residue only)
 
 ### Community 540 - "Build-order task log & agent workflow"
 Cohesion: 0.33
-Nodes (5): Agent mechanics, Build-order task log & agent workflow, Phase index (verified against `docs/build-order.md` this session), Related, Session workflow
+Nodes (5): Agent mechanics, Build-order task log & agent workflow, Phase index (verified against `docs/build-order.md` at the time of writing), Related, Session workflow
 
 ### Community 541 - "architecture/models-and-relations.md"
 Cohesion: 0.25
@@ -1875,7 +1875,7 @@ Nodes (4): Connections (`config/queue.php`), Queues & supervisors, See also, Sup
 
 ### Community 544 - "Running the quality gates"
 Cohesion: 0.20
-Nodes (9): Documentation build (`docs_build` in `.foreman/gates.json`), Machine rule: one PHP binary only, Other gates in `.foreman/gates.json`, Pest — test suite (`pest` in `.foreman/gates.json`), PHPStan — static analysis (`phpstan` in `.foreman/gates.json`), Pint — PHP style (`pint` in `.foreman/gates.json`), Running the quality gates, Session exit rule (+1 more)
+Nodes (9): Documentation build (`docs_build` in `.foreman/gates.json`), Machine rule: one PHP binary only, Other gates in `.foreman/gates.json`, Pest — test suite (`pest` in `.foreman/gates.json`), PHPStan — static analysis (`phpstan` in `.foreman/gates.json`), Pint — PHP style (`pint` in `.foreman/gates.json`), Running the quality gates, The gates (+1 more)
 
 ### Community 550 - "Fixed in v0.1 (audit leads resolved)"
 Cohesion: 0.22
