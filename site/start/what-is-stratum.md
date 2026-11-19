@@ -19,12 +19,12 @@ It connects to your servers over SSH (never as root), discovers every Docker vol
 
 ## The first backup, in six moves
 
-1. [Add an SSH key](/start/quick-start#1-generate-your-deploy-key) — the app generates an Ed25519 keypair; you deploy the public key to each target server.
-2. [Add a server](/start/quick-start#2-add-a-server) — name, hostname, port, user, pick a key; submit runs a connectivity check first.
-3. [Scan](/start/quick-start#3-classify-what-the-scan-found) — probe + storage discovery runs in the background on a Horizon worker; the page polls until it flips to CONNECTED or FAILED.
-4. [Review classification](/start/quick-start#3-classify-what-the-scan-found) — resolve UNKNOWN paths, confirm LIKELY ones, override CONFIDENT if you disagree.
-5. [Finalize the plan](/start/quick-start#4-finalize-and-enable-the-plan) — Required / Excluded / Review / Unknown cards; UNKNOWN paths block finalization by design.
-6. [Add a destination + run a backup](/start/quick-start#6-run-your-first-backup) — S3-compatible bucket, retention 7 daily / 4 weekly / 12 monthly, then run or schedule (daily 02:00 default).
+1. [Add an SSH key](/start/quick-start#_1-generate-your-deploy-key) — the app generates an Ed25519 keypair; you deploy the public key to each target server.
+2. [Add a server](/start/quick-start#_2-add-a-server) — name, hostname, port, user, pick a key; submit runs a connectivity check first.
+3. [Scan](/start/quick-start#_3-classify-what-the-scan-found) — probe + storage discovery runs in the background on a Horizon worker; the page polls until it flips to CONNECTED or FAILED.
+4. [Review classification](/start/quick-start#_3-classify-what-the-scan-found) — resolve UNKNOWN paths, confirm LIKELY ones, override CONFIDENT if you disagree.
+5. [Finalize the plan](/start/quick-start#_4-finalize-and-enable-the-plan) — Required / Excluded / Review / Unknown cards; UNKNOWN paths block finalization by design.
+6. [Add a destination + run a backup](/start/quick-start#_6-run-your-first-backup) — S3-compatible bucket, retention 7 daily / 4 weekly / 12 monthly, then run or schedule (daily 02:00 default).
 
 ## Where the spec lives
 

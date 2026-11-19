@@ -11,7 +11,7 @@ On the SSH Keys page, type a label (e.g. `laptop`) and click **Generate** — th
 Copy the public key and drop it into `~/.ssh/authorized_keys` on your target host. Make sure the SSH user is in the `docker` group so the probe can run `docker ps`/`docker info` without sudo (`AGENTS.md:49-52`).
 
 ::: tip Next
-[Add server →](#2-add-a-server)
+[Add server →](#_2-add-a-server)
 :::
 
 ## 2. Add a server
@@ -28,7 +28,7 @@ Fill in:
 What happens next: the **Connect & Save** action builds a transient unsaved `Server` from what you typed and runs it through `HostConnectionTester::test()` (`resources/views/pages/servers/⚡create.blade.php:206`), which executes the remote command `true` over SSH (`app/Services/HostConnectionTester.php:39`). If the check passes, `ServerDiscoveryJob` is dispatched to a Horizon worker (`resources/views/pages/servers/⚡create.blade.php:231`). The job pins the server to `CONNECTING` and clears `last_scan_error` (`app/Jobs/ServerDiscoveryJob.php:114-117`), runs the connection probe (`:119`), then pins `DISCOVERING` (`:121`) and runs the storage discovery sweep (`:123`), classification (`:126`), and — when paths were classified — the plan build (`:133-135`).
 
 ::: tip Next
-[Review classifications →](#3-classify-what-the-scan-found)
+[Review classifications →](#_3-classify-what-the-scan-found)
 :::
 
 ## 3. Classify what the scan found
@@ -56,7 +56,7 @@ These are separate fields and never merged (`AGENTS.md:58-59`).
 Nothing lands in a backup plan until every path is resolved. `UNKNOWN` paths block plan finalization by design (`AGENTS.md:70-71`).
 
 ::: tip Next
-[Finalize the plan →](#4-finalize-and-enable-the-plan)
+[Finalize the plan →](#_4-finalize-and-enable-the-plan)
 :::
 
 ## 4. Finalize and enable the plan
@@ -78,7 +78,7 @@ Click **Finalize plan** (`:302-325`). If any path is still `UNKNOWN`, `PlanBlock
 Once finalized, **Run backup now** (`:1129-1132`, `:1371`) dispatches `RunBackupPlanJob` to the `redis-long` queue via Horizon (`:407`). Check **Queue health** (`:386-390`) if it seems stuck — backups are long and SSH-heavy; they must run in a worker, never in the request cycle.
 
 ::: tip Next
-[Add a destination →](#5-pick-where-backups-go)
+[Add a destination →](#_5-pick-where-backups-go)
 :::
 
 ## 5. Pick where backups go
@@ -95,7 +95,7 @@ Click **Add Destination** (`:1263-1264`). Defaults are prefilled — change only
 Click **Create destination** (`:1383-1385`), then **Test** (`:1591`) to verify credentials and connectivity before relying on it.
 
 ::: tip Next
-[First backup →](#6-run-your-first-backup)
+[First backup →](#_6-run-your-first-backup)
 :::
 
 ## 6. Run your first backup
