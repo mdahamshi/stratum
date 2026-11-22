@@ -9,7 +9,10 @@ export default withMermaid(
     title: 'Stratum',
     description: 'Storage-aware backup and recovery documentation',
     appearance: 'dark',
-    head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }]],
+    head: [
+      ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }]
+    ],
     themeConfig: {
       logo: '/logo.svg',
       nav: [
