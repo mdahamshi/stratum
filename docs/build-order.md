@@ -1167,3 +1167,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1146 Extract the duplicated staged-basenames derivation into App\Services\Shared\StagedBasenames::derive()
 - 2026-11-22 task-1147 Repo hygiene: single-source the agent-skill tree, untrack .pi/.agents, dedupe .gitignore
 - 2026-11-22 task-1148 AGENTS.md: document the single-source skill tree and the local .agents/skills symlink
+- 2026-11-22 task-1149 Community files: Apache-2.0 LICENSE, CONTRIBUTING.md, SECURITY.md; composer license field
