@@ -2,7 +2,7 @@
 
 ## 15f — Deploy = Human Gate
 
-The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual promote**, not an auto-deploy on merge. Two paths:
+Images are built and pushed by the **GitHub Actions docker workflow** (`.github/workflows/docker.yml`): a `v*` tag produces `ghcr.io/mdahamshi/stratum:vX.Y.Z` plus a short-SHA tag, and a push to `main` produces `latest` plus a short-SHA tag. **Jenkins is PARKED as of 2026-11-22** — its config is kept, not deleted, but it is no longer the build lane. Deploy is a **deliberate manual promote**, not an auto-deploy on merge. Two paths:
 
 ### First-rehearsal (Docker Compose resource + build-on-host)
 
@@ -24,7 +24,7 @@ The Jenkins pipeline ends after the GHCR push. Deploy is a **deliberate manual p
 ### Steady-state (GHCR promote)
 
 - Coolify resource type: **Docker Compose** pointing at `docker-compose.prod.yml` in the repo.
-- Jenkins `docker-build-push.sh` pushes `:latest` and `:<short-sha>` to `ghcr.io/${GHCR_REPO}`.
+- The **GitHub Actions docker workflow** builds and pushes the image: a `v*` tag yields `ghcr.io/mdahamshi/stratum:vX.Y.Z` plus a short-SHA tag, and a push to `main` yields `latest` plus a short-SHA tag. The promote mechanics carry over verbatim (audit a build, promote via `STRATUM_TAG` to the audited short SHA or the released tag, rollback to the previous tag).
 - Operator sets `STRATUM_TAG` in Coolify env vars to the short SHA of the audited build (promote) or the previous SHA (rollback).
 - Coolify webhook pulls the tagged image and swaps containers.
 - The prod sidebar version displays the promoted image tag (`STRATUM_TAG`); the first-rehearsal/dev resource falls back to Coolify's `SOURCE_COMMIT` (shortened to 7 characters when it is a full SHA).
@@ -58,7 +58,7 @@ In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` 
 ## Docs site (VitePress)
 
 - **Resource type:** Coolify **Docker Compose** resource pointing at `docker-compose.docs.yml` in the repo.
-- **Build:** build-on-host (no GHCR/Jenkins path). Coolify runs `docker compose build` on the host using `site/Dockerfile`.
+- **Build:** build-on-host (no GHCR image path). Coolify runs `docker compose build` on the host using `site/Dockerfile`.
 - **Domain:** configured externally in the Coolify UI on the `docs` service (same wildcard-server note as existing note 6 — a domain/wildcard must be configured for routing to work).
 - **Routing:** Coolify's proxy routes the externally-set domain to internal port 80 on the `docs` service. No published ports in the compose file.
 - **Environment:** zero env vars required (no `SERVICE_*` generation, no app secrets).
@@ -69,9 +69,9 @@ In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` 
 
 | Item | Description | Source |
 |---|---|---|
-| **GHCR PAT for Jenkins** | Scope: `write:packages`. Used by the Jenkins pipeline to push the Docker image to `ghcr.io`. | User-provided at setup |
+| **GHCR PAT (Jenkins, parked)** | Scope: `write:packages`. Retained for the parked Jenkins config; Jenkins is PARKED as of 2026-11-22 and is no longer the active build lane. | User-provided at setup |
 | **Coolify GHCR pull credential** | The Coolify host needs credentials to pull private `ghcr.io` images. Add as a Coolify registry credential with a PAT scoped to `read:packages`. | User-provided at setup |
-| **Coolify webhook URL + token** | Endpoint and token the Jenkins pipeline (or operator) calls to trigger the Coolify redeploy. | User-provided at setup |
+| **Coolify webhook URL + token** | Endpoint and token the operator (or the parked Jenkins pipeline) calls to trigger the Coolify redeploy. | User-provided at setup |
 | **APP_KEY generation** | Run `php artisan key:generate --force` outside the repo. The generated key is never committed to version control. Add to Coolify env vars. | Generated once, user-provided |
 
 ## What Runs Where
