@@ -1156,3 +1156,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-18 task-1135 Contributing/Architecture — process: quality-gates, build-order-and-workflow, adrs
 - 2026-11-19 task-1136 Docs tone pass: remove selling/founder voice and session-speak from site/
 - 2026-11-19 task-1137 Fix broken heading anchors site-wide and enforce anchor validity in docs_build
+- 2026-11-22 task-1138 Verification staging resolves compose env_file entries for the scratch helper (rewrite to staged copy, else drop with a logged reason)

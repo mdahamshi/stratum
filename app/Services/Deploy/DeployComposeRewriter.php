@@ -14,6 +14,11 @@ use Symfony\Component\Yaml\Yaml;
  *
  * Mirrors RestoreComposeRewriter but uses a bind map (host_path => bind destination)
  * and resolves relative sources against the working_dir before lookup.
+ *
+ * Verification staging also resolves service-level env_file entries against the
+ * files staged into compose_dir: relative entries pass through, absolute entries
+ * whose basename matches a staged basename are rewritten to './<basename>',
+ * and absolute entries with no staged match are dropped with a logged reason.
  */
 class DeployComposeRewriter
 {
@@ -37,6 +42,11 @@ class DeployComposeRewriter
 
     /**
      * Rewrite the compose YAML for same-host verification.
+     *
+     * Service-level env_file entries are resolved against the files staged into
+     * compose_dir: relative entries pass through, absolute entries whose basename
+     * matches a staged basename are rewritten to './<basename>', and absolute
+     * entries with no staged match are dropped with a logged reason.
      *
      * @param  array<string, mixed>  $options
      *
@@ -69,6 +79,12 @@ class DeployComposeRewriter
         $emptyBindMounts = array_key_exists('empty_bind_mounts', $options) && is_array($options['empty_bind_mounts'])
             ? $options['empty_bind_mounts']
             : [];
+
+        // Read staged_basenames: list of basenames staged into compose_dir.
+        $stagedBasenames = array_key_exists('staged_basenames', $options) && is_array($options['staged_basenames'])
+            ? $options['staged_basenames']
+            : [];
+        $stagedBasenames = array_values(array_filter($stagedBasenames, 'is_string'));
 
         $data = $this->parseCompose($yaml, $sourcePath);
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
@@ -142,6 +158,14 @@ class DeployComposeRewriter
 
             // Rewrite bind sources through the bind map.
             $data['services'][$name] = $this->rewriteServiceBinds($data['services'][$name], $workingDir, $bindMap, $sortedKeys, $droppedBinds);
+
+            // Resolve service-level env_file entries against the staged files.
+            $data['services'][$name] = $this->resolveServiceEnvFile(
+                $data['services'][$name],
+                (string) $name,
+                $options['project'] ?? null,
+                $stagedBasenames,
+            );
 
             // Per-service caps.
             if ($memLimit !== null) {
@@ -494,6 +518,107 @@ class DeployComposeRewriter
         } catch (DumpException $e) {
             throw new RuntimeException("cannot parse compose file for deploy rewriting: {$sourceBasename}", 0, $e);
         }
+    }
+
+    /**
+     * Resolve service-level env_file entries against the files staged into
+     * compose_dir.
+     *
+     * Relative entries pass through untouched. Absolute entries whose basename
+     * matches a staged basename are rewritten to './<basename>'. Absolute
+     * entries with no staged match are dropped, logging a warning. When every
+     * entry drops, the env_file key is unset.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  list<string>  $stagedBasenames
+     * @return array<string, mixed>
+     */
+    private function resolveServiceEnvFile(array $service, string $serviceName, mixed $project, array $stagedBasenames): array
+    {
+        if (! array_key_exists('env_file', $service)) {
+            return $service;
+        }
+
+        $stagedSet = array_flip($stagedBasenames);
+        $entry = $service['env_file'];
+
+        $resolver = function (mixed $item) use ($stagedSet, $project, $serviceName): mixed {
+            if (is_string($item)) {
+                $path = $item;
+                $isObject = false;
+            } elseif (is_array($item) && isset($item['path']) && is_string($item['path'])) {
+                $path = $item['path'];
+                $isObject = true;
+            } else {
+                // Unknown shape: pass through untouched.
+                return $item;
+            }
+
+            if (! str_starts_with($path, '/')) {
+                // Relative entry passes through untouched.
+                return $item;
+            }
+
+            $basename = basename($path);
+            if (isset($stagedSet[$basename])) {
+                $newPath = './'.$basename;
+                if ($isObject) {
+                    $newItem = $item;
+                    $newItem['path'] = $newPath;
+
+                    return $newItem;
+                }
+
+                return $newPath;
+            }
+
+            // Absolute entry with no staged match: drop with a logged reason.
+            try {
+                Log::warning('verification env_file entry dropped', [
+                    'project' => $project,
+                    'service' => $serviceName,
+                    'path' => $path,
+                ]);
+            } catch (\Throwable) {
+                // Logging may be unavailable in bare unit-test contexts.
+            }
+
+            return null;
+        };
+
+        // Scalar string or single object form.
+        if (is_string($entry) || (is_array($entry) && isset($entry['path']) && is_string($entry['path']))) {
+            $resolved = $resolver($entry);
+            if ($resolved === null) {
+                unset($service['env_file']);
+            } else {
+                $service['env_file'] = $resolved;
+            }
+
+            return $service;
+        }
+
+        if (is_array($entry)) {
+            $survivors = [];
+            foreach ($entry as $item) {
+                $resolved = $resolver($item);
+                if ($resolved === null) {
+                    continue;
+                }
+                $survivors[] = $resolved;
+            }
+
+            if ($survivors === []) {
+                unset($service['env_file']);
+            } else {
+                $service['env_file'] = $survivors;
+            }
+
+            return $service;
+        }
+
+        // Unknown top-level shape: leave untouched.
+        return $service;
     }
 
     /**

@@ -105,6 +105,15 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             $volumes,
         );
 
+        $stagedBasenames = array_map(
+            static fn (array $file): string => basename((string) $file['destination']),
+            $files,
+        );
+        if ($env !== null) {
+            $stagedBasenames[] = '.env';
+        }
+        $stagedBasenames = array_values(array_unique($stagedBasenames));
+
         $project = [
             'project' => $projectName,
             'working_dir' => $workingDir,
@@ -126,6 +135,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'bind_map' => $bindMap,
             'dropped_binds' => $droppedBinds,
             'empty_bind_mounts' => $emptyBindMounts,
+            'staged_basenames' => $stagedBasenames,
             'images' => $images,
             'network' => $slug.'-net',
             'stratum_run' => $runId,

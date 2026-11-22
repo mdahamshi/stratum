@@ -14,6 +14,7 @@ Keep these separate internally even though they roll into one score — a backup
   - An **internal-only network** — a generated internal network with no egress
   - **Scratch named volumes** — volumes named with a run-specific prefix, auto-cleaned on teardown
   - **Per-service resource caps** — memory and CPU limits per service
+  - **env_file resolution** — absolute `env_file` entries are rewritten to their staged copy or dropped with a logged reason, because the verification compose helper sees only the deploy tree
 
 Stratum's own scratch and sidecar containers are never discovered or backed up. The verification stack containers and the standalone scratch container (`stratum-restore-test-` prefix) carry `com.stratum.managed` (the stack containers have no container-name prefix, only the label and the compose project slug); the backup/restore sidecar families (restic sidecars, database dump containers) carry no label and are covered by name prefixes only. All are filtered by label and/or by the `stratum-verify-`, `stratum-restore-test-`, `stratum-restic-`, `stratum-dump-`, and `stratum-deploy-` name prefixes.
 
