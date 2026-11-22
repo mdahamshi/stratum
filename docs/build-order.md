@@ -1165,3 +1165,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1144 Extract the shared env_file entry-iteration home in DeployComposeRewriter (terminal policy parameterized)
 - 2026-11-22 task-1145 Staged compose re-exposes stripped container_name as a network alias on the forced internal network
 - 2026-11-22 task-1146 Extract the duplicated staged-basenames derivation into App\Services\Shared\StagedBasenames::derive()
+- 2026-11-22 task-1147 Repo hygiene: single-source the agent-skill tree, untrack .pi/.agents, dedupe .gitignore
