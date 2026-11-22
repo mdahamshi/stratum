@@ -123,7 +123,7 @@ they are summarized or linked there, never copied (duplicated docs drift).
 
 ### Issue tracker
 
-Gitea issues at `https://git.l` (repo `mdahamshi/stratum`), via REST API token or `tea` CLI; new tickets fall back to `.scratch/` while the git.l API returns 503. See `docs/agents/issue-tracker.md`.
+GitHub Issues at `https://github.com/mdahamshi/stratum/issues` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

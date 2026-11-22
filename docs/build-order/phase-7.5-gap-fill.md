@@ -680,7 +680,7 @@ re-runs were fast and green, i.e. a once-only deck hit. Retro folded the two the
       SQL text. Precedents named in the convention text:
       `PlanLatestBackupOrderingTest` (GF-28a) and
       `RecoveryScoreNullsLastOrderingTest` (GF-28b). Postgres CI job deferred —
-      git.l Actions availability to be looked up later. `str-161`/`616e1b3`.
+      public-forge Actions availability to be looked up later. `str-161`/`616e1b3`.
 
 Gap-fill round 12 (2026-10-01, from a live broken destination-edit flow — grill
 session, all six decisions settled inline, user pre-approved). Root cause: the
