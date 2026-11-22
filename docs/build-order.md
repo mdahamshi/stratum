@@ -1178,3 +1178,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1156 Deploy runbook: image lane moves to Actions/GHCR, Jenkins parked
 - 2026-11-22 task-1158 Docs voice pass: Stratum -> Storvanta in site copy, what-is page renamed
 - 2026-11-23 task-1159 First-login welcome tour: onboarded_at stamp + dashboard tour modal (skip/finish persists)
+- 2026-11-23 task-1160 Welcome tour content: five section slides with docs links, Settings replay entry, link-validity test
