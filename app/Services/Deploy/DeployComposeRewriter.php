@@ -19,6 +19,15 @@ use Symfony\Component\Yaml\Yaml;
  * files staged into compose_dir: relative entries pass through, absolute entries
  * whose basename matches a staged basename are rewritten to './<basename>',
  * and absolute entries with no staged match are dropped with a logged reason.
+ *
+ * The deploy path (rewrite()) also resolves service-level env_file entries
+ * against the files staged into compose_dir, with deploy-grade terminal
+ * semantics: relative entries pass through untouched; an absolute entry whose
+ * basename matches a staged basename is rewritten to './<basename>'; an
+ * absolute entry with no staged match throws a RuntimeException naming the
+ * offending path and the reason (the compose helper container sees only the
+ * staged deploy tree), failing fast before any half-deployment. Both terminal
+ * behaviors live in this class.
  */
 class DeployComposeRewriter
 {
@@ -33,11 +42,22 @@ class DeployComposeRewriter
     /**
      * Rewrite the compose YAML for deployment.
      *
-     * @throws RuntimeException If the YAML cannot be parsed or dumped.
+     * Service-level env_file entries are resolved against the files staged into
+     * compose_dir with deploy-grade terminal semantics: relative entries pass
+     * through untouched; an absolute entry whose basename matches a staged
+     * basename is rewritten to './<basename>'; an absolute entry with no
+     * staged match throws a RuntimeException naming the offending path and
+     * the reason (the compose helper container sees only the staged deploy
+     * tree), failing fast before any half-deployment.
+     *
+     * @param  list<string>  $stagedBasenames  Basenames staged into compose_dir.
+     *
+     * @throws RuntimeException If the YAML cannot be parsed or dumped, or an
+     *                          unmatched absolute env_file entry is encountered.
      */
-    public function rewrite(string $yaml, string $sourcePath): string
+    public function rewrite(string $yaml, string $sourcePath, array $stagedBasenames = []): string
     {
-        return $this->rewriteInternal($yaml, $sourcePath, $this->workingDir, $this->bindMap);
+        return $this->rewriteInternal($yaml, $sourcePath, $this->workingDir, $this->bindMap, $stagedBasenames);
     }
 
     /**
@@ -474,8 +494,9 @@ class DeployComposeRewriter
      * Internal shared implementation for rewrite().
      *
      * @param  array<string, string>  $bindMap
+     * @param  list<string>  $stagedBasenames
      */
-    private function rewriteInternal(string $yaml, string $sourcePath, string $workingDir, array $bindMap): string
+    private function rewriteInternal(string $yaml, string $sourcePath, string $workingDir, array $bindMap, array $stagedBasenames = []): string
     {
         $data = $this->parseCompose($yaml, $sourcePath);
         if (! is_array($data) || ! isset($data['services']) || ! is_array($data['services'])) {
@@ -489,6 +510,7 @@ class DeployComposeRewriter
                 continue;
             }
             $data['services'][$name] = $this->rewriteServiceBinds($service, $workingDir, $bindMap, $sortedKeys);
+            $data['services'][$name] = $this->resolveServiceEnvFileForDeploy($data['services'][$name], $stagedBasenames);
         }
 
         return $this->dumpCompose($data, $sourcePath);
@@ -521,6 +543,126 @@ class DeployComposeRewriter
     }
 
     /**
+     * Shared basename-matching resolution for env_file entries.
+     *
+     * Returns an action describing how the given path should be handled:
+     *  - 'passthrough' for relative entries (left untouched)
+     *  - 'rewrite' for absolute entries whose basename matches a staged
+     *    basename, with the new path './<basename>'
+     *  - 'unmatched' for absolute entries with no staged basename match
+     *
+     * Terminal behavior (throw vs drop+log) is decided by the caller.
+     *
+     * @param  list<string>  $stagedBasenames
+     * @return array{action: string, path: string}
+     */
+    private function resolveEnvFileBasename(string $path, array $stagedBasenames): array
+    {
+        if (! str_starts_with($path, '/')) {
+            return ['action' => 'passthrough', 'path' => $path];
+        }
+
+        $basename = basename($path);
+        $stagedSet = array_flip($stagedBasenames);
+        if (isset($stagedSet[$basename])) {
+            return ['action' => 'rewrite', 'path' => './'.$basename];
+        }
+
+        return ['action' => 'unmatched', 'path' => $path];
+    }
+
+    /**
+     * Resolve service-level env_file entries against the files staged into
+     * compose_dir for the deploy path, with fail-fast terminal semantics.
+     *
+     * Relative entries pass through untouched. Absolute entries whose basename
+     * matches a staged basename are rewritten to './<basename>'. Absolute
+     * entries with no staged match throw a RuntimeException naming the
+     * offending path and the reason.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  list<string>  $stagedBasenames
+     * @return array<string, mixed>
+     */
+    private function resolveServiceEnvFileForDeploy(array $service, array $stagedBasenames): array
+    {
+        if (! array_key_exists('env_file', $service)) {
+            return $service;
+        }
+
+        $entry = $service['env_file'];
+
+        $resolver = function (mixed $item) use ($stagedBasenames): mixed {
+            if (is_string($item)) {
+                $path = $item;
+                $isObject = false;
+            } elseif (is_array($item) && isset($item['path']) && is_string($item['path'])) {
+                $path = $item['path'];
+                $isObject = true;
+            } else {
+                // Unknown shape: pass through untouched.
+                return $item;
+            }
+
+            $resolution = $this->resolveEnvFileBasename($path, $stagedBasenames);
+            if ($resolution['action'] === 'passthrough') {
+                return $item;
+            }
+
+            if ($resolution['action'] === 'rewrite') {
+                $newPath = $resolution['path'];
+                if ($isObject) {
+                    $newItem = $item;
+                    $newItem['path'] = $newPath;
+
+                    return $newItem;
+                }
+
+                return $newPath;
+            }
+
+            // Absolute entry with no staged match: fail fast.
+            throw new RuntimeException(
+                "unmatched env_file path \"{$path}\" for project: the compose helper container sees only the staged deploy tree"
+            );
+        };
+
+        // Scalar string or single object form.
+        if (is_string($entry) || (is_array($entry) && isset($entry['path']) && is_string($entry['path']))) {
+            $resolved = $resolver($entry);
+            if ($resolved === null) {
+                unset($service['env_file']);
+            } else {
+                $service['env_file'] = $resolved;
+            }
+
+            return $service;
+        }
+
+        if (is_array($entry)) {
+            $survivors = [];
+            foreach ($entry as $item) {
+                $resolved = $resolver($item);
+                if ($resolved === null) {
+                    continue;
+                }
+                $survivors[] = $resolved;
+            }
+
+            if ($survivors === []) {
+                unset($service['env_file']);
+            } else {
+                $service['env_file'] = $survivors;
+            }
+
+            return $service;
+        }
+
+        // Unknown top-level shape: leave untouched.
+        return $service;
+    }
+
+    /**
      * Resolve service-level env_file entries against the files staged into
      * compose_dir.
      *
@@ -539,10 +681,9 @@ class DeployComposeRewriter
             return $service;
         }
 
-        $stagedSet = array_flip($stagedBasenames);
         $entry = $service['env_file'];
 
-        $resolver = function (mixed $item) use ($stagedSet, $project, $serviceName): mixed {
+        $resolver = function (mixed $item) use ($stagedBasenames, $project, $serviceName): mixed {
             if (is_string($item)) {
                 $path = $item;
                 $isObject = false;
@@ -554,14 +695,14 @@ class DeployComposeRewriter
                 return $item;
             }
 
-            if (! str_starts_with($path, '/')) {
+            $resolution = $this->resolveEnvFileBasename($path, $stagedBasenames);
+            if ($resolution['action'] === 'passthrough') {
                 // Relative entry passes through untouched.
                 return $item;
             }
 
-            $basename = basename($path);
-            if (isset($stagedSet[$basename])) {
-                $newPath = './'.$basename;
+            if ($resolution['action'] === 'rewrite') {
+                $newPath = $resolution['path'];
                 if ($isObject) {
                     $newItem = $item;
                     $newItem['path'] = $newPath;

@@ -119,11 +119,18 @@ class DeployBundleBuilder
                 $containerNames[] = $containerName;
             }
 
+            // Staged basenames for env_file resolution: file destination basenames
+            // plus '.env' when the project carries an env file.
+            $stagedBasenames = array_values(array_unique(array_merge(
+                array_map(static fn (array $f): string => basename((string) $f['destination']), $project['files']),
+                $project['env'] !== null ? ['.env'] : []
+            )));
+
             // Rewrite the compose file
             $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);
             $rewritten = $verificationOptions !== null
                 ? $rewriter->rewriteForVerification($yaml, $source, $verificationOptions)
-                : $rewriter->rewrite($yaml, $source);
+                : $rewriter->rewrite($yaml, $source, $stagedBasenames);
 
             // Write the rewritten compose file using base64 encoding
             $encoded = base64_encode($rewritten);

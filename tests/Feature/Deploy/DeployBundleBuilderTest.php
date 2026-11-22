@@ -1548,3 +1548,57 @@ describe('DeployBundleBuilder::stage containerNames return', function (): void {
         expect($containerNames)->toBe([]);
     });
 });
+
+describe('DeployBundleBuilder::stage deploy-path env_file resolution', function (): void {
+    it('drives the deploy-path rewrite with staged basenames derived from files and env', function (): void {
+        $server = mockServer();
+        $project = buildProject([
+            'files' => [['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml']],
+            'env' => ['source' => '/restore/compose/.env', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/.env'],
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        $composeWriteCmd = null;
+        $this->executor
+            ->shouldReceive('execute')
+            ->andReturnUsing(function ($srv, $cmd) use (&$composeWriteCmd, $project) {
+                if ($cmd === 'id -u') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if ($cmd === 'id -g') {
+                    return new CommandResult(0, "1000\n", '');
+                }
+                if (str_contains($cmd, 'docker run') && str_contains($cmd, 'chown') && str_contains($cmd, 'mkdir -p')) {
+                    return new CommandResult(0, '', '');
+                }
+                $mkdirCmd = 'mkdir -p '.ShellQuote::quote($project['compose_dir']).' '.ShellQuote::quote($project['deploy_path'].'/volumes');
+                if ($cmd === $mkdirCmd) {
+                    return new CommandResult(0, '', '');
+                }
+                if ($cmd === 'cat '.ShellQuote::quote($project['files'][0]['source'])) {
+                    return new CommandResult(0, "services:\n  web:\n    image: nginx\n    env_file: /data/coolify/source/.env\n", '');
+                }
+                if (str_contains($cmd, 'printf %s') && str_contains($cmd, 'base64 -d') && str_contains($cmd, ShellQuote::quote($project['files'][0]['destination']))) {
+                    $composeWriteCmd = $cmd;
+
+                    return new CommandResult(0, '', '');
+                }
+                if ($cmd === 'cp -p '.ShellQuote::quote($project['env']['source']).' '.ShellQuote::quote($project['env']['destination'])) {
+                    return new CommandResult(0, '', '');
+                }
+
+                return new CommandResult(0, '', '');
+            });
+
+        $this->builder->stage($server, $project);
+
+        expect($composeWriteCmd)->not->toBeNull();
+        preg_match("/printf %s '([^']+)' \| base64 -d/", $composeWriteCmd, $matches);
+        expect($matches)->toHaveCount(2);
+        $decoded = base64_decode($matches[1]);
+        $parsed = Yaml::parse($decoded);
+        expect($parsed['services']['web']['env_file'])->toBe('./.env');
+    });
+});

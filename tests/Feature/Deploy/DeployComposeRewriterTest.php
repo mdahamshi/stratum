@@ -59,11 +59,27 @@ it('lets a relative env_file entry pass through verification mode unchanged', fu
     expect($parsed['services']['web']['env_file'])->toBe('.env');
 });
 
-it('leaves env_file untouched on the deploy path', function (): void {
+it('rewrites an absolute env_file entry to a staged copy on the deploy path', function (): void {
     $yaml = "services:\n  web:\n    image: nginx\n    env_file: /data/coolify/source/.env\n";
-    $rewriter = new DeployComposeRewriter('/srv/app', ['/srv/app/data' => '/mnt/deploy/data']);
-    $result = $rewriter->rewrite($yaml, '/path/docker-compose.yml');
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewrite($yaml, '/path/docker-compose.yml', ['.env']);
     $parsed = Yaml::parse($result);
 
-    expect($parsed['services']['web']['env_file'])->toBe('/data/coolify/source/.env');
+    expect($parsed['services']['web']['env_file'])->toBe('./.env');
+});
+
+it('throws when an absolute env_file entry has no staged match on the deploy path', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file: /data/coolify/source/.env\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    expect(fn () => $rewriter->rewrite($yaml, '/path/docker-compose.yml', []))
+        ->toThrow(RuntimeException::class, '/data/coolify/source/.env');
+});
+
+it('lets a relative env_file entry pass through the deploy path unchanged', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file: .env\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewrite($yaml, '/path/docker-compose.yml', []);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['env_file'])->toBe('.env');
 });
