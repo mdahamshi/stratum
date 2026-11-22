@@ -250,6 +250,8 @@ new #[Title('Dashboard')] class extends Component {
         ];
     @endphp
 
+    <livewire:pages::onboarding.welcome-tour />
+
     <div>
         <x-backup-savings-card :savings="$this->aggregateBackupSavings" />
     </div>
