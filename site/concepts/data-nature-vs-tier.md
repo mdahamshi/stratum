@@ -41,5 +41,5 @@ A confidence number is only a display detail within a tier — it never changes 
 
 ## See also
 
-- Spec source (summarized): [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §0, §0.1, §1.
+- Spec source (summarized): [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §0, §0.1, §1.
 - [Rule resolution order](./rule-resolution-order.md) · [The policy matrix](./policy-matrix.md) · [NOT_BACKABLE](./not-backable.md)

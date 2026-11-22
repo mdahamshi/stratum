@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
-const repoEditBase = 'https://git.l/mdahamshi/stratum/edit/main/site'
+const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
 
 export default withMermaid(
   defineConfig({
@@ -114,7 +114,7 @@ export default withMermaid(
       },
       editLink: {
         pattern: `${repoEditBase}/:path`,
-        text: 'Edit this page on Gitea'
+        text: 'Edit this page on GitHub'
       }
     }
   })

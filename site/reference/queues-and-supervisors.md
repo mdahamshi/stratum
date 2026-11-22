@@ -13,7 +13,7 @@ Stratum runs jobs through **Laravel Horizon** backed by Redis. Six supervisors a
 | `cleanup` | redis-long | `cleanup` | 7200s | 1 / 10 / 3 / 3 |
 | `verification` | redis-long | `verification` | 7800s | 1 / 10 / 3 / 3 |
 
-Source: [`config/horizon.php`](https://git.l/mdahamshi/stratum/src/branch/main/config/horizon.php:197-411) (`defaults` at `:197-276`, `production` overrides `:278-310`, `local` `:312-331`, `*` fallback `:333-412`). All six share balance `auto`, `autoScalingStrategy` `time`, `maxTime` 0, `maxJobs` 0, `memory` 128, `tries` 1, `nice` 0 (`config/horizon.php:201-209` pattern repeated per supervisor).
+Source: [`config/horizon.php`](https://github.com/mdahamshi/stratum/blob/main/config/horizon.php:197-411) (`defaults` at `:197-276`, `production` overrides `:278-310`, `local` `:312-331`, `*` fallback `:333-412`). All six share balance `auto`, `autoScalingStrategy` `time`, `maxTime` 0, `maxJobs` 0, `memory` 128, `tries` 1, `nice` 0 (`config/horizon.php:201-209` pattern repeated per supervisor).
 
 Environment overrides:
 
@@ -62,6 +62,6 @@ Source: `config/queue.php:32-83`. `redis-long`'s 8100s `retry_after` exceeds the
 ## See also
 
 - [`site/architecture/job-queue-topology.md`](../architecture/job-queue-topology.md) — job/queue topology (summarizes `docs/` architecture; link rather than duplicate).
-- [`config/horizon.php`](https://git.l/mdahamshi/stratum/src/branch/main/config/horizon.php) — supervisor definitions (source of truth for the table above).
+- [`config/horizon.php`](https://github.com/mdahamshi/stratum/blob/main/config/horizon.php) — supervisor definitions (source of truth for the table above).
 - [`site/reference/config-and-env.md`](./config-and-env.md) — `QUEUE_CONNECTION`, `REDIS_LONG_QUEUE_RETRY_AFTER`, `HORIZON_*` env vars.
 - [`site/reference/enums.md`](./enums.md) — `RunState`, `RunType` used by the activity feed.

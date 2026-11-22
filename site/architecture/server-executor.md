@@ -91,7 +91,7 @@ target host. The `SnapshotBrowser` binding selects `TargetHostResticBrowser` (wh
 unknown values — resolves to `ControlPlaneResticBrowser`, which runs the local restic
 binary through `ResticProcessRunner` (`app/Providers/AppServiceProvider.php:129-135`).
 The rationale is recorded in
-[`docs/build-order/phase-19-restore-file-browser.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/build-order/phase-19-restore-file-browser.md)
+[`docs/build-order/phase-19-restore-file-browser.md`](https://github.com/mdahamshi/stratum/blob/main/docs/build-order/phase-19-restore-file-browser.md)
 lines 69–89. Treat it as the exception it is: it is a local control-plane process, not a
 host command path.
 
@@ -109,7 +109,7 @@ never a blanket root session.
 
 ## See also
 
-- [`docs/architecture.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md) §Execution abstraction — the frozen decision and its amendment history.
-- [`docs/roadmap.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/roadmap.md) — the SSH-only-v1 decision and "Deliberately deferred" list.
+- [`docs/architecture.md`](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md) §Execution abstraction — the frozen decision and its amendment history.
+- [`docs/roadmap.md`](https://github.com/mdahamshi/stratum/blob/main/docs/roadmap.md) — the SSH-only-v1 decision and "Deliberately deferred" list.
 - [Models & relations](./models-and-relations.md) — the `Server` row, `host_key_fingerprint` and the connection-status state machine.
 - [Job / queue topology](./job-queue-topology.md) — where discovery/backup/restore/verification execute, and why their timeouts are long.

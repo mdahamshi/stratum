@@ -2,7 +2,7 @@
 
 `site/` is the VitePress source for the user-facing docs site (frozen specs live in `docs/`).
 
-Internal links resolve on the **built** site. Viewing the markdown in Gitea renders root-absolute links like `/start/quick-start` against `git.l` itself and 404s — this is expected behavior, not a defect (recorded 2026-11-18).
+Internal links resolve on the **built** site. Viewing the markdown in GitHub renders root-absolute links like `/start/quick-start` against `github.com` itself and 404s — this is expected behavior, not a defect (recorded 2026-11-18).
 
 Local preview:
 

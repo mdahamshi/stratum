@@ -1,6 +1,6 @@
 # SSH keys
 
-Stratum connects to hosts over SSH with a per-user keypair that you deploy to each server. Connections use a dedicated non-root SSH user — never root by default — and that user needs Docker group access for discovery commands that query the daemon ([AGENTS.md:49-52](https://git.l/mdahamshi/stratum/src/branch/main/AGENTS.md#L49-L52), [docs/architecture.md:31](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md#L31)).
+Stratum connects to hosts over SSH with a per-user keypair that you deploy to each server. Connections use a dedicated non-root SSH user — never root by default — and that user needs Docker group access for discovery commands that query the daemon ([AGENTS.md:49-52](https://github.com/mdahamshi/stratum/blob/main/AGENTS.md#L49-L52), [docs/architecture.md:31](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md#L31)).
 
 Manage keys at **Settings → SSH Keys** (route `ssh-keys.index`, `routes/settings.php:10`; page `resources/views/pages/settings/⚡ssh-keys.blade.php:17,187-194`).
 
@@ -31,5 +31,5 @@ Key generation and revoke attempts are recorded as audit actions `ssh_key.genera
 ## See also
 
 - [Servers & discovery](./servers-and-discovery.md) — add a host and run the initial scan
-- [Host connection & discovery flow](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md#L31) — probe/discovery pipeline (spec)
-- [Non-negotiable rules](https://git.l/mdahamshi/stratum/src/branch/main/AGENTS.md#L49-L52) — non-root SSH and ServerExecutor boundaries
+- [Host connection & discovery flow](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md#L31) — probe/discovery pipeline (spec)
+- [Non-negotiable rules](https://github.com/mdahamshi/stratum/blob/main/AGENTS.md#L49-L52) — non-root SSH and ServerExecutor boundaries

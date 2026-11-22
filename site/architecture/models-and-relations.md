@@ -1,7 +1,7 @@
 # Models & relations
 
 The authoritative map of Stratum's model layer is
-[`docs/reference/models-and-relations.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/reference/models-and-relations.md).
+[`docs/reference/models-and-relations.md`](https://github.com/mdahamshi/stratum/blob/main/docs/reference/models-and-relations.md).
 That reference carries the full material: the per-model column table, all 32 enums with
 exact case lists, every migration-level foreign key and its `onDelete` rule, the ER
 diagrams, the lifecycle state machines, the invariants table and the recorded spec drift.
@@ -42,7 +42,7 @@ Two things that look like models but are not:
 | Recovery | `Restore`, `VerificationRun`, `RecoveryScore` | restore outcomes and the Recovery Score | mutating a plan or classification |
 
 The boundary rule comes from the frozen architecture doc
-([`docs/architecture.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md)
+([`docs/architecture.md`](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md)
 lines 180–192): discovery never judges, classification never decides policy, planning
 never re-classifies. Two stored fields support it:
 
@@ -119,8 +119,8 @@ ownership column.
 
 ## See also
 
-- [`docs/reference/models-and-relations.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/reference/models-and-relations.md) — the full reference: §1 inventory, §2 ERDs, §3 FKs, §4 per-model, §5 enums, §6 lifecycles, §7 invariants.
-- [`docs/architecture.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md) — frozen domain model and the three boundaries.
+- [`docs/reference/models-and-relations.md`](https://github.com/mdahamshi/stratum/blob/main/docs/reference/models-and-relations.md) — the full reference: §1 inventory, §2 ERDs, §3 FKs, §4 per-model, §5 enums, §6 lifecycles, §7 invariants.
+- [`docs/architecture.md`](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md) — frozen domain model and the three boundaries.
 - [Enums reference](../reference/enums.md) — the same 32 enums, grouped for readers.
 - [Audit log](../reference/audit-log.md) — how `AuditLog` is written.
 - [data_nature vs tier](../concepts/data-nature-vs-tier.md), [why UNKNOWN blocks finalization](../concepts/why-unknown-blocks-finalization.md).

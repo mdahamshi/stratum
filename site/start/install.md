@@ -7,7 +7,7 @@ Two supported shapes, both verified against files in the repo: local dev, and th
 1. **Clone and install PHP dependencies**
 
    ```bash
-   git clone https://git.l/mdahamshi/stratum.git
+   git clone https://github.com/mdahamshi/stratum.git
    cd stratum
    composer install
    ```

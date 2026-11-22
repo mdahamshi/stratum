@@ -30,5 +30,5 @@ The parsing of the `stat -Lc '%F|%n'` output into `StorageItem.is_not_backable` 
 
 ## See also
 
-- Spec sources (summarized): [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §0.1, §3.1; [`docs/backup-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/backup-model.md) §1.
+- Spec sources (summarized): [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §0.1, §3.1; [`docs/backup-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md) §1.
 - [data_nature vs tier](./data-nature-vs-tier.md) · [Rule resolution order](./rule-resolution-order.md) · [Shared mounts](./shared-mounts.md)

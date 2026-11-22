@@ -21,5 +21,5 @@ The check branches on the advisory's `proxmox_guest_type` field (mirrored host f
 
 ## See also
 
-- [`docs/verification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/verification-model.md) §3.
+- [`docs/verification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/verification-model.md) §3.
 - [The Recovery Score](./recovery-score.md) · [Disk Layout Advisor](../advanced/proxmox-disk-layout-advisor.md)

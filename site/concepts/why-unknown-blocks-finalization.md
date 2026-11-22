@@ -28,5 +28,5 @@ Defaulting an `UNKNOWN`/`UNRESOLVED` path to include or exclude would silently a
 
 ## See also
 
-- Spec source (summarized): [`docs/backup-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/backup-model.md) §1.
+- Spec source (summarized): [`docs/backup-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md) §1.
 - [The policy matrix](./policy-matrix.md) · [data_nature vs tier](./data-nature-vs-tier.md)

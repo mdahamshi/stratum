@@ -60,7 +60,7 @@ CHECK-constrained columns (migrations `2026_09_30_000001` and later refreshes): 
 
 ## See also
 
-- [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §0 — two separate questions (data_nature vs tier), tier meanings, resolution order.
-- [`docs/reference/models-and-relations.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/reference/models-and-relations.md) §5 — full enum index and CHECK-constrained columns.
+- [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §0 — two separate questions (data_nature vs tier), tier meanings, resolution order.
+- [`docs/reference/models-and-relations.md`](https://github.com/mdahamshi/stratum/blob/main/docs/reference/models-and-relations.md) §5 — full enum index and CHECK-constrained columns.
 - [`site/reference/config-and-env.md`](./config-and-env.md) — config keys and env vars.
 - [`site/reference/audit-log.md`](./audit-log.md) — `AuditAction` / `AuditResult` usage in the audit log.

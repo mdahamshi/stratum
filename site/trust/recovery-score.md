@@ -30,5 +30,5 @@ Runs on-demand or weekly on schedule per server; one run covers every subject un
 
 ## See also
 
-- [`docs/verification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/verification-model.md) §2.
+- [`docs/verification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/verification-model.md) §2.
 - [Integrity vs verified restore](./integrity-vs-verified-restore.md)

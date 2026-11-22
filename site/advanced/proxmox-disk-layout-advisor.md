@@ -80,4 +80,4 @@ The `DiskLayoutAdvisory.last_restore_safety_result_id` FK points to the `Verific
 - Proxmox guest detection: `app/Services/ConnectionProbe/ProxmoxGuestDetector.php`, `app/Enums/ProxmoxGuestType.php`.
 - Advisory model: `app/Models/DiskLayoutAdvisory.php` (fields per `architecture.md` lines 201–215).
 
-See also: [`docs/backup-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/backup-model.md) §5; [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §4; [`docs/verification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/verification-model.md) §3; [`site/trust/restore-safety.md`](../trust/restore-safety.md).
+See also: [`docs/backup-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md) §5; [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §4; [`docs/verification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/verification-model.md) §3; [`site/trust/restore-safety.md`](../trust/restore-safety.md).

@@ -32,4 +32,4 @@ Docker's mount `Type` (`bind`, `volume`, `tmpfs`) fundamentally changes how Stra
 - If a mount shows `Type: "bind"` but the source is `/var/lib/docker/volumes/<name>` or `/var/lib/docker/volumes/<name>/_data`, it is treated as a named volume for sizing (uses the `df -v` map); deeper subpaths are not sized.
 - `tmpfs` mounts are never sized.
 
-See also: [`docs/architecture.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md) §Storage sizing: bind mounts vs. named volumes (lines 74–88).
+See also: [`docs/architecture.md`](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md) §Storage sizing: bind mounts vs. named volumes (lines 74–88).

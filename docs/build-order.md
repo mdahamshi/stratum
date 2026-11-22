@@ -1168,3 +1168,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1147 Repo hygiene: single-source the agent-skill tree, untrack .pi/.agents, dedupe .gitignore
 - 2026-11-22 task-1148 AGENTS.md: document the single-source skill tree and the local .agents/skills symlink
 - 2026-11-22 task-1149 Community files: Apache-2.0 LICENSE, CONTRIBUTING.md, SECURITY.md; composer license field
+- 2026-11-22 task-1151 Rewrite site git.l links to public GitHub permalinks

@@ -100,7 +100,7 @@ The schedule is declared in `bootstrap/app.php:34-58`:
 ## See also
 
 - [Queues & supervisors](../reference/queues-and-supervisors.md) — full job → queue table, connection settings and Horizon knobs.
-- [`config/horizon.php`](https://git.l/mdahamshi/stratum/src/branch/main/config/horizon.php) — supervisor source of truth.
-- [`docs/roadmap.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/roadmap.md) §Deployment topology — what runs where.
+- [`config/horizon.php`](https://github.com/mdahamshi/stratum/blob/main/config/horizon.php) — supervisor source of truth.
+- [`docs/roadmap.md`](https://github.com/mdahamshi/stratum/blob/main/docs/roadmap.md) §Deployment topology — what runs where.
 - [Models & relations](./models-and-relations.md) — the run state machines these jobs drive.
 - [The ServerExecutor seam](./server-executor.md) — the host interaction every long job goes through.

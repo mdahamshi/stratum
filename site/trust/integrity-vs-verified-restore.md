@@ -22,5 +22,5 @@ A backup that checksums clean is not the same thing as a backup that actually bo
 
 ## See also
 
-- [`docs/verification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/verification-model.md) §1, §2.
+- [`docs/verification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/verification-model.md) §1, §2.
 - [The Recovery Score](./recovery-score.md) · [The staleness cap](./staleness-cap.md)

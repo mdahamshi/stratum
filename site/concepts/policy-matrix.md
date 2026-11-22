@@ -42,5 +42,5 @@ Stack/application exclusion resolution is delegated to `App\Services\Backup\Back
 
 ## See also
 
-- Spec source (summarized): [`docs/backup-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/backup-model.md) §1.
+- Spec source (summarized): [`docs/backup-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md) §1.
 - [data_nature vs tier](./data-nature-vs-tier.md) · [Why UNKNOWN blocks finalization](./why-unknown-blocks-finalization.md) · [Shared mounts](./shared-mounts.md)

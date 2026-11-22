@@ -35,5 +35,5 @@ The resolver is pure (caller passes item, findmnt table, override flag); it perf
 
 ## See also
 
-- Spec sources (summarized): [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §2.1; [`docs/backup-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/backup-model.md) §1.
+- Spec sources (summarized): [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §2.1; [`docs/backup-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md) §1.
 - [The policy matrix](./policy-matrix.md) · [NOT_BACKABLE](./not-backable.md)

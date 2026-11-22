@@ -184,6 +184,6 @@ Source: `.env.example:1-125` read line-by-line at the time of writing; each conf
 
 ## See also
 
-- [`docs/architecture.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/architecture.md) — frozen domain model and execution abstraction (non-goals, host-interaction rules).
+- [`docs/architecture.md`](https://github.com/mdahamshi/stratum/blob/main/docs/architecture.md) — frozen domain model and execution abstraction (non-goals, host-interaction rules).
 - [`site/reference/enums.md`](./enums.md) — enum reference (`DataNature`, `Tier`, `Policy`, …).
 - [`site/reference/curated-rules.md`](./curated-rules.md) — build-time generated curated classification rule table (do not edit).

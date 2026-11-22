@@ -29,5 +29,5 @@ The canonical ladder is documented in `docs/classification-model.md` §3.1 (line
 
 ## See also
 
-- Spec source (summarized): [`docs/classification-model.md`](https://git.l/mdahamshi/stratum/src/branch/main/docs/classification-model.md) §2.1, §2.2, §2.3, §2.4, §3.1.
+- Spec source (summarized): [`docs/classification-model.md`](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md) §2.1, §2.2, §2.3, §2.4, §3.1.
 - [data_nature vs tier](./data-nature-vs-tier.md) · [NOT_BACKABLE](./not-backable.md)

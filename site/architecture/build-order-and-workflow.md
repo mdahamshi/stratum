@@ -60,7 +60,7 @@ per session — a session must not run past its scope. When work lands,
 ## Related
 
 - Issue tracker: `docs/agents/issue-tracker.md` (Gitea REST API or `tea` CLI, `.scratch/`
-  fallback while the git.l API returns 503) — pointer recorded in `AGENTS.md`,
+  fallback while the Gitea API returns 503) — pointer recorded in `AGENTS.md`,
   "Agent skills".
 - Deploy runbook: `docs/agents/deploy-runbook.md` (human-gate promote, migrate, rollback,
   operator secrets, what-runs-where) — pointer recorded in `AGENTS.md`, "Agent skills".

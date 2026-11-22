@@ -15,7 +15,7 @@ It connects to your servers over SSH (never as root), discovers every Docker vol
 | **Where backups go** | Any S3-compatible destination: S3, B2, R2, Wasabi, MinIO, Hetzner, RustFS — whatever restic already speaks ([backup model](/reference/config-and-env)) |
 | **How it runs** | SSH-only in v1 — one `ServerExecutor` abstraction, no agent, no live Proxmox API ([execution seam](/architecture/server-executor)) |
 | **How recovery is proved** | Restores land in a fresh location next to the original, never in-place; a weekly/on-demand verified restore produces the Recovery Score ([Recovery Score](/trust/recovery-score)) |
-| **What it is not** | Not a PaaS, not a restic GUI, not a Proxmox competitor, not a managed control plane ([roadmap](https://git.l/mdahamshi/stratum/tree/main/docs/roadmap.md)) |
+| **What it is not** | Not a PaaS, not a restic GUI, not a Proxmox competitor, not a managed control plane ([roadmap](https://github.com/mdahamshi/stratum/tree/main/docs/roadmap.md)) |
 
 ## The first backup, in six moves
 
@@ -36,7 +36,7 @@ The frozen domain model is in the repo's `docs/` directory — summarized here, 
 - `docs/verification-model.md` — Recovery Score formula, restore safety
 - `docs/roadmap.md` — phase build order, deployment topology, what's deliberately deferred
 
-Read those at https://git.l/mdahamshi/stratum/tree/main/docs/ .
+Read those at https://github.com/mdahamshi/stratum/tree/main/docs/ .
 
 ::: tip Start here next
 [Prerequisites →](/start/prerequisites)
