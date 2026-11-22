@@ -1159,3 +1159,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1138 Verification staging resolves compose env_file entries for the scratch helper (rewrite to staged copy, else drop with a logged reason)
 - 2026-11-22 task-1139 Migration deploy staging resolves compose env_file entries (rewrite to staged copy, else fail fast naming the path)
 - 2026-11-22 task-1140 Site theme carries the Storvanta brand accent: VitePress brand vars bound to Access Blue with dark pairs
+- 2026-11-22 task-1141 Site nav logo and favicon carry the Storvanta icon (identity section 3; favicon reused from the app)

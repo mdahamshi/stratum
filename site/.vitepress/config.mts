@@ -9,7 +9,9 @@ export default withMermaid(
     title: 'Stratum',
     description: 'Storage-aware backup and recovery documentation',
     appearance: 'dark',
+    head: [['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }]],
     themeConfig: {
+      logo: '/logo.svg',
       nav: [
         { text: 'Home', link: '/' },
         { text: 'Start Here', link: '/start/what-is-stratum' }

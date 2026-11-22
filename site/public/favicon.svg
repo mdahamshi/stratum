@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+    <title>Storvanta</title>
+    <rect x="2" y="2" width="28" height="28" rx="6" fill="#14243A"/>
+    <g stroke="#51A4FB" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none" transform="translate(2, 2) scale(0.65)">
+        <path d="M2.4 10.8 20 2 37.6 10.8 20 19.6Z"/>
+        <path d="M2.4 18.8 20 27.6 37.6 18.8"/>
+        <path d="M2.4 26.8 20 35.6 37.6 26.8"/>
+    </g>
+    <path d="M14.4 33.2 19.2 38 30.4 26.8"
+          stroke="#36C7B7"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          fill="none"
+          transform="translate(2, 2) scale(0.65)"/>
+</svg>
