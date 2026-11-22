@@ -6,6 +6,7 @@ use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Models\Server;
 use App\Services\Shared\RootTree;
+use App\Services\Shared\StagedBasenames;
 use App\Support\CommandFailure;
 use App\Support\ShellQuote;
 use RuntimeException;
@@ -119,12 +120,7 @@ class DeployBundleBuilder
                 $containerNames[] = $containerName;
             }
 
-            // Staged basenames for env_file resolution: file destination basenames
-            // plus '.env' when the project carries an env file.
-            $stagedBasenames = array_values(array_unique(array_merge(
-                array_map(static fn (array $f): string => basename((string) $f['destination']), $project['files']),
-                $project['env'] !== null ? ['.env'] : []
-            )));
+            $stagedBasenames = StagedBasenames::derive($project['files'], $project['env']);
 
             // Rewrite the compose file
             $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);

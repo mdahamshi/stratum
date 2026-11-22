@@ -7,6 +7,7 @@ use App\Enums\RestoreTestSubjectKind;
 use App\Models\Server;
 use App\Services\Deploy\DeployBundleBuilder;
 use App\Services\Shared\ComposeInputResolver;
+use App\Services\Shared\StagedBasenames;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -105,14 +106,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             $volumes,
         );
 
-        $stagedBasenames = array_map(
-            static fn (array $file): string => basename((string) $file['destination']),
-            $files,
-        );
-        if ($env !== null) {
-            $stagedBasenames[] = '.env';
-        }
-        $stagedBasenames = array_values(array_unique($stagedBasenames));
+        $stagedBasenames = StagedBasenames::derive($files, $env);
 
         $project = [
             'project' => $projectName,

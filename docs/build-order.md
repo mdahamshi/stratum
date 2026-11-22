@@ -1164,3 +1164,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1143 Docs site renders in Instrument Sans via Bunny CDN
 - 2026-11-22 task-1144 Extract the shared env_file entry-iteration home in DeployComposeRewriter (terminal policy parameterized)
 - 2026-11-22 task-1145 Staged compose re-exposes stripped container_name as a network alias on the forced internal network
+- 2026-11-22 task-1146 Extract the duplicated staged-basenames derivation into App\Services\Shared\StagedBasenames::derive()
