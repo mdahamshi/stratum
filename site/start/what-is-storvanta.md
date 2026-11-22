@@ -1,6 +1,6 @@
-# What Stratum is
+# What Storvanta is
 
-Stratum is a storage-aware backup and recovery platform built around one idea: **classify storage before you back it up, and verify you can restore it before you need to.**
+Storvanta is a storage-aware backup and recovery platform built around one idea: **classify storage before you back it up, and verify you can restore it before you need to.**
 
 It connects to your servers over SSH (never as root), discovers every Docker volume and bind mount, classifies each path as persistent, regeneratable, derived, or not-backable — with a confidence tier and a reason for every decision — then builds a backup plan that excludes disposable data (caches, transcode outputs, `node_modules`) so restic never sees it, and never wastes space or time on it. Every restore is tested into a fresh location alongside the original, and the result is expressed as a **Recovery Score** (0–100) for every restore.
 

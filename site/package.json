@@ -2,7 +2,7 @@
   "name": "stratum-docs",
   "private": true,
   "type": "module",
-  "description": "VitePress documentation site for Stratum (frozen specs live in docs/; this site holds user-facing docs).",
+  "description": "VitePress documentation site for Storvanta (frozen specs live in docs/; this site holds user-facing docs).",
   "scripts": {
     "docs:generate": "node scripts/generate-curated-rules.mjs",
     "docs:dev": "npm run docs:generate && vitepress dev",

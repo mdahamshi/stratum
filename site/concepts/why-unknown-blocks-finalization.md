@@ -1,6 +1,6 @@
 # Why `UNKNOWN` blocks finalization
 
-A scheduled backup must never silently start excluding or including data no rule has confirmed. Stratum enforces this by blocking plan finalization when a path still needs a decision.
+A scheduled backup must never silently start excluding or including data no rule has confirmed. Storvanta enforces this by blocking plan finalization when a path still needs a decision.
 
 ## Blocking rules
 

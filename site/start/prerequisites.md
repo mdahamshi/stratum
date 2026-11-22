@@ -2,7 +2,7 @@
 
 Everything below is verified against the live code or `docs/roadmap.md`'s Deployment topology section — nothing here is aspirational.
 
-## Control plane (the machine Stratum runs on)
+## Control plane (the machine Storvanta runs on)
 
 | Prerequisite | What it's for | Where it's verified |
 |---|---|---|

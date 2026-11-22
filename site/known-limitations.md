@@ -1,6 +1,6 @@
 # Known limitations (v0.1)
 
-This page documents the limitations that exist in Stratum v0.1 after the pre-release drift audit. Each item was re-verified against live code at the time of writing — no claims are transcribed from the audit without a fresh code read.
+This page documents the limitations that exist in Storvanta v0.1 after the pre-release drift audit. Each item was re-verified against live code at the time of writing — no claims are transcribed from the audit without a fresh code read.
 
 ## Open limitations
 

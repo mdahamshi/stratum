@@ -17,11 +17,11 @@ Click **Connect & Save** (`resources/views/pages/servers/⚡create.blade.php:308
 
 ## Pre-save connectivity check
 
-Before a server row is persisted, Stratum builds a transient `Server` from the form values and runs a benign connectivity check: `HostConnectionTester::test()` executes `true` over `ServerExecutor` and maps connection, authentication, timeout, and host-key-mismatch failures to distinct messages (`resources/views/pages/servers/⚡create.blade.php:201-212`; `app/Services/HostConnectionTester.php:36-55`). If the check fails, nothing is saved and the error is shown (`resources/views/pages/servers/⚡create.blade.php:208-212`).
+Before a server row is persisted, Storvanta builds a transient `Server` from the form values and runs a benign connectivity check: `HostConnectionTester::test()` executes `true` over `ServerExecutor` and maps connection, authentication, timeout, and host-key-mismatch failures to distinct messages (`resources/views/pages/servers/⚡create.blade.php:201-212`; `app/Services/HostConnectionTester.php:36-55`). If the check fails, nothing is saved and the error is shown (`resources/views/pages/servers/⚡create.blade.php:208-212`).
 
 ## Background scan and pipeline order
 
-On a successful check, Stratum creates the server owned by the current user with status `CONNECTING`, dispatches `ServerDiscoveryJob`, records a `server.create` audit event, and redirects to the server page while the scan runs in the background (`resources/views/pages/servers/⚡create.blade.php:220-238`; `app/Enums/ServerConnectionStatus.php:7-8,16-18,35-41`).
+On a successful check, Storvanta creates the server owned by the current user with status `CONNECTING`, dispatches `ServerDiscoveryJob`, records a `server.create` audit event, and redirects to the server page while the scan runs in the background (`resources/views/pages/servers/⚡create.blade.php:220-238`; `app/Enums/ServerConnectionStatus.php:7-8,16-18,35-41`).
 
 `ServerDiscoveryJob` runs on the `redis-long` connection/`discovery` queue with a long scan window (`app/Jobs/ServerDiscoveryJob.php:71-96`). The scan progresses in this order:
 

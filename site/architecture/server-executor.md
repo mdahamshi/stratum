@@ -1,6 +1,6 @@
 # The ServerExecutor seam
 
-Every host interaction in Stratum — discovery, classification signal gathering, backup,
+Every host interaction in Storvanta — discovery, classification signal gathering, backup,
 restore, verification, cleanup — goes through one interface. Callers inject
 `App\Contracts\ServerExecutor` and never know whether the backend is SSH or an agent
 (`docs/architecture.md:7-27`; `app/Contracts/ServerExecutor.php:7-14`). This is what lets

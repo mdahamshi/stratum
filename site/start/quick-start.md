@@ -4,9 +4,9 @@ The first backup in six moves: register, generate a key, add a server, classify,
 
 ## 1. Generate your deploy key
 
-**Settings → SSH Keys**. Stratum connects as a non-root SSH user, never root by default (`AGENTS.md:49-52`).
+**Settings → SSH Keys**. Storvanta connects as a non-root SSH user, never root by default (`AGENTS.md:49-52`).
 
-On the SSH Keys page, type a label (e.g. `laptop`) and click **Generate** — the app creates an Ed25519 keypair server-side (`resources/views/pages/settings/⚡ssh-keys.blade.php:202`, `app/Services/SshKeyGenerator.php:11`) and shows it once. Stratum stores the private key too, encrypted at rest and hidden from every API response (`database/migrations/2026_09_06_151137_create_user_ssh_keys_table.php:19`, `app/Models/UserSshKey.php:52`); registration has already created a keypair labeled `default` for you (`docs/build-order/phase-1-host-connection-discovery.md:563-564`).
+On the SSH Keys page, type a label (e.g. `laptop`) and click **Generate** — the app creates an Ed25519 keypair server-side (`resources/views/pages/settings/⚡ssh-keys.blade.php:202`, `app/Services/SshKeyGenerator.php:11`) and shows it once. Storvanta stores the private key too, encrypted at rest and hidden from every API response (`database/migrations/2026_09_06_151137_create_user_ssh_keys_table.php:19`, `app/Models/UserSshKey.php:52`); registration has already created a keypair labeled `default` for you (`docs/build-order/phase-1-host-connection-discovery.md:563-564`).
 
 Copy the public key and drop it into `~/.ssh/authorized_keys` on your target host. Make sure the SSH user is in the `docker` group so the probe can run `docker ps`/`docker info` without sudo (`AGENTS.md:49-52`).
 
@@ -109,5 +109,5 @@ Back on **Servers → Plan**, click **Run backup now**. The job goes to Horizon'
 - **Coolify/Dokploy detection** — Phase 15 integration; not a deployment feature (`docs/roadmap.md:284-291`).
 
 ::: tip Next
-[What is Stratum →](/start/what-is-stratum)
+[What is Storvanta →](/start/what-is-storvanta)
 :::

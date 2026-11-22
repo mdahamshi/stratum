@@ -1,6 +1,6 @@
 # Classification review
 
-After discovery, Stratum classifies each discovered storage path so the planner can decide what to back up. The review UI shows the engine's result per path and lets you confirm or correct uncertain cases before plan finalization.
+After discovery, Storvanta classifies each discovered storage path so the planner can decide what to back up. The review UI shows the engine's result per path and lets you confirm or correct uncertain cases before plan finalization.
 
 Open a server's classifications at **Servers → (server) → Classifications** (route `servers.classifications`, `routes/web.php:18`; page `resources/views/pages/servers/⚡classifications.blade.php:727-731,756-760`).
 
@@ -22,7 +22,7 @@ Actions depend on the path's tier and whether you have already resolved it:
 - **Resolved paths** — show a resolved/confirmed badge and can be edited or removed when a personal correction applies; correction-derived explicit rows can also be edited/removed (`resources/views/pages/servers/⚡classifications.blade.php:876-910,923-952,971-1030,1001-1030`; `toggleEdit`/`editCorrection`/`removeCorrection` at `:593-641,540-583,606-641`).
 - **Bulk resolve** — when unresolved paths exist, **Resolve N unresolved…** opens a modal to apply one data nature to all unresolved paths for the server (`resources/views/pages/servers/⚡classifications.blade.php:766-770,349-443,1044+`).
 
-After a correction or re-classification, Stratum writes the correction, re-runs classification, and rebuilds the backup plan when no scan is in flight (or defers the re-run until the current scan completes) (`resources/views/pages/servers/⚡classifications.blade.php:460-527,188-197,244-249,294-300,337-343,414-442,576-582,634-640,657-672`). Use **Re-classify** to append a fresh classification run for the server's current non-stale items (`resources/views/pages/servers/⚡classifications.blade.php:762-764,653-672`; `app/Services/ClassificationRunner.php:34-53`).
+After a correction or re-classification, Storvanta writes the correction, re-runs classification, and rebuilds the backup plan when no scan is in flight (or defers the re-run until the current scan completes) (`resources/views/pages/servers/⚡classifications.blade.php:460-527,188-197,244-249,294-300,337-343,414-442,576-582,634-640,657-672`). Use **Re-classify** to append a fresh classification run for the server's current non-stale items (`resources/views/pages/servers/⚡classifications.blade.php:762-764,653-672`; `app/Services/ClassificationRunner.php:34-53`).
 
 ## Personal corrections and logged context
 

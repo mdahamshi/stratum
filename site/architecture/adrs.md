@@ -1,6 +1,6 @@
 # Architecture decision records (ADRs)
 
-`docs/adr/` holds Stratum's ADRs. This page indexes and links them; it does not restate
+`docs/adr/` holds Storvanta's ADRs. This page indexes and links them; it does not restate
 or fork their content.
 
 ## Current set (verified against `docs/adr/` at the time of writing)

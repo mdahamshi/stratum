@@ -1,6 +1,6 @@
 # Models & relations
 
-The authoritative map of Stratum's model layer is
+The authoritative map of Storvanta's model layer is
 [`docs/reference/models-and-relations.md`](https://github.com/mdahamshi/stratum/blob/main/docs/reference/models-and-relations.md).
 That reference carries the full material: the per-model column table, all 32 enums with
 exact case lists, every migration-level foreign key and its `onDelete` rule, the ER

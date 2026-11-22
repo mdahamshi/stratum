@@ -1,6 +1,6 @@
 # Queues & supervisors
 
-Stratum runs jobs through **Laravel Horizon** backed by Redis. Six supervisors are defined in `config/horizon.php`; long-running jobs (backup, restore, verification, discovery, cleanup) run on the `redis-long` connection (`retry_after` 8100s) so a live run is never re-reserved mid-flight, while `supervisor-1` handles the `default` queue on the `redis` connection (`retry_after` 90s, 60s timeout). `.env.example` runs `QUEUE_CONNECTION=redis` (`.env.example:46`).
+Storvanta runs jobs through **Laravel Horizon** backed by Redis. Six supervisors are defined in `config/horizon.php`; long-running jobs (backup, restore, verification, discovery, cleanup) run on the `redis-long` connection (`retry_after` 8100s) so a live run is never re-reserved mid-flight, while `supervisor-1` handles the `default` queue on the `redis` connection (`retry_after` 90s, 60s timeout). `.env.example` runs `QUEUE_CONNECTION=redis` (`.env.example:46`).
 
 ## Supervisors (`config/horizon.php`)
 

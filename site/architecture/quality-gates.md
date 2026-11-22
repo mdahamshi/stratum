@@ -1,6 +1,6 @@
 # Running the quality gates
 
-Stratum runs three code gates on every task — Pint, PHPStan (Larastan), and Pest — plus
+Storvanta runs three code gates on every task — Pint, PHPStan (Larastan), and Pest — plus
 a documentation build gate. Every invocation lives in `.foreman/gates.json`, and
 `.ai/rules/general.md` pins which PHP binary may run them.
 

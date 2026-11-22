@@ -1,6 +1,6 @@
 # Integrity vs verified restore
 
-A backup that checksums clean is not the same thing as a backup that actually boots. Stratum keeps these two checks separate internally even though they roll into one score — a green checksum with no boot test should never read as "safe."
+A backup that checksums clean is not the same thing as a backup that actually boots. Storvanta keeps these two checks separate internally even though they roll into one score — a green checksum with no boot test should never read as "safe."
 
 ## Integrity check
 

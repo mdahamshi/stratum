@@ -1,6 +1,6 @@
 # Audit log
 
-Stratum's audit trail is the `AuditLog` model (`app/Models/AuditLog.php`), table `audit_logs`, created by `database/migrations/2026_09_16_020416_create_audit_logs_table.php` (`docs/reference/models-and-relations.md` §3.1). Entries are immutable (`$timestamps = false`, `app/Models/AuditLog.php:46`) and are never soft-deleted.
+Storvanta's audit trail is the `AuditLog` model (`app/Models/AuditLog.php`), table `audit_logs`, created by `database/migrations/2026_09_16_020416_create_audit_logs_table.php` (`docs/reference/models-and-relations.md` §3.1). Entries are immutable (`$timestamps = false`, `app/Models/AuditLog.php:46`) and are never soft-deleted.
 
 ## Model
 

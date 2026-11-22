@@ -1,6 +1,6 @@
 # Storage policies (`.backup-policy`, docker label)
 
-Stratum honors two explicit, user-controlled signals that settle classification at **EXPLICIT** tier with 100% confidence — before any curated rule or heuristic runs. Both signals are **host facts gathered during storage discovery**; the classifier reads them like it reads `is_tmpfs` and never SSHs to re-derive them (`docs/classification-model.md` §2.1).
+Storvanta honors two explicit, user-controlled signals that settle classification at **EXPLICIT** tier with 100% confidence — before any curated rule or heuristic runs. Both signals are **host facts gathered during storage discovery**; the classifier reads them like it reads `is_tmpfs` and never SSHs to re-derive them (`docs/classification-model.md` §2.1).
 
 ## 1. Docker Compose `backup` label
 

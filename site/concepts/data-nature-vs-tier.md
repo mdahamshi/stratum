@@ -1,6 +1,6 @@
 # `data_nature` vs `tier`
 
-Stratum classifies each storage item along **two separate axes** that answer different questions and never promote or demote each other:
+Storvanta classifies each storage item along **two separate axes** that answer different questions and never promote or demote each other:
 
 - **`data_nature`** — *what is this data?* (`PERSISTENT` / `REGENERATABLE` / `DERIVED` / `NOT_BACKABLE` / `UNRESOLVED`)
 - **`tier`** — *how was it determined, and how sure is the engine?* (`EXPLICIT` / `CONFIDENT` / `LIKELY` / `UNKNOWN`)

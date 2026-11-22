@@ -1,6 +1,6 @@
 # Job / queue topology
 
-Stratum's web container never runs a long step: it writes a row and pushes a job to Redis,
+Storvanta's web container never runs a long step: it writes a row and pushes a job to Redis,
 and a separate `php artisan horizon` service is the only process that consumes the queue
 (`docs/roadmap.md:314-330`). The scheduler has the same rule — schedules dispatch to the
 queue rather than running inline (`docs/roadmap.md:327-329`).

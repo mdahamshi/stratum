@@ -1,6 +1,6 @@
 # Config keys & env vars
 
-Stratum's runtime configuration lives in `config/` and is overridden via `.env` (`dotenv` / `env()`). This page groups every key by its config file, with the env var and default read straight from `config/` and `.env.example` at the time of writing. Keys with no env var are PHP defaults only — they cannot be set from `.env`. Nothing here is invented: if a key does not appear below, it is not in the config files.
+Storvanta's runtime configuration lives in `config/` and is overridden via `.env` (`dotenv` / `env()`). This page groups every key by its config file, with the env var and default read straight from `config/` and `.env.example` at the time of writing. Keys with no env var are PHP defaults only — they cannot be set from `.env`. Nothing here is invented: if a key does not appear below, it is not in the config files.
 
 ## config/backup.php
 

@@ -1,8 +1,8 @@
 # Docker sizing (bind vs named volume)
 
-Docker's mount `Type` (`bind`, `volume`, `tmpfs`) fundamentally changes how Stratum measures size — because bind mounts and named volumes have different filesystem permission profiles, a single `du` strategy cannot work for both.
+Docker's mount `Type` (`bind`, `volume`, `tmpfs`) fundamentally changes how Storvanta measures size — because bind mounts and named volumes have different filesystem permission profiles, a single `du` strategy cannot work for both.
 
-## Mount types and how Stratum sizes them
+## Mount types and how Storvanta sizes them
 
 | `docker inspect` `Type` | Sizing method | Key detail |
 |---|---|---|
@@ -14,7 +14,7 @@ Docker's mount `Type` (`bind`, `volume`, `tmpfs`) fundamentally changes how Stra
 
 - **Bind mounts** (`Type: "bind"`) — `Source` is a host path the operator chose explicitly. Ordinary filesystem permissions govern it, so the non-root SSH user can usually `du` it directly (per `AGENTS.md` rule 3: never SSH as root by default).
 - **Named volumes** (`Type: "volume"`) — `Source` lives under Docker's own tree at `/var/lib/docker/volumes/<name>/_data`, usually `root:root` mode `710`. `docker` group membership grants **daemon-socket access** (`docker ps`/`inspect`), **not** filesystem read access under Docker's data directory. The asymmetry is what matters: `docker inspect` still answers over the daemon socket, but a non-root SSH user's `du` against that root-locked path yields nothing usable — silent failure or empty output.
-- **Bind mount to a Docker volume root** — A compose file can bind-mount the volume directory directly (`/var/lib/docker/volumes/<name>:/container/dest`). Docker reports this as `Type: "bind"`, but the path is root-locked just like a named volume. Stratum detects it via `DockerVolumePath::volumeName()` (`app/Services/StorageDiscovery/DockerVolumePath.php:23-54`) and sizes it via the once-per-run `docker system df -v` map — never `du`. The derived name is only a lookup key; `docker_volume_name` is **not** written for bind items. Deeper subpaths (e.g. `.../_data/sub`) are not the whole volume and stay unresolved as `DOCKER_INTERNAL_PATH`.
+- **Bind mount to a Docker volume root** — A compose file can bind-mount the volume directory directly (`/var/lib/docker/volumes/<name>:/container/dest`). Docker reports this as `Type: "bind"`, but the path is root-locked just like a named volume. Storvanta detects it via `DockerVolumePath::volumeName()` (`app/Services/StorageDiscovery/DockerVolumePath.php:23-54`) and sizes it via the once-per-run `docker system df -v` map — never `du`. The derived name is only a lookup key; `docker_volume_name` is **not** written for bind items. Deeper subpaths (e.g. `.../_data/sub`) are not the whole volume and stay unresolved as `DOCKER_INTERNAL_PATH`.
 
 ## Implementation pointers
 

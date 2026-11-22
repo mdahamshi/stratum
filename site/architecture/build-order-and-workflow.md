@@ -1,6 +1,6 @@
 # Build-order task log & agent workflow
 
-`docs/build-order.md` is Stratum's accepted-work ledger. It has two parts:
+`docs/build-order.md` is Storvanta's accepted-work ledger. It has two parts:
 
 1. **Phase index** (`docs/build-order.md:16-40`) — a table of the numbered phases, their
    files, and their statuses (done / in progress / pending).

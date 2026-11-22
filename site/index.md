@@ -1,6 +1,6 @@
-# Stratum
+# Storvanta
 
-Stratum classifies every path on your servers before backing anything up, then proves each restore actually works and scores it - so the number you can trust is verified recovery, not a smaller backup. The full picture: [What is Stratum](/start/what-is-stratum).
+Storvanta classifies every path on your servers before backing anything up, then proves each restore actually works and scores it - so the number you can trust is verified recovery, not a smaller backup. The full picture: [What is Storvanta](/start/what-is-storvanta).
 
 ## How the pipeline fits together
 
@@ -15,5 +15,5 @@ flowchart LR
 
 ## Start here
 
-- [What is Stratum](/start/what-is-stratum)
+- [What is Storvanta](/start/what-is-storvanta)
 - [Quick start](/start/quick-start)

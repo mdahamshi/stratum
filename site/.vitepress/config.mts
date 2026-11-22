@@ -6,7 +6,7 @@ const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
 export default withMermaid(
   defineConfig({
     lang: 'en-US',
-    title: 'Stratum',
+    title: 'Storvanta',
     description: 'Storage-aware backup and recovery documentation',
     appearance: 'dark',
     head: [
@@ -17,20 +17,20 @@ export default withMermaid(
       logo: '/logo.svg',
       nav: [
         { text: 'Home', link: '/' },
-        { text: 'Start Here', link: '/start/what-is-stratum' }
+        { text: 'Start Here', link: '/start/what-is-storvanta' }
       ],
       sidebar: [
         {
           text: 'Start Here',
           items: [
-            { text: 'What Stratum is', link: '/start/what-is-stratum' },
+            { text: 'What Storvanta is', link: '/start/what-is-storvanta' },
             { text: 'Prerequisites', link: '/start/prerequisites' },
             { text: 'Install', link: '/start/install' },
             { text: 'Quick start', link: '/start/quick-start' }
           ]
         },
         {
-          text: 'Using Stratum',
+          text: 'Using Storvanta',
           items: [
             { text: 'SSH keys', link: '/using/ssh-keys' },
             { text: 'Servers & discovery', link: '/using/servers-and-discovery' },

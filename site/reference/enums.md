@@ -1,6 +1,6 @@
 # Enums
 
-Stratum has **32 backed string enums** in `app/Enums/`, one file per enum, each declaring every case exactly as listed below (read from source at the time of writing). Enums are the source of truth for state sets; migration-level CHECK constraints read these cases via `app/Support/Database/EnumCheckConstraints.php` (`docs/reference/models-and-relations.md` §5.3).
+Storvanta has **32 backed string enums** in `app/Enums/`, one file per enum, each declaring every case exactly as listed below (read from source at the time of writing). Enums are the source of truth for state sets; migration-level CHECK constraints read these cases via `app/Support/Database/EnumCheckConstraints.php` (`docs/reference/models-and-relations.md` §5.3).
 
 ## Enum index (32)
 
