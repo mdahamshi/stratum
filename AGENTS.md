@@ -117,6 +117,10 @@ they are summarized or linked there, never copied (duplicated docs drift).
 
 ## Agent skills
 
+### Skill tree
+
+`skills/` is the only tracked copy of the agent-skill tree. `.agents/skills` is a local gitignored symlink to it — restore after a fresh clone with `mkdir .agents && ln -s ../skills .agents/skills`. The `.pi/` and `.agents/` mirrors are tool-local state, ignored in `.gitignore`; they stay untracked.
+
 ### Issue tracker
 
 Gitea issues at `https://git.l` (repo `mdahamshi/stratum`), via REST API token or `tea` CLI; new tickets fall back to `.scratch/` while the git.l API returns 503. See `docs/agents/issue-tracker.md`.
