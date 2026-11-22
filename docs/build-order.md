@@ -1162,3 +1162,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1141 Site nav logo and favicon carry the Storvanta icon (identity section 3; favicon reused from the app)
 - 2026-11-22 task-1142 CI pest gate fails fast with a remedy message when Redis is unreachable (check-redis.sh preflight)
 - 2026-11-22 task-1143 Docs site renders in Instrument Sans via Bunny CDN
+- 2026-11-22 task-1144 Extract the shared env_file entry-iteration home in DeployComposeRewriter (terminal policy parameterized)

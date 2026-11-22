@@ -572,19 +572,21 @@ class DeployComposeRewriter
     }
 
     /**
-     * Resolve service-level env_file entries against the files staged into
-     * compose_dir for the deploy path, with fail-fast terminal semantics.
+     * Shared iteration home for resolving service-level env_file entries
+     * against the files staged into compose_dir.
      *
-     * Relative entries pass through untouched. Absolute entries whose basename
-     * matches a staged basename are rewritten to './<basename>'. Absolute
-     * entries with no staged match throw a RuntimeException naming the
-     * offending path and the reason.
+     * Handles scalar/list/object shape dispatch, relative passthrough,
+     * staged-basename rewrite with object-shape preservation, unknown-shape
+     * passthrough, survivors collection, and unset-when-empty. The terminal
+     * behavior for an unmatched absolute entry is supplied by the caller via
+     * $handleUnmatched (drop+log for verification, throw for deploy).
      *
      * @param  array<string, mixed>  $service
      * @param  list<string>  $stagedBasenames
+     * @param  \Closure(string): mixed  $handleUnmatched
      * @return array<string, mixed>
      */
-    private function resolveServiceEnvFileForDeploy(array $service, array $stagedBasenames): array
+    private function resolveServiceEnvFileShared(array $service, array $stagedBasenames, \Closure $handleUnmatched): array
     {
         if (! array_key_exists('env_file', $service)) {
             return $service;
@@ -592,7 +594,7 @@ class DeployComposeRewriter
 
         $entry = $service['env_file'];
 
-        $resolver = function (mixed $item) use ($stagedBasenames): mixed {
+        $resolver = function (mixed $item) use ($stagedBasenames, $handleUnmatched): mixed {
             if (is_string($item)) {
                 $path = $item;
                 $isObject = false;
@@ -621,10 +623,8 @@ class DeployComposeRewriter
                 return $newPath;
             }
 
-            // Absolute entry with no staged match: fail fast.
-            throw new RuntimeException(
-                "unmatched env_file path \"{$path}\" for project: the compose helper container sees only the staged deploy tree"
-            );
+            // Absolute entry with no staged match: terminal behavior injected.
+            return $handleUnmatched($path);
         };
 
         // Scalar string or single object form.
@@ -664,6 +664,27 @@ class DeployComposeRewriter
 
     /**
      * Resolve service-level env_file entries against the files staged into
+     * compose_dir for the deploy path, with fail-fast terminal semantics.
+     *
+     * Thin wrapper over resolveServiceEnvFileShared: unmatched entries throw.
+     *
+     * @param  array<string, mixed>  $service
+     * @param  list<string>  $stagedBasenames
+     * @return array<string, mixed>
+     */
+    private function resolveServiceEnvFileForDeploy(array $service, array $stagedBasenames): array
+    {
+        $handleUnmatched = function (string $path): mixed {
+            throw new RuntimeException(
+                "unmatched env_file path \"{$path}\" for project: the compose helper container sees only the staged deploy tree"
+            );
+        };
+
+        return $this->resolveServiceEnvFileShared($service, $stagedBasenames, $handleUnmatched);
+    }
+
+    /**
+     * Resolve service-level env_file entries against the files staged into
      * compose_dir.
      *
      * Relative entries pass through untouched. Absolute entries whose basename
@@ -671,49 +692,16 @@ class DeployComposeRewriter
      * entries with no staged match are dropped, logging a warning. When every
      * entry drops, the env_file key is unset.
      *
+     * Thin wrapper over resolveServiceEnvFileShared: unmatched entries are
+     * dropped with a logged reason.
+     *
      * @param  array<string, mixed>  $service
      * @param  list<string>  $stagedBasenames
      * @return array<string, mixed>
      */
     private function resolveServiceEnvFile(array $service, string $serviceName, mixed $project, array $stagedBasenames): array
     {
-        if (! array_key_exists('env_file', $service)) {
-            return $service;
-        }
-
-        $entry = $service['env_file'];
-
-        $resolver = function (mixed $item) use ($stagedBasenames, $project, $serviceName): mixed {
-            if (is_string($item)) {
-                $path = $item;
-                $isObject = false;
-            } elseif (is_array($item) && isset($item['path']) && is_string($item['path'])) {
-                $path = $item['path'];
-                $isObject = true;
-            } else {
-                // Unknown shape: pass through untouched.
-                return $item;
-            }
-
-            $resolution = $this->resolveEnvFileBasename($path, $stagedBasenames);
-            if ($resolution['action'] === 'passthrough') {
-                // Relative entry passes through untouched.
-                return $item;
-            }
-
-            if ($resolution['action'] === 'rewrite') {
-                $newPath = $resolution['path'];
-                if ($isObject) {
-                    $newItem = $item;
-                    $newItem['path'] = $newPath;
-
-                    return $newItem;
-                }
-
-                return $newPath;
-            }
-
-            // Absolute entry with no staged match: drop with a logged reason.
+        $handleUnmatched = function (string $path) use ($project, $serviceName): mixed {
             try {
                 Log::warning('verification env_file entry dropped', [
                     'project' => $project,
@@ -727,39 +715,7 @@ class DeployComposeRewriter
             return null;
         };
 
-        // Scalar string or single object form.
-        if (is_string($entry) || (is_array($entry) && isset($entry['path']) && is_string($entry['path']))) {
-            $resolved = $resolver($entry);
-            if ($resolved === null) {
-                unset($service['env_file']);
-            } else {
-                $service['env_file'] = $resolved;
-            }
-
-            return $service;
-        }
-
-        if (is_array($entry)) {
-            $survivors = [];
-            foreach ($entry as $item) {
-                $resolved = $resolver($item);
-                if ($resolved === null) {
-                    continue;
-                }
-                $survivors[] = $resolved;
-            }
-
-            if ($survivors === []) {
-                unset($service['env_file']);
-            } else {
-                $service['env_file'] = $survivors;
-            }
-
-            return $service;
-        }
-
-        // Unknown top-level shape: leave untouched.
-        return $service;
+        return $this->resolveServiceEnvFileShared($service, $stagedBasenames, $handleUnmatched);
     }
 
     /**

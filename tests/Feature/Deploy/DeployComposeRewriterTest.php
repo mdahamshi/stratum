@@ -83,3 +83,39 @@ it('lets a relative env_file entry pass through the deploy path unchanged', func
 
     expect($parsed['services']['web']['env_file'])->toBe('.env');
 });
+
+it('resolves an object-form env_file entry on both paths', function (): void {
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+
+    // relative entry passes through keeping its shape
+    $yamlRel = "services:\n  web:\n    image: nginx\n    env_file:\n      - path: .env\n        required: true\n";
+    $resultRelV = $rewriter->rewriteForVerification($yamlRel, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'staged_basenames' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsedRelV = Yaml::parse($resultRelV);
+    expect($parsedRelV['services']['web']['env_file'])->toBe([['path' => '.env', 'required' => true]]);
+
+    $resultRelD = $rewriter->rewrite($yamlRel, '/path/docker-compose.yml', []);
+    $parsedRelD = Yaml::parse($resultRelD);
+    expect($parsedRelD['services']['web']['env_file'])->toBe([['path' => '.env', 'required' => true]]);
+
+    // staged-basename match rewrites only the path key keeping the object shape
+    $yamlAbs = "services:\n  web:\n    image: nginx\n    env_file:\n      - path: /data/coolify/source/.env\n        required: false\n";
+    $resultAbsV = $rewriter->rewriteForVerification($yamlAbs, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'staged_basenames' => ['.env'],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsedAbsV = Yaml::parse($resultAbsV);
+    expect($parsedAbsV['services']['web']['env_file'])->toBe([['path' => './.env', 'required' => false]]);
+
+    $resultAbsD = $rewriter->rewrite($yamlAbs, '/path/docker-compose.yml', ['.env']);
+    $parsedAbsD = Yaml::parse($resultAbsD);
+    expect($parsedAbsD['services']['web']['env_file'])->toBe([['path' => './.env', 'required' => false]]);
+});
