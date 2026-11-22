@@ -1173,3 +1173,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-22 task-1153 GitHub Actions image build+push to GHCR; .env.example deploy comments follow
 - 2026-11-22 task-1154 GitHub Actions docs deploy to GitHub Pages (docs.storvanta.app) + CNAME
 - 2026-11-22 task-1150 GitHub Actions image build+push to GHCR; .env.example deploy comments follow
+- 2026-11-22 task-1155 Root README.md: Storvanta-branded, Coolify-style, verified content only
