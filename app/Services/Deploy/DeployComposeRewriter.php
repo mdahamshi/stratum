@@ -151,7 +151,18 @@ class DeployComposeRewriter
             $hadBuild = array_key_exists('build', $service);
             $existingImage = isset($service['image']) && is_string($service['image']) ? $service['image'] : null;
 
-            // Strip deploy/verification-specific keys.
+            // Capture the service's container_name (if any) before stripping it, so
+            // it can be re-exposed as a per-network DNS alias below (container names
+            // are unique host-wide and the live original stack holds them; the
+            // rewritten/verification stack lets Docker generate names, but an app's
+            // env may still address its dependencies by the stripped container_name,
+            // which Docker resolves as a per-network alias).
+            $containerName = (isset($service['container_name']) && is_string($service['container_name']) && $service['container_name'] !== '')
+                ? $service['container_name']
+                : null;
+
+            // Strip deploy/verification-specific keys (container_name is re-exposed
+            // as a per-network alias on the forced internal network below).
             unset($data['services'][$name]['container_name']);
             unset($data['services'][$name]['ports']);
             unset($data['services'][$name]['build']);
@@ -170,9 +181,14 @@ class DeployComposeRewriter
                 }
             }
 
-            // Force the internal network.
-            $data['services'][$name]['networks'] = [$network];
-
+            // Force the internal network. A service whose captured container_name
+            // was a non-empty string gets the map form with the stripped name as a
+            // per-network alias; a service without one keeps the plain list form.
+            if ($containerName !== null) {
+                $data['services'][$name]['networks'] = [$network => ['aliases' => [$containerName]]];
+            } else {
+                $data['services'][$name]['networks'] = [$network];
+            }
             // Replace empty-mount binds with their generated keys (must run before bind-map rewrite).
             $data['services'][$name] = $this->rewriteEmptyBindMounts($data['services'][$name], $workingDir, $emptyBindMounts);
 

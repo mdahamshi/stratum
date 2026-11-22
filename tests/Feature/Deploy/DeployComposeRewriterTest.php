@@ -119,3 +119,18 @@ it('resolves an object-form env_file entry on both paths', function (): void {
     $parsedAbsD = Yaml::parse($resultAbsD);
     expect($parsedAbsD['services']['web']['env_file'])->toBe([['path' => './.env', 'required' => false]]);
 });
+
+it('re-exposes a stripped container_name as a network alias in verification mode', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    container_name: my-web\n  db:\n    image: postgres\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['web']['networks'])->toBe(['default' => ['aliases' => ['my-web']]])
+        ->and($parsed['services']['db']['networks'])->toBe(['default']);
+});
