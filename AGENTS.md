@@ -115,6 +115,8 @@ they are summarized or linked there, never copied (duplicated docs drift).
 - If an affected page is still a `Draft` stub, update its callout to name the new
   verification need - never force-write stub content.
 
+In-app welcome tour claim site: resources/views/pages/onboarding/⚡welcome-tour.blade.php is a claim site like site/ - a task that changes any flow, section name, default, or docs-page path the tour describes updates the affected slide in the same task. The tour's five docs links are enforced by tests/Feature/Onboarding/WelcomeTourLinksTest.php: a renamed site page or heading fails the pest gate until the tour slide is updated.
+
 ## Agent skills
 
 ### Skill tree
