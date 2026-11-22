@@ -118,6 +118,11 @@ cleanup() {
 }
 
 main() {
+    # Preflight: Redis must be reachable before any other work.
+    local _script_dir
+    _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    "${_script_dir}/check-redis.sh" || exit $?
+
     if [ "${IS_EPHEMERAL}" = "1" ]; then
         # Ephemeral mode: old behaviour — boot + teardown on exit.
         # Pre-boot orphan sweep: remove any leftover container from a previous
