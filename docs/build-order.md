@@ -1180,3 +1180,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-23 task-1159 First-login welcome tour: onboarded_at stamp + dashboard tour modal (skip/finish persists)
 - 2026-11-23 task-1160 Welcome tour content: five section slides with docs links, Settings replay entry, link-validity test
 - 2026-11-23 task-1161 Welcome-tour claim-site doctrine in AGENTS.md and NOTES.md
+- 2026-11-23 task-1162 Welcome tour Learn-more links carry the dark-mode brand blue variant

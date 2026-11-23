@@ -52,31 +52,31 @@ new class extends Component {
         <div x-show="step === 1" class="space-y-2">
             <flux:heading size="lg">{{ __('Welcome to Storvanta') }}</flux:heading>
             <flux:text>{{ __('Storvanta classifies your data before it backs it up, so disposable files never waste backup space. The next slides show you around.') }}</flux:text>
-            <a href="https://docs.storvanta.app/start/what-is-storvanta" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:underline">{{ __('Learn more') }}</a>
+            <a href="https://docs.storvanta.app/start/what-is-storvanta" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('Learn more') }}</a>
         </div>
 
         <div x-show="step === 2" class="space-y-2">
             <flux:heading size="lg">{{ __('Connect & discover') }}</flux:heading>
             <flux:text>{{ __('Add a server over SSH; discovery inspects every Docker volume and disk, classifying each path\'s data nature with a confidence tier before anything is backed up. Storvanta connects as a non-root user and runs the probe in the background.') }}</flux:text>
-            <a href="https://docs.storvanta.app/using/servers-and-discovery" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:underline">{{ __('Learn more') }}</a>
+            <a href="https://docs.storvanta.app/using/servers-and-discovery" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('Learn more') }}</a>
         </div>
 
         <div x-show="step === 3" class="space-y-2">
             <flux:heading size="lg">{{ __('Backup plans & repositories') }}</flux:heading>
             <flux:text>{{ __('Every classified path gets a backup policy from its data nature and tier. UNKNOWN paths block plan finalization, and a storage repository is attached as the destination.') }}</flux:text>
-            <a href="https://docs.storvanta.app/using/plans-and-finalization" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:underline">{{ __('Learn more') }}</a>
+            <a href="https://docs.storvanta.app/using/plans-and-finalization" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('Learn more') }}</a>
         </div>
 
         <div x-show="step === 4" class="space-y-2">
             <flux:heading size="lg">{{ __('Restore & verification') }}</flux:heading>
             <flux:text>{{ __('Restores always land in a fresh location next to the original, never in place. A verification run scores how well the restore worked: the Recovery Score.') }}</flux:text>
-            <a href="https://docs.storvanta.app/using/restore" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:underline">{{ __('Learn more') }}</a>
+            <a href="https://docs.storvanta.app/using/restore" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('Learn more') }}</a>
         </div>
 
         <div x-show="step === 5" class="space-y-2">
             <flux:heading size="lg">{{ __("You're ready") }}</flux:heading>
             <flux:text>{{ __("You're ready to run your first backup. The full documentation covers schedules, retention, alerts and the migration helper.") }}</flux:text>
-            <a href="https://docs.storvanta.app/start/quick-start" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:underline">{{ __('Learn more') }}</a>
+            <a href="https://docs.storvanta.app/start/quick-start" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('Learn more') }}</a>
         </div>
 
         <div class="flex justify-center space-x-2">
