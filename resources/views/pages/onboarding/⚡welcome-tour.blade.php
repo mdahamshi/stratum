@@ -21,12 +21,7 @@ new class extends Component {
      */
     public function skipTour(): void
     {
-        $user = Auth::user();
-
-        if ($user !== null && $user->onboarded_at === null) {
-            $user->onboarded_at = now();
-            $user->save();
-        }
+        $this->stampOnboarding();
 
         $this->showTour = false;
     }
@@ -36,14 +31,22 @@ new class extends Component {
      */
     public function finishTour(): void
     {
+        $this->stampOnboarding();
+
+        $this->showTour = false;
+    }
+
+    /**
+     * Stamp onboarded_at for the authenticated user when it is still null.
+     */
+    private function stampOnboarding(): void
+    {
         $user = Auth::user();
 
         if ($user !== null && $user->onboarded_at === null) {
             $user->onboarded_at = now();
             $user->save();
         }
-
-        $this->showTour = false;
     }
 }; ?>
 
