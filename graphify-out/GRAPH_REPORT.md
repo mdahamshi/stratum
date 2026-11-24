@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-11-24)
 
 ## Corpus Check
-- 1075 files · ~827,717 words
+- 1075 files · ~827,770 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 32 file(s) not represented in the graph (top: (none) 22, .shell 3, .css 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e807e20f`
+- Built from commit: `d9f3f548`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
