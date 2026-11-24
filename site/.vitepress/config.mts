@@ -35,6 +35,7 @@ export default withMermaid(
             { text: 'SSH keys', link: '/using/ssh-keys' },
             { text: 'Servers & discovery', link: '/using/servers-and-discovery' },
             { text: 'Classification review', link: '/using/classification-review' },
+            { text: 'What gets backed up', link: '/using/what-gets-backed-up' },
             { text: 'Plans & finalization', link: '/using/plans-and-finalization' },
             {
               text: 'Storage accounts, destinations & repositories',

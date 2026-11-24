@@ -1182,3 +1182,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-23 task-1161 Welcome-tour claim-site doctrine in AGENTS.md and NOTES.md
 - 2026-11-23 task-1162 Welcome tour Learn-more links carry the dark-mode brand blue variant
 - 2026-11-23 task-1163 Extract the duplicated skipTour/finishTour stamp body in the welcome tour into a private helper
+- 2026-11-24 task-1164 Docs page: what gets backed up (scope boundary) in site/using/what-gets-backed-up.md
