@@ -45,7 +45,7 @@ per session — a session must not run past its scope. When work lands,
   session ending with an unwritten or placeholder-filled report is a failed run.
 - **Gates before done.** Pint, PHPStan, and Pest run on every task
   (`.ai/rules/general.md:21`); the documentation gate
-  (`cd site && npm run docs:build`, `.foreman/gates.json:2`) runs when a change touches
+  (`cd site && npm ci --no-audit --no-fund && npm run docs:build`, `.foreman/gates.json:2`) runs when a change touches
   anything the site documents.
 - **Worktree freeze.** Foreman worker worktrees are created at the first run's commit and
   reused by retries; commits on main after that do not reach a retrying worker — merge

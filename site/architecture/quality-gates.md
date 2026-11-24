@@ -56,10 +56,11 @@ At the 2026-09-07 consolidation the suite measured 388 tests / 1187 assertions
 Command (`.foreman/gates.json:2`):
 
 ```
-cd site && npm run docs:build
+cd site && npm ci --no-audit --no-fund && npm run docs:build
 ```
 
 This runs `vitepress build` for `site/` and must exit 0 with zero dead-link warnings.
+`npm ci` runs first because vitepress is a site-local devDependency and foreman worktrees start without `site/node_modules`.
 `npm run docs:build` also runs `npm run docs:generate` first (`site/package.json:9`).
 
 ## Machine rule: one PHP binary only

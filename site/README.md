@@ -13,5 +13,5 @@ cd site && npm ci && npm run docs:dev
 The `docs_build` machinery gate runs:
 
 ```sh
-cd site && npm run docs:build
+cd site && npm ci --no-audit --no-fund && npm run docs:build
 ```
