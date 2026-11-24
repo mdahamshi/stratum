@@ -1183,3 +1183,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-23 task-1162 Welcome tour Learn-more links carry the dark-mode brand blue variant
 - 2026-11-23 task-1163 Extract the duplicated skipTour/finishTour stamp body in the welcome tour into a private helper
 - 2026-11-24 task-1164 Docs page: what gets backed up (scope boundary) in site/using/what-gets-backed-up.md
+- 2026-11-24 task-1165 Classification empty state: zero-item server names the scope boundary and links the docs page

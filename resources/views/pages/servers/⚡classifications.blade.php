@@ -794,9 +794,20 @@ new #[Title('Classification results')] class extends Component {
             @endphp
 
             @if ($filteredItems->isEmpty())
-                <flux:callout variant="info" icon="information-circle">
-                    {{ count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0 ? __('No classifications match the current filters for this server.') : __('This server has no classification results yet — run a classification scan to generate them.') }}
-                </flux:callout>
+                @if (count($this->dataNatureFilters) > 0 || count($this->tierFilters) > 0)
+                    <flux:callout variant="info" icon="information-circle">
+                        {{ __('No classifications match the current filters for this server.') }}
+                    </flux:callout>
+                @elseif ($this->storageItems->isEmpty())
+                    <flux:callout variant="info" icon="information-circle">
+                        {{ __('This server has no storage items to classify. Storvanta classifies Docker container and compose data — a host with no containers has nothing to classify. Host folders and shared mounts are backed up at the host that owns them.') }}
+                        <a href="https://docs.storvanta.app/using/what-gets-backed-up" target="_blank" rel="noopener">{{ __('What gets backed up') }}</a>
+                    </flux:callout>
+                @else
+                    <flux:callout variant="info" icon="information-circle">
+                        {{ __('This server has no classification results yet — run a classification scan to generate them.') }}
+                    </flux:callout>
+                @endif
             @else
                 <x-table-scroll :label="__('Classifications')">
                     <flux:table class="min-w-[56rem] lg:min-w-full">
