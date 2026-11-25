@@ -1198,3 +1198,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1177 One staged-basenames invariant statement for all three tracks
 - 2026-11-25 task-1178 Claim the env-file surfaces on the docs site (restore downloads + verification details)
 - 2026-11-25 task-1179 Correct the custom.css dark-pair attribution (cite what app.css actually annotates)
+- 2026-11-25 task-1180 Docs-site social card section in website-copy.md + correct the spare-asset comment

@@ -12,7 +12,7 @@ export default withMermaid(
     head: [
       ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
       ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }],
-      // og-light.png stays a spare asset (README/social use): an OG card sends one image, so only the dark default is wired.
+      // og-light.png stays an unwired spare (docs/storvanta-website-copy.md, Docs-site social card): an OG card sends one image, so only the dark default is wired.
       ['meta', { property: 'og:title', content: 'Storvanta' }],
       ['meta', { property: 'og:description', content: 'Storage-aware backup and recovery documentation' }],
       ['meta', { property: 'og:type', content: 'website' }],

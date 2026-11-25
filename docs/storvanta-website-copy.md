@@ -43,3 +43,13 @@ See what can be safely excluded to reduce backup size and overhead.
 
 ### Verified recovery
 Test whether your recovery process works—not just whether a backup job completed.
+
+## Docs-site social card (OG)
+
+The docs site ships a site-wide default card, deliberately simpler than the SEO copy above:
+
+- `og:title` is bare `Storvanta`; `og:description` is `Storage-aware backup and recovery documentation` — a recorded docs-site simplification of the SEO copy above (`site/.vitepress/config.mts` head).
+- Tagline source: 'Verified recovery, not a smaller backup.' (`site/index.md:3`), also rendered on the card image.
+- Card image: `site/public/og/og-default.png` (1200×630, near-black `#09090b` background — a deliberate deviation from the identity palette, recorded here). `og-light.png` (near-white `#fafafa`) is an unwired spare reserved for future social use.
+- The docs site intentionally skips the theme-color meta from the HTML metadata block above (recorded skip).
+- Per-page `og:url` / page identity is not wired yet (recorded future consideration).
