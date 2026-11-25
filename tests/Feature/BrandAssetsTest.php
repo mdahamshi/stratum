@@ -85,4 +85,22 @@ class BrandAssetsTest extends TestCase
         $this->assertStringContainsString('Storvanta', $siteContent);
         $this->assertStringContainsString('#14243A', $siteContent);
     }
+
+    public function test_site_apple_touch_icon_and_favicon_ico_copy_is_byte_identical_to_app_copy(): void
+    {
+        $this->assertFileExists('site/public/apple-touch-icon.png');
+        $this->assertFileExists('site/public/favicon.ico');
+
+        $this->assertSame(
+            hash_file('sha256', 'public/apple-touch-icon.png'),
+            hash_file('sha256', 'site/public/apple-touch-icon.png'),
+            'site/public/apple-touch-icon.png has drifted from public/apple-touch-icon.png'
+        );
+
+        $this->assertSame(
+            hash_file('sha256', 'public/favicon.ico'),
+            hash_file('sha256', 'site/public/favicon.ico'),
+            'site/public/favicon.ico has drifted from public/favicon.ico'
+        );
+    }
 }

@@ -9,5 +9,5 @@ paths:
 - **Teal is decorative only.** It appears in brand decoration; never use it for links, buttons, or any interactive element.
 - **Flat design language.** Icons and illustrations follow the flat ladder style; no skeuomorphism, no 3D, no stock imagery.
 - **Typeface: Instrument Sans** (400/500/600/700) via Bunny CDN on the docs site; do not introduce another typeface.
-- **Logo and favicon are reused, never redrawn** (`site/public/logo.svg`, `site/public/favicon.svg`).
+- **Logo and favicon are reused, never redrawn** (`site/public/logo.svg`, `site/public/favicon.svg`, `site/public/apple-touch-icon.png`, `site/public/favicon.ico` - site copies byte-shared with the app favicon trio).
 - **Recurring brand idioms get class-level pest guards** (precedents: tests/Feature/Onboarding/WelcomeTourLinksTest.php, tests/Feature/Classifications/ClassificationsEmptyStateTest.php). A task that changes a branded UI surface updates its guard test in the same task.

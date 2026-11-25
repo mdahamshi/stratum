@@ -13,6 +13,8 @@ export default withMermaid(
     appearance: 'dark',
     head: [
       ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      ['link', { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }],
+      ['link', { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico', sizes: 'any' }],
       ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }],
       // og-light.png stays an unwired spare (docs/storvanta-website-copy.md, Docs-site social card): an OG card sends one image, so only the dark default is wired.
       ['meta', { property: 'og:type', content: 'website' }],

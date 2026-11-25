@@ -1205,3 +1205,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1184 Merge the doubled docblock on DeployComposeRewriter::resolveServiceEnvFile into one
 - 2026-11-25 task-1185 End the site theme files and both favicon.svg copies with a final newline
 - 2026-11-25 task-1186 Emit per-page og:url / og:title / og:description on the docs site (absorbs the N1 literal dedupe)
+- 2026-11-26 task-1187 Docs-site favicon fallbacks: byte-share the app trio (apple-touch-icon + ico) and wire the head entries
