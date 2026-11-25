@@ -1197,3 +1197,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1176 Extract the shared env_file entry resolver into App\Services\Shared
 - 2026-11-25 task-1177 One staged-basenames invariant statement for all three tracks
 - 2026-11-25 task-1178 Claim the env-file surfaces on the docs site (restore downloads + verification details)
+- 2026-11-25 task-1179 Correct the custom.css dark-pair attribution (cite what app.css actually annotates)
