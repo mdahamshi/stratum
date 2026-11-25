@@ -21,7 +21,9 @@ export default withMermaid(
       ['meta', { property: 'og:image:height', content: '630' }],
       ['meta', { property: 'og:image:alt', content: 'Storvanta — verified recovery, not a smaller backup.' }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-      ['meta', { name: 'twitter:image', content: 'https://docs.storvanta.app/og/og-default.png' }]
+      ['meta', { name: 'twitter:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
+      ['meta', { property: 'og:url', content: 'https://docs.storvanta.app' }],
+      ['meta', { property: 'og:site_name', content: 'Storvanta' }]
     ],
     themeConfig: {
       logo: '/logo.svg',
