@@ -1,4 +1,4 @@
-@props(['restore', 'entries', 'labels' => [], 'deployAfterRestore' => false])
+@props(['restore', 'entries', 'labels' => [], 'warnings' => [], 'deployAfterRestore' => false])
 
 @if (count($entries) > 0)
     <div class="mt-2" data-test="compose-downloads">
@@ -11,6 +11,13 @@
                 @if ($entry['has_env'])
                     <x-row-action icon="arrow-down-tray" wire:click="downloadEnv({{ $restore->id }}, @js($entry['project']))" data-test="download-env">{{ __('Download .env') }}</x-row-action>
                 @endif
+                @foreach ($warnings as $warningGroup)
+                    @if (($warningGroup['project'] ?? null) === ($entry['project'] ?? null))
+                        @foreach (($warningGroup['warnings'] ?? []) as $warning)
+                            <flux:text size="sm" class="text-zinc-500" data-test="compose-warning">{{ $warning }}</flux:text>
+                        @endforeach
+                    @endif
+                @endforeach
             </div>
         @endforeach
         <flux:text size="sm" class="text-zinc-500">

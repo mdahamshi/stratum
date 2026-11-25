@@ -27,6 +27,25 @@ trait ProvidesRestoreArtifacts
     }
 
     /**
+     * Persisted compose bundle warnings for the restore, decoded from the
+     * compose_warnings column (or [] when absent).
+     *
+     * @return list<array{project: string, warnings: list<string>}>
+     */
+    public function composeWarningsFor(Restore $restore): array
+    {
+        $raw = $restore->compose_warnings;
+
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+
+            return is_array($decoded) ? array_values($decoded) : [];
+        }
+
+        return is_array($raw) ? array_values($raw) : [];
+    }
+
+    /**
      * Stack labels keyed by raw compose project for the restore's backup server.
      *
      * @return array<string, string>

@@ -2251,6 +2251,50 @@ test('COMPLETED restore with restored compose directory renders download buttons
     expect($envButton->getAttribute('class'))->toContain('row-action');
 });
 
+test('completed restore with compose_warnings renders warning text in downloads block', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'compose_warnings' => [['project' => 'myproject', 'warnings' => ['duplicate .env ignored: /opt/app/.env']]],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertSee('data-test="compose-warning"', escape: false)
+        ->assertSee('duplicate .env ignored: /opt/app/.env');
+});
+
+test('restore with null compose_warnings renders no compose-warning lines', function (): void {
+    config(['backup.staging_dir' => '/var/tmp/stratum']);
+
+    $this->backup->update([
+        'manifest' => ['compose_files' => [['project' => 'myproject', 'files' => ['/docker-compose.yml', '/.env']]]],
+    ]);
+
+    Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $component->assertDontSee('data-test="compose-warning"', escape: false);
+});
+
 it('renders the backup created_at in the user timezone', function (): void {
     $user = User::factory()->create(['timezone' => 'Asia/Jerusalem']);
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Home']);

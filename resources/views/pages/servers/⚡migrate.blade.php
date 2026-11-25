@@ -1899,7 +1899,7 @@ new #[Title('Migrate')] class extends Component {
                                     </flux:text>
                                 @endif
                                 @if ($restore->status === RestoreStatus::COMPLETED)
-                                    <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
+                                    <x-restore.compose-downloads :restore="$restore" :entries="$this->composeArtifactsFor($restore)" :labels="$this->composeProjectLabelsFor($restore)" :warnings="$this->composeWarningsFor($restore)" :deploy-after-restore="$restore->deploy_after_restore" />
                                     @if ($showRelaunchCommand)
                                         <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
                                     @endif
