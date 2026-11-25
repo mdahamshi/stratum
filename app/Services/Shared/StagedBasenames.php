@@ -8,11 +8,17 @@ namespace App\Services\Shared;
  * Staged basenames for env_file resolution: file destination basenames
  * plus '.env' when the project carries an env file.
  *
- * Deploy staging and verification staging must agree on what compose_dir
- * contains, so this single helper is the one statement of that invariant:
- * the basename() of every staged file entry's 'destination' key, plus '.env'
- * when the staged env entry is non-null, deduplicated with
- * array_values(array_unique(...)).
+ * Deploy staging, verification staging, and the restore bundle must agree
+ * on what compose_dir contains, so this single helper is the one statement
+ * of that invariant. Two input shapes are served:
+ *
+ * - Deploy/verification staging: a list of {destination} file entries plus a
+ *   nullable env entry, via derive().
+ * - Restore bundle: raw snapshot path strings, with '.env' detected by
+ *   basename, via deriveFromPaths().
+ *
+ * Both reduce to the basename() of every staged file plus '.env' when an env
+ * file is present, deduplicated with array_values(array_unique(...)).
  */
 final class StagedBasenames
 {
@@ -30,6 +36,28 @@ final class StagedBasenames
 
         if ($env !== null) {
             $stagedBasenames[] = '.env';
+        }
+
+        return array_values(array_unique($stagedBasenames));
+    }
+
+    /**
+     * @param  list<string>  $paths
+     * @return list<string>
+     */
+    public static function deriveFromPaths(array $paths): array
+    {
+        $stagedBasenames = array_map(
+            static fn (string $path): string => basename($path),
+            $paths
+        );
+
+        foreach ($paths as $path) {
+            if (basename((string) $path) === '.env') {
+                $stagedBasenames[] = '.env';
+
+                break;
+            }
         }
 
         return array_values(array_unique($stagedBasenames));

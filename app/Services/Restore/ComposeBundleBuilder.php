@@ -6,6 +6,7 @@ use App\Models\Backup;
 use App\Models\Restore;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
+use App\Services\Shared\StagedBasenames;
 use InvalidArgumentException;
 
 class ComposeBundleBuilder
@@ -157,24 +158,9 @@ class ComposeBundleBuilder
             $warnings = [];
             $seenCompose = [];
 
-            // Derive the staged basename set for this group: the group's
-            // non-.env file basenames plus '.env' when env is present.
-            $stagedBasenames = [];
-            $groupHasEnv = false;
-            foreach ($group['paths'] as $p) {
-                $base = basename((string) $p);
-                if ($base === '.env') {
-                    $groupHasEnv = true;
-
-                    continue;
-                }
-                if (! in_array($base, $stagedBasenames, true)) {
-                    $stagedBasenames[] = $base;
-                }
-            }
-            if ($groupHasEnv && ! in_array('.env', $stagedBasenames, true)) {
-                $stagedBasenames[] = '.env';
-            }
+            // Derive the staged basename set for this group from the raw
+            // snapshot paths (single statement of the invariant).
+            $stagedBasenames = StagedBasenames::deriveFromPaths($group['paths']);
 
             $rewriter = new RestoreComposeRewriter($restore->target_path, $hostPaths, $stagedBasenames);
 
