@@ -24,6 +24,8 @@ When a row doesn't apply — restore-safety (no Proxmox, no escalated cache path
 - **Staleness cap** — if the verified restore test hasn't passed within 2× the scheduled interval (or never run), cap total at 50. See [The staleness cap](./staleness-cap.md).
 - **Unknown-data penalty** — subtract 1 per 5% of the plan's covered bytes still `UNKNOWN`, capped at −15. See [The unknown-data penalty](./unknown-data-penalty.md).
 
+A run's details also list configuration files that were not staged — unmatched absolute `env_file` entries the verification helper container ran without (`app/Services/Deploy/DeployComposeRewriter.php:608-632`).
+
 ## Cadence
 
 Runs on-demand or weekly on schedule per server; one run covers every subject unit sequentially (`docs/verification-model.md` §6).

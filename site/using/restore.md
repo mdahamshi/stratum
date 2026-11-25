@@ -31,6 +31,8 @@ Instead of a component preset you can restore exactly the paths you choose, via 
 
 A FAILED run never leaves its partial tree behind: `RestoreRunner`'s teardown removes the target tree (`App\Services\Restore\RestoreTreeRetention`), because a partial copy of a whole snapshot can never be delivered (`docs/backup-model.md:227`). A COMPLETED run keeps its target — that tree is the delivered data.
 
+Downloads resolve `env_file` references against the staged bundle — an absolute ref whose basename is staged becomes relative (`./<basename>`) — and bundle warnings (duplicate `.env` ignored, unmatched absolute `env_file`) surface under the project's download links (`app/Services/Restore/ComposeBundleBuilder.php:86-215`).
+
 The only retention window, `restore.scratch_failed_retention_days` (default 7, `config/restore.php:32`), applies to a failed **verified restore test**'s scratch tree, kept for inspection and reaped by `ScratchRetentionSweeper`. It never keeps a failed restore's target.
 
 Before writing anything, the restore checks free space on the base dir against the snapshot size plus `restore.min_free_bytes` (default 2 GiB, `config/restore.php:87`). v1 limitation: this gate covers full-snapshot restores only (`include_paths === null`); path-selected restores are not size-gated (`config/restore.php:82-85`).
