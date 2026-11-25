@@ -25,6 +25,8 @@ Migration helpers stopped at data delivery because the orchestrator redeployed; 
 
 8. **Failure behavior.** A failed deployment records a `Deployment` row with `FAILED` status. Manual retry (via the UI) runs `docker compose down` without `-v` to preserve ownership of staged volumes, removes only database volumes the deployment owns (those with the restore-scoped `<slug>_<key>` naming for non-explicit, non-external volumes), then re-runs the deploy phases. A whole-run failure that cannot be attributed to a specific project (e.g., missing compose files, planner exception) writes a `__deployment__` sentinel row with `FAILED` status; a subsequent successful retry removes this sentinel.
 
+9. **Terminal env_file semantics.** On the **deploy path** (`rewrite()` / `resolveServiceEnvFileForDeploy()` at `app/Services/Deploy/DeployComposeRewriter.php:693-697`), an absolute `env_file` path not matched against staged files causes the migration to abort immediately with a `RuntimeException` naming the unmatched absolute path — this occurs BEFORE any half-deployment begins, because a half-deployed migration is worse than a clear abort. On the **verification path** (`resolveServiceEnvFile()` at `app/Services/Deploy/DeployComposeRewriter.php:720-732`), unmatched absolute `env_file` entries are dropped with a logged warning (`Log::warning('verification env_file entry dropped', ...)`) so the Recovery Score reflects what actually ran rather than failing the entire restore. Rationale: a half-deployed migration leaves inconsistent state; verification must score reality even when data is absent.
+
 ## Consequences
 
 - `backup-model.md` section 6 amended to reflect the deploy path.

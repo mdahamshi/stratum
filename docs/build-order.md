@@ -1190,3 +1190,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1171 Persist restore compose bundle warnings at completion
 - 2026-11-25 task-1172 Render persisted compose bundle warnings in the restore downloads block
 - 2026-11-25 task-1168 Verification run details surface dropped env_file entries as a first-class block
+- 2026-11-25 task-1169 Record the env_file terminal-semantics decision in ADR-0005 and one migration-helper sentence

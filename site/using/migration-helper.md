@@ -32,6 +32,7 @@ Deploy details (`docs/adr/0005-one-click-migration-deploy.md`; `docs/backup-mode
 - **Database import.** Databases import from captured dumps with credentials from `Application.runtime_env`; a non-empty target refuses the import (`docs/adr/0005-one-click-migration-deploy.md:22`).
 - **Compose execution.** Compose runs through a pinned `docker:cli` helper container — the host needs no compose plugin (`config/deploy.php:19`; `docs/adr/0005-one-click-migration-deploy.md:24`).
 - **Failure behavior.** A failed deployment records a `Deployment` row with `FAILED` status. Manual retry runs `docker compose down` without `-v` (to preserve ownership of staged volumes), removes only database volumes the deployment owns, then re-runs the deploy phases. A whole-run failure writes the `__deployment__` sentinel row with `FAILED`; a successful retry removes it (`docs/adr/0005-one-click-migration-deploy.md:26`).
+- **env_file staging.** When a stack's compose references an absolute `env_file` that is not among the migration's staged files, the migration aborts cleanly before deploying anything and names the path (`app/Services/Deploy/DeployComposeRewriter.php:693-697`).
 
 Deploy config keys (`config/deploy.php`): `base_dir`, `compose_helper_image` (default `docker:cli`), `db_ready_timeout_seconds` (120), `db_poll_interval_ms` (2000), `up_timeout_seconds` (900), `import_timeout_seconds` (900), `log_tail_lines` (200), `reap_threshold_seconds` (8100).
 
