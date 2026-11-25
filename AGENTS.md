@@ -117,6 +117,9 @@ they are summarized or linked there, never copied (duplicated docs drift).
 
 In-app welcome tour claim site: resources/views/pages/onboarding/⚡welcome-tour.blade.php is a claim site like site/ - a task that changes any flow, section name, default, or docs-page path the tour describes updates the affected slide in the same task. The tour's five docs links are enforced by tests/Feature/Onboarding/WelcomeTourLinksTest.php: a renamed site page or heading fails the pest gate until the tour slide is updated.
 
+## Site identity & UI branding
+Brand decisions are settled - do not re-litigate. Interactive elements are Access Blue (#2563EB light / #60A5FA dark, dark variant always paired), teal is never interactive, Instrument Sans via Bunny, logo/favicon reused. Per-path rules live in `.ai/rules/branding.md`; recurring idioms are pinned by class-level pest tests.
+
 ## Agent skills
 
 ### Skill tree
