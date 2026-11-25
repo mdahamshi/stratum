@@ -3,6 +3,8 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 
 const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
 
+const docsOrigin = 'https://docs.storvanta.app'
+
 export default withMermaid(
   defineConfig({
     lang: 'en-US',
@@ -13,8 +15,6 @@ export default withMermaid(
       ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
       ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }],
       // og-light.png stays an unwired spare (docs/storvanta-website-copy.md, Docs-site social card): an OG card sends one image, so only the dark default is wired.
-      ['meta', { property: 'og:title', content: 'Storvanta' }],
-      ['meta', { property: 'og:description', content: 'Storage-aware backup and recovery documentation' }],
       ['meta', { property: 'og:type', content: 'website' }],
       ['meta', { property: 'og:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
       ['meta', { property: 'og:image:width', content: '1200' }],
@@ -22,9 +22,30 @@ export default withMermaid(
       ['meta', { property: 'og:image:alt', content: 'Storvanta — verified recovery, not a smaller backup.' }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
       ['meta', { name: 'twitter:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
-      ['meta', { property: 'og:url', content: 'https://docs.storvanta.app' }],
       ['meta', { property: 'og:site_name', content: 'Storvanta' }]
     ],
+    transformPageData(pageData, { siteConfig }) {
+      const relativePath = pageData.relativePath
+      const ogUrl =
+        relativePath === 'index.md'
+          ? docsOrigin + '/'
+          : docsOrigin + '/' + relativePath.replace(/\.md$/, '.html')
+      const ogTitle = pageData.title || siteConfig.site.title
+      const ogDescription =
+        pageData.frontmatter?.description ||
+        pageData.description ||
+        siteConfig.site.description
+
+      pageData.frontmatter = pageData.frontmatter || {}
+      pageData.frontmatter.head = [
+        ...(pageData.frontmatter.head || []),
+        ['meta', { property: 'og:url', content: ogUrl }],
+        ['meta', { property: 'og:title', content: ogTitle }],
+        ['meta', { property: 'og:description', content: ogDescription }]
+      ]
+
+      return pageData
+    },
     themeConfig: {
       logo: '/logo.svg',
       nav: [

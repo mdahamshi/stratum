@@ -1204,3 +1204,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1183 Wire og:url / og:site_name for the docs site (dist fact-check first, decision rule pinned)
 - 2026-11-25 task-1184 Merge the doubled docblock on DeployComposeRewriter::resolveServiceEnvFile into one
 - 2026-11-25 task-1185 End the site theme files and both favicon.svg copies with a final newline
+- 2026-11-25 task-1186 Emit per-page og:url / og:title / og:description on the docs site (absorbs the N1 literal dedupe)
