@@ -418,6 +418,8 @@ class RestoreRunner
                 'error' => null,
             ]);
 
+            app(ComposeBundleBuilder::class)->persistWarnings($restore);
+
             // Audit the outcome next to the status write that produced it.
             $this->audit->record(
                 AuditAction::RESTORE_RUN,

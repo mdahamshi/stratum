@@ -19,7 +19,7 @@ trait ProvidesRestoreArtifacts
 {
     public function composeArtifactsFor(Restore $restore): array
     {
-        if (! $this->composeDirRestored($restore)) {
+        if (! app(ComposeBundleBuilder::class)->composeDirRestored($restore)) {
             return [];
         }
 
@@ -54,29 +54,6 @@ trait ProvidesRestoreArtifacts
         }
 
         return ApplicationNaming::projectLabels($server->getKey(), ApplicationNaming::factsFor($applications));
-    }
-
-    private function composeDirRestored(Restore $restore): bool
-    {
-        $composeDir = rtrim(app(ComposeBundleBuilder::class)->composeStagingDir($restore->backup), '/');
-
-        if (is_null($restore->include_paths)) {
-            return $restore->restore_persistent === true;
-        }
-
-        foreach ($restore->include_paths as $path) {
-            if (! is_string($path) || $path === '') {
-                continue;
-            }
-
-            $root = rtrim($path, '/');
-
-            if ($composeDir === $root || str_starts_with($composeDir, $root.'/')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public function restoredHostPathsFor(Restore $restore): array
@@ -153,7 +130,7 @@ trait ProvidesRestoreArtifacts
     public function downloadCompose(int $restoreId, string $project, string $filename): StreamedResponse
     {
         $restore = $this->authorizeDownload($restoreId);
-        abort_unless($this->composeDirRestored($restore), 403);
+        abort_unless(app(ComposeBundleBuilder::class)->composeDirRestored($restore), 403);
         $entries = app(ComposeBundleBuilder::class)->build($restore);
         foreach ($entries as $entry) {
             if (($entry['project'] ?? '') !== $project) {
@@ -179,7 +156,7 @@ trait ProvidesRestoreArtifacts
     public function downloadEnv(int $restoreId, string $project): StreamedResponse
     {
         $restore = $this->authorizeDownload($restoreId);
-        abort_unless($this->composeDirRestored($restore), 403);
+        abort_unless(app(ComposeBundleBuilder::class)->composeDirRestored($restore), 403);
         $entries = app(ComposeBundleBuilder::class)->build($restore);
         foreach ($entries as $entry) {
             if (($entry['project'] ?? '') !== $project) {

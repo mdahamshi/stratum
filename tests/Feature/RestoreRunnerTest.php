@@ -1542,3 +1542,103 @@ it('pre-creates base_dir through RootTree before the df probe', function (): voi
     $dfCmd = $executed[$dfIndex];
     expect($dfCmd)->toContain($base);
 });
+
+it('completes with compose_warnings populated when compose carries an unmatched absolute env_file', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => [
+        'db_dumps' => [['status' => 'ok']],
+        'compose_files' => [
+            [
+                'project' => 'app',
+                'working_dir' => '/opt/app',
+                'files' => ['/opt/app/docker-compose.yml'],
+            ],
+        ],
+    ]]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/unmatched.env\n";
+
+    $executed = [];
+    $dumpPoll = 0;
+    $before = function (string $command) use ($composeYaml, &$dumpPoll): ?CommandResult {
+        if (! str_contains($command, 'stratum-restic-dump-')) {
+            return null;
+        }
+        if (str_starts_with($command, 'docker rm -f')) {
+            return new CommandResult(0, '');
+        }
+        if (str_contains($command, 'docker run -d')) {
+            return new CommandResult(0, 'dump-container-id');
+        }
+        if (str_contains($command, 'docker inspect --format')) {
+            $dumpPoll++;
+
+            return new CommandResult(0, $dumpPoll === 1 ? '{"Running":true,"ExitCode":0}' : '{"Running":false,"ExitCode":0}');
+        }
+        if (str_contains($command, 'docker logs')) {
+            return new CommandResult(0, $composeYaml);
+        }
+
+        return new CommandResult(0, '');
+    };
+
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"], [], $before);
+    app()->instance(ServerExecutor::class, $executor);
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+    expect($restore->compose_warnings)->toBe([
+        ['project' => 'app', 'warnings' => ['env_file /opt/app/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file']],
+    ]);
+});
+
+it('completes with compose_warnings null when compose carries no warnings', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => [
+        'db_dumps' => [['status' => 'ok']],
+        'compose_files' => [
+            [
+                'project' => 'app',
+                'working_dir' => '/opt/app',
+                'files' => ['/opt/app/docker-compose.yml'],
+            ],
+        ],
+    ]]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n";
+
+    $executed = [];
+    $dumpPoll = 0;
+    $before = function (string $command) use ($composeYaml, &$dumpPoll): ?CommandResult {
+        if (! str_contains($command, 'stratum-restic-dump-')) {
+            return null;
+        }
+        if (str_starts_with($command, 'docker rm -f')) {
+            return new CommandResult(0, '');
+        }
+        if (str_contains($command, 'docker run -d')) {
+            return new CommandResult(0, 'dump-container-id');
+        }
+        if (str_contains($command, 'docker inspect --format')) {
+            $dumpPoll++;
+
+            return new CommandResult(0, $dumpPoll === 1 ? '{"Running":true,"ExitCode":0}' : '{"Running":false,"ExitCode":0}');
+        }
+        if (str_contains($command, 'docker logs')) {
+            return new CommandResult(0, $composeYaml);
+        }
+
+        return new CommandResult(0, '');
+    };
+
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"], [], $before);
+    app()->instance(ServerExecutor::class, $executor);
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+    expect($restore->compose_warnings)->toBeNull();
+});

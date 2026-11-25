@@ -36,12 +36,13 @@ class RestoreComposeRewriter
      * env_file entries are resolved against the staged bundle: relative entries pass
      * through untouched; an absolute entry whose basename matches a staged basename
      * is rewritten to './<basename>'; an absolute entry with no staged match stays
-     * untouched in the restore artifact path (terminal surfacing for unmatched
-     * entries is a separate approved follow-up task).
+     * untouched in the restore artifact path and records a warning in $warnings.
+     *
+     * @param  array<int, string>  $warnings  Collected per-entry warnings (by reference)
      *
      * @see DeployComposeRewriter
      */
-    public function rewrite(string $yaml): string
+    public function rewrite(string $yaml, array &$warnings = []): string
     {
         try {
             $data = Yaml::parse($yaml, Yaml::PARSE_CUSTOM_TAGS);
@@ -82,7 +83,7 @@ class RestoreComposeRewriter
             if (array_key_exists('env_file', $service)) {
                 $entry = $service['env_file'];
 
-                $resolve = function (mixed $item): mixed {
+                $resolve = function (mixed $item) use (&$warnings): mixed {
                     if (is_string($item)) {
                         $path = $item;
                         $isObject = false;
@@ -102,6 +103,8 @@ class RestoreComposeRewriter
                     $stagedSet = array_flip($this->stagedBasenames);
                     if (! isset($stagedSet[$basename])) {
                         // Unmatched absolute entry stays untouched on the restore path.
+                        $warnings[] = "env_file {$path} was not staged into the bundle; the restored stack will not start until you provide it beside the compose file";
+
                         return $item;
                     }
 

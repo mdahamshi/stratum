@@ -80,6 +80,29 @@ class ComposeBundleBuilder
         return $result;
     }
 
+    public function composeDirRestored(Restore $restore): bool
+    {
+        $composeDir = rtrim($this->composeStagingDir($restore->backup), '/');
+
+        if (is_null($restore->include_paths)) {
+            return $restore->restore_persistent === true;
+        }
+
+        foreach ($restore->include_paths as $path) {
+            if ($path === '') {
+                continue;
+            }
+
+            $root = rtrim($path, '/');
+
+            if ($composeDir === $root || str_starts_with($composeDir, $root.'/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @return list<array{project: string, working_dir: string, files: list<array{name: string, yaml: string}>, env: ?string, warnings: list<string>}>
      */
@@ -174,10 +197,12 @@ class ComposeBundleBuilder
                     continue;
                 }
                 $seenCompose[] = $base;
+                $entryWarnings = [];
                 $files[] = [
                     'name' => $base,
-                    'yaml' => $rewriter->rewrite($dumped),
+                    'yaml' => $rewriter->rewrite($dumped, $entryWarnings),
                 ];
+                $warnings = array_merge($warnings, $entryWarnings);
             }
             $result[] = [
                 'project' => $project,
@@ -189,5 +214,40 @@ class ComposeBundleBuilder
         }
 
         return $result;
+    }
+
+    public function persistWarnings(Restore $restore): void
+    {
+        if (! $this->composeDirRestored($restore)) {
+            $restore->update(['compose_warnings' => null]);
+            $restore->refresh();
+
+            return;
+        }
+
+        $entries = $this->build($restore);
+
+        $projected = [];
+        $hasWarnings = false;
+        foreach ($entries as $entry) {
+            $entryWarnings = $entry['warnings'];
+            if ($entryWarnings !== []) {
+                $hasWarnings = true;
+            }
+            $projected[] = [
+                'project' => $entry['project'],
+                'warnings' => $entryWarnings,
+            ];
+        }
+
+        if (! $hasWarnings) {
+            $restore->update(['compose_warnings' => null]);
+            $restore->refresh();
+
+            return;
+        }
+
+        $restore->update(['compose_warnings' => $projected]);
+        $restore->refresh();
     }
 }

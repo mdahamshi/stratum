@@ -543,3 +543,238 @@ it('build() resolves env_file against staged basenames', function (): void {
     expect($result[0]['files'][0]['yaml'])->toContain('./docker-compose.yml');
     expect($result[0]['files'][0]['yaml'])->not->toContain('/opt/app/docker-compose.yml');
 });
+
+it('build() entry warnings contain the unmatched-env_file message for an unmatched absolute env_file', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/unmatched.env\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    expect($result[0]['warnings'])->toContain('env_file /opt/app/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file');
+});
+
+it('build() entry warnings contain no unmatched-env_file message for matched or relative entries', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - ./.env.local\n      - /opt/app/docker-compose.yml\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    $warningText = implode("\n", $result[0]['warnings']);
+    expect($warningText)->not->toContain('was not staged into the bundle');
+});
+
+it('persistWarnings() writes the per-project warning projection when compose dir is restored, null when none', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => null,
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/unmatched.env\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $builder->persistWarnings($restore);
+    $restore->refresh();
+
+    expect($restore->compose_warnings)->toBe([
+        ['project' => 'app', 'warnings' => ['env_file /opt/app/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file']],
+    ]);
+
+    // No-warnings case leaves null
+    $backup2 = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+    $restore2 = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup2->id,
+        'target_path' => '/var/tmp/restore/2',
+        'restore_persistent' => true,
+        'include_paths' => null,
+    ]);
+
+    $composeYaml2 = "services:\n  web:\n    image: nginx\n";
+    $executed2 = [];
+    $servers2 = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed2, $servers2, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml2,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository2 = app(ResticRepository::class);
+    $resticWrapper2 = app(ResticWrapper::class);
+    $builder2 = new ComposeBundleBuilder($resticRepository2, $resticWrapper2);
+
+    $builder2->persistWarnings($restore2);
+    $restore2->refresh();
+    expect($restore2->compose_warnings)->toBeNull();
+
+    // Predicate fails leaves null without building
+    $restore3 = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/3',
+        'restore_persistent' => false,
+        'include_paths' => ['/other/path'],
+    ]);
+    $builder->persistWarnings($restore3);
+    $restore3->refresh();
+    expect($restore3->compose_warnings)->toBeNull();
+});
+
+it('composeDirRestored() is available on the builder and matches the trait predicate', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [],
+    ]);
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => null,
+    ]);
+
+    $builder = app(ComposeBundleBuilder::class);
+    // composeStagingDir uses config staging_dir; predicate true
+    expect($builder->composeDirRestored($restore))->toBeTrue();
+});

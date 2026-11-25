@@ -25,6 +25,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $target_path
  * @property string|null $error
  * @property list<string>|null $include_paths
+ * @property list<array{project: string, warnings: list<string>}>|null $compose_warnings
  * @property Carbon|null $started_at
  * @property Carbon|null $completed_at
  * @property Carbon|null $created_at
@@ -46,6 +47,7 @@ use Illuminate\Support\Carbon;
     'target_path',
     'error',
     'include_paths',
+    'compose_warnings',
     'started_at',
     'completed_at',
 ])]
@@ -118,6 +120,7 @@ class Restore extends Model
             'progress_files_done' => 'integer',
             'progress_total_files' => 'integer',
             'include_paths' => 'array',
+            'compose_warnings' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

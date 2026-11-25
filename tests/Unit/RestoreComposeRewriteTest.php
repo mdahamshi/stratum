@@ -113,3 +113,36 @@ it('behaves exactly as before without staged basenames', function (): void {
     expect($out)->toContain('/data/coolify/source/.env');
     expect($out)->not->toContain('./.env');
 });
+
+it('appends an unmatched-env warning to the warnings collector and nothing for relative or matched entries', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - ./.env.local\n      - /data/coolify/source/.env\n      - /data/coolify/source/unmatched.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app'], ['.env']);
+
+    $warnings = [];
+    $out = $rewriter->rewrite($yaml, $warnings);
+
+    expect($warnings)->toBe([
+        'env_file /data/coolify/source/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file',
+    ]);
+    expect($out)->toContain('./.env.local');
+    expect($out)->toContain("      - ./.env\n");
+    expect($out)->toContain('/data/coolify/source/unmatched.env');
+});
+
+it('appends an unmatched-env warning for scalar and object forms', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file: /data/coolify/source/unmatched.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app'], ['.env']);
+
+    $warnings = [];
+    $rewriter->rewrite($yaml, $warnings);
+    expect($warnings)->toBe([
+        'env_file /data/coolify/source/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file',
+    ]);
+
+    $yaml2 = "services:\n  web:\n    image: nginx\n    env_file:\n      - path: /data/coolify/source/unmatched.env\n        required: true\n";
+    $warnings2 = [];
+    $rewriter->rewrite($yaml2, $warnings2);
+    expect($warnings2)->toBe([
+        'env_file /data/coolify/source/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file',
+    ]);
+});
