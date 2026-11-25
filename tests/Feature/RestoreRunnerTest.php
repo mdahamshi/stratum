@@ -2,10 +2,12 @@
 
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\AuditResult;
 use App\Enums\BackupStatus;
 use App\Enums\RestoreStatus;
+use App\Models\Alert;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupDestination;
@@ -1641,4 +1643,54 @@ it('completes with compose_warnings null when compose carries no warnings', func
     $restore->refresh();
     expect($restore->status)->toBe(RestoreStatus::COMPLETED);
     expect($restore->compose_warnings)->toBeNull();
+});
+
+it('stays COMPLETED when compose warning persistence fails', function (): void {
+    config(['restore.base_dir' => '/var/tmp/test-restores']);
+    [$server, $destination, $backup, $restore] = createRestorableFixtures();
+    $backup->update(['manifest' => [
+        'db_dumps' => [['status' => 'ok']],
+        'compose_files' => [
+            [
+                'project' => 'app',
+                'working_dir' => '/opt/app',
+                'files' => ['/opt/app/docker-compose.yml'],
+            ],
+        ],
+    ]]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/unmatched.env\n";
+
+    $executed = [];
+    $dumpPoll = 0;
+    $before = function (string $command) use (&$dumpPoll): ?CommandResult {
+        if (! str_contains($command, 'stratum-restic-dump-')) {
+            return null;
+        }
+        if (str_starts_with($command, 'docker rm -f')) {
+            return new CommandResult(0, '');
+        }
+        if (str_contains($command, 'docker run -d')) {
+            return new CommandResult(1, '', 'dump launch failed');
+        }
+        if (str_contains($command, 'docker inspect --format')) {
+            return new CommandResult(0, '{"Running":false,"ExitCode":1}');
+        }
+        if (str_contains($command, 'docker logs')) {
+            return new CommandResult(0, '');
+        }
+
+        return new CommandResult(0, '');
+    };
+
+    [$runner, $executor] = makeRestoreRunner($server, $executed, ['/srv/jellyfin', "/var/tmp/stratum/{$server->id}/{$backup->id}/dumps"], [], $before);
+    app()->instance(ServerExecutor::class, $executor);
+    $runner->run($restore);
+
+    $restore->refresh();
+    expect($restore->status)->toBe(RestoreStatus::COMPLETED);
+    expect($restore->compose_warnings)->toBeNull();
+
+    expect(AuditLog::where('action', AuditAction::RESTORE_RUN)->where('result', AuditResult::FAILURE)->count())->toBe(0);
+    expect(Alert::where('alert_type', AlertType::RESTORE_FAILED)->count())->toBe(0);
 });

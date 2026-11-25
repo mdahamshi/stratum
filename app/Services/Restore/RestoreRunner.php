@@ -22,6 +22,7 @@ use App\Support\DfOutputParser;
 use App\Support\ShellQuote;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Orchestrates a single restore run: resolves include filters from the
@@ -418,7 +419,14 @@ class RestoreRunner
                 'error' => null,
             ]);
 
-            app(ComposeBundleBuilder::class)->persistWarnings($restore);
+            try {
+                app(ComposeBundleBuilder::class)->persistWarnings($restore);
+            } catch (\Throwable $e) {
+                Log::warning('compose warning persistence failed', [
+                    'restore_id' => $restore->getKey(),
+                    'reason' => $e->getMessage(),
+                ]);
+            }
 
             // Audit the outcome next to the status write that produced it.
             $this->audit->record(
