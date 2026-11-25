@@ -71,4 +71,18 @@ class BrandAssetsTest extends TestCase
             }
         }
     }
+
+    public function test_site_favicon_copy_is_byte_identical_to_app_copy(): void
+    {
+        $this->assertSame(
+            hash_file('sha256', 'public/favicon.svg'),
+            hash_file('sha256', 'site/public/favicon.svg'),
+            'site/public/favicon.svg has drifted from public/favicon.svg'
+        );
+
+        $siteContent = file_get_contents('site/public/favicon.svg');
+
+        $this->assertStringContainsString('Storvanta', $siteContent);
+        $this->assertStringContainsString('#14243A', $siteContent);
+    }
 }
