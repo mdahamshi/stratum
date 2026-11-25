@@ -1194,3 +1194,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1173 Record the settled Storvanta brand rules in .ai/rules/branding.md with an AGENTS.md pointer
 - 2026-11-25 task-1174 Wire the OG default card site-wide in config.mts (og-light stays a spare asset)
 - 2026-11-25 task-1175 Restore completion never downgrades to FAILED when warning persistence fails
+- 2026-11-25 task-1176 Extract the shared env_file entry resolver into App\Services\Shared

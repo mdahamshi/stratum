@@ -2,6 +2,7 @@
 
 namespace App\Services\Restore;
 
+use App\Services\Shared\EnvFileEntryResolver;
 use Symfony\Component\Yaml\Exception\DumpException;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
@@ -13,9 +14,10 @@ use Symfony\Component\Yaml\Yaml;
  * env_file entries are also resolved against the files staged into the bundle:
  * relative entries pass through untouched; an absolute entry whose basename is in
  * the staged basename set is rewritten to './<basename>'; an absolute entry with
- * no staged match stays untouched in the restore artifact path (terminal
- * surfacing for unmatched entries is a separate approved follow-up task). See
- * DeployComposeRewriter for the deploy/verification terminals.
+ * no staged match stays untouched in the restore artifact path and records a
+ * warning. The env_file shape-dispatch and basename-match core is shared via
+ * App\Services\Shared\EnvFileEntryResolver (deploy/verification terminals
+ * live in DeployComposeRewriter).
  */
 class RestoreComposeRewriter
 {
@@ -81,54 +83,19 @@ class RestoreComposeRewriter
 
             // Resolve service-level env_file entries against the staged bundle.
             if (array_key_exists('env_file', $service)) {
-                $entry = $service['env_file'];
+                $handleUnmatched = function (string $path) use (&$warnings): mixed {
+                    // Unmatched absolute entry stays untouched on the restore path.
+                    $warnings[] = "env_file {$path} was not staged into the bundle; the restored stack will not start until you provide it beside the compose file";
 
-                $resolve = function (mixed $item) use (&$warnings): mixed {
-                    if (is_string($item)) {
-                        $path = $item;
-                        $isObject = false;
-                    } elseif (is_array($item) && isset($item['path']) && is_string($item['path'])) {
-                        $path = $item['path'];
-                        $isObject = true;
-                    } else {
-                        // Unknown shape: pass through untouched.
-                        return $item;
-                    }
-
-                    if (! str_starts_with($path, '/')) {
-                        return $item;
-                    }
-
-                    $basename = basename($path);
-                    $stagedSet = array_flip($this->stagedBasenames);
-                    if (! isset($stagedSet[$basename])) {
-                        // Unmatched absolute entry stays untouched on the restore path.
-                        $warnings[] = "env_file {$path} was not staged into the bundle; the restored stack will not start until you provide it beside the compose file";
-
-                        return $item;
-                    }
-
-                    $newPath = './'.$basename;
-                    if ($isObject) {
-                        $newItem = $item;
-                        $newItem['path'] = $newPath;
-
-                        return $newItem;
-                    }
-
-                    return $newPath;
+                    return $path;
                 };
 
-                if (is_string($entry) || (is_array($entry) && isset($entry['path']) && is_string($entry['path']))) {
-                    $data['services'][$name]['env_file'] = $resolve($entry);
-                } elseif (is_array($entry)) {
-                    $resolved = [];
-                    foreach ($entry as $item) {
-                        $resolved[] = $resolve($item);
-                    }
-                    $data['services'][$name]['env_file'] = $resolved;
-                }
-                // Unknown top-level shape: leave untouched.
+                $data['services'][$name] = EnvFileEntryResolver::resolveServiceEnvFileShared(
+                    $data['services'][$name],
+                    array_values($this->stagedBasenames),
+                    $handleUnmatched,
+                );
+                // Unknown top-level shape: leave untouched (handled by shared).
             }
         }
 
