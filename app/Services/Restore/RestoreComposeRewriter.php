@@ -6,13 +6,41 @@ use Symfony\Component\Yaml\Exception\DumpException;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
+/**
+ * Rewrites compose file bind sources for restore.
+ *
+ * Volume bind sources are rewritten against the restored target path. Service-level
+ * env_file entries are also resolved against the files staged into the bundle:
+ * relative entries pass through untouched; an absolute entry whose basename is in
+ * the staged basename set is rewritten to './<basename>'; an absolute entry with
+ * no staged match stays untouched in the restore artifact path (terminal
+ * surfacing for unmatched entries is a separate approved follow-up task). See
+ * DeployComposeRewriter for the deploy/verification terminals.
+ */
 class RestoreComposeRewriter
 {
     /**
      * @param  array<int, string>  $hostPaths
+     * @param  array<int, string>  $stagedBasenames
      */
-    public function __construct(private readonly string $targetPath, private readonly array $hostPaths) {}
+    public function __construct(
+        private readonly string $targetPath,
+        private readonly array $hostPaths,
+        private readonly array $stagedBasenames = [],
+    ) {}
 
+    /**
+     * Rewrite the compose YAML for restore.
+     *
+     * Volume bind sources are rewritten against the restored target path. Service-level
+     * env_file entries are resolved against the staged bundle: relative entries pass
+     * through untouched; an absolute entry whose basename matches a staged basename
+     * is rewritten to './<basename>'; an absolute entry with no staged match stays
+     * untouched in the restore artifact path (terminal surfacing for unmatched
+     * entries is a separate approved follow-up task).
+     *
+     * @see DeployComposeRewriter
+     */
     public function rewrite(string $yaml): string
     {
         try {
@@ -26,26 +54,78 @@ class RestoreComposeRewriter
         }
         $hostPaths = $this->sortedHostPaths();
         foreach ($data['services'] as $name => $service) {
-            if (! is_array($service) || ! isset($service['volumes']) || ! is_array($service['volumes'])) {
+            if (! is_array($service)) {
                 continue;
             }
-            foreach ($service['volumes'] as $i => $volume) {
-                if (is_string($volume)) {
-                    // short syntax: "src:dst:mode"
-                    $parts = explode(':', $volume, 3);
-                    if (count($parts) >= 2 && ($prefix = $this->prefixHostPath($parts[0], $hostPaths)) !== false) {
-                        $parts[0] = $prefix;
-                        $data['services'][$name]['volumes'][$i] = implode(':', $parts);
+            if (isset($service['volumes']) && is_array($service['volumes'])) {
+                foreach ($service['volumes'] as $i => $volume) {
+                    if (is_string($volume)) {
+                        // short syntax: "src:dst:mode"
+                        $parts = explode(':', $volume, 3);
+                        if (count($parts) >= 2 && ($prefix = $this->prefixHostPath($parts[0], $hostPaths)) !== false) {
+                            $parts[0] = $prefix;
+                            $data['services'][$name]['volumes'][$i] = implode(':', $parts);
+                        }
+
+                        continue;
+                    }
+                    if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                        $source = $volume['source'] ?? null;
+                        if (is_string($source) && ($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
+                            $data['services'][$name]['volumes'][$i]['source'] = $prefix;
+                        }
+                    }
+                }
+            }
+
+            // Resolve service-level env_file entries against the staged bundle.
+            if (array_key_exists('env_file', $service)) {
+                $entry = $service['env_file'];
+
+                $resolve = function (mixed $item): mixed {
+                    if (is_string($item)) {
+                        $path = $item;
+                        $isObject = false;
+                    } elseif (is_array($item) && isset($item['path']) && is_string($item['path'])) {
+                        $path = $item['path'];
+                        $isObject = true;
+                    } else {
+                        // Unknown shape: pass through untouched.
+                        return $item;
                     }
 
-                    continue;
-                }
-                if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
-                    $source = $volume['source'] ?? null;
-                    if (is_string($source) && ($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
-                        $data['services'][$name]['volumes'][$i]['source'] = $prefix;
+                    if (! str_starts_with($path, '/')) {
+                        return $item;
                     }
+
+                    $basename = basename($path);
+                    $stagedSet = array_flip($this->stagedBasenames);
+                    if (! isset($stagedSet[$basename])) {
+                        // Unmatched absolute entry stays untouched on the restore path.
+                        return $item;
+                    }
+
+                    $newPath = './'.$basename;
+                    if ($isObject) {
+                        $newItem = $item;
+                        $newItem['path'] = $newPath;
+
+                        return $newItem;
+                    }
+
+                    return $newPath;
+                };
+
+                if (is_string($entry) || (is_array($entry) && isset($entry['path']) && is_string($entry['path']))) {
+                    $data['services'][$name]['env_file'] = $resolve($entry);
+                } elseif (is_array($entry)) {
+                    $resolved = [];
+                    foreach ($entry as $item) {
+                        $resolved[] = $resolve($item);
+                    }
+                    $data['services'][$name]['env_file'] = $resolved;
                 }
+                // Unknown top-level shape: leave untouched.
             }
         }
 

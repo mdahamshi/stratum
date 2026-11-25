@@ -491,3 +491,55 @@ it('build() preserves a pinned digest in the service image', function (): void {
     expect($result[0]['files'][0]['yaml'])->toContain("image: 'nginx@sha256:abcdef1234567890abcdef1234567890abcdef12'")
         ->and($result[0]['files'][0]['yaml'])->toContain('/var/tmp/restore/1/data/app:/var/www');
 });
+
+it('build() resolves env_file against staged basenames', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/docker-compose.yml\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $resticRepository = app(ResticRepository::class);
+    $resticWrapper = app(ResticWrapper::class);
+    $builder = new ComposeBundleBuilder($resticRepository, $resticWrapper);
+
+    $result = $builder->build($restore);
+
+    expect($result[0]['files'][0]['yaml'])->toContain('./docker-compose.yml');
+    expect($result[0]['files'][0]['yaml'])->not->toContain('/opt/app/docker-compose.yml');
+});

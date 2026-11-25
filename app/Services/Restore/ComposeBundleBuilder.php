@@ -100,7 +100,6 @@ class ComposeBundleBuilder
         $backup = $restore->backup;
         $env = $this->resticRepository->build($backup->repository)['env'];
         $hostPaths = $backup->server->storageItems->pluck('host_path')->filter()->values()->all();
-        $rewriter = new RestoreComposeRewriter($restore->target_path, $hostPaths);
 
         $snapshotId = (string) $backup->snapshot_id;
         $manifestEntries = $backup->manifest['compose_files'] ?? [];
@@ -134,6 +133,28 @@ class ComposeBundleBuilder
             $resolvedEnv = null;
             $warnings = [];
             $seenCompose = [];
+
+            // Derive the staged basename set for this group: the group's
+            // non-.env file basenames plus '.env' when env is present.
+            $stagedBasenames = [];
+            $groupHasEnv = false;
+            foreach ($group['paths'] as $p) {
+                $base = basename((string) $p);
+                if ($base === '.env') {
+                    $groupHasEnv = true;
+
+                    continue;
+                }
+                if (! in_array($base, $stagedBasenames, true)) {
+                    $stagedBasenames[] = $base;
+                }
+            }
+            if ($groupHasEnv && ! in_array('.env', $stagedBasenames, true)) {
+                $stagedBasenames[] = '.env';
+            }
+
+            $rewriter = new RestoreComposeRewriter($restore->target_path, $hostPaths, $stagedBasenames);
+
             foreach ($group['paths'] as $path) {
                 $path = (string) $path;
                 $base = basename($path);

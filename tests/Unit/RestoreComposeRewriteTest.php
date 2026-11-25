@@ -78,3 +78,38 @@ it('prefixes an exact long-syntax source only once', function (): void {
     expect($out)->toContain('/restore/target/data/app');
     expect($out)->not->toContain('/restore/target/restore/target');
 });
+
+it('rewrites scalar env_file to ./.env when .env is staged', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file: /data/coolify/source/.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app'], ['.env']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('./.env');
+    expect($out)->not->toContain('/data/coolify/source/.env');
+});
+
+it('handles list-form env_file entries', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - ./.env.local\n      - /data/coolify/source/.env\n      - /data/coolify/source/unmatched.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app'], ['.env']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('./.env.local');
+    expect($out)->toContain("      - ./.env\n");
+    expect($out)->toContain('/data/coolify/source/unmatched.env');
+});
+
+it('keeps object-form env_file shape', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - path: /data/coolify/source/.env\n        required: true\n      - path: /data/coolify/source/unmatched.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app'], ['.env']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('path: ./.env');
+    expect($out)->toContain('/data/coolify/source/unmatched.env');
+    expect($out)->toContain('required: true');
+});
+
+it('behaves exactly as before without staged basenames', function (): void {
+    $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n    env_file: /data/coolify/source/.env\n";
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    expect($out)->toContain('/restore/target/data/app:/var/www');
+    expect($out)->toContain('/data/coolify/source/.env');
+    expect($out)->not->toContain('./.env');
+});

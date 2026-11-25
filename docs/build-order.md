@@ -1186,3 +1186,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-24 task-1165 Classification empty state: zero-item server names the scope boundary and links the docs page
 - 2026-11-24 task-1166 Docs_build gate installs site dependencies before building (fresh-worktree fix)
 - 2026-11-24 task-1167 Empty-state docs link carries the brand-blue dark-variant idiom
+- 2026-11-25 task-1170 Restore compose artifacts resolve env_file entries against the staged bundle
