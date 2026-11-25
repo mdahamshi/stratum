@@ -1192,3 +1192,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1168 Verification run details surface dropped env_file entries as a first-class block
 - 2026-11-25 task-1169 Record the env_file terminal-semantics decision in ADR-0005 and one migration-helper sentence
 - 2026-11-25 task-1173 Record the settled Storvanta brand rules in .ai/rules/branding.md with an AGENTS.md pointer
+- 2026-11-25 task-1174 Wire the OG default card site-wide in config.mts (og-light stays a spare asset)
