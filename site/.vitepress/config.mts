@@ -11,7 +11,17 @@ export default withMermaid(
     appearance: 'dark',
     head: [
       ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
-      ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }]
+      ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }],
+      // og-light.png stays a spare asset (README/social use): an OG card sends one image, so only the dark default is wired.
+      ['meta', { property: 'og:title', content: 'Storvanta' }],
+      ['meta', { property: 'og:description', content: 'Storage-aware backup and recovery documentation' }],
+      ['meta', { property: 'og:type', content: 'website' }],
+      ['meta', { property: 'og:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
+      ['meta', { property: 'og:image:width', content: '1200' }],
+      ['meta', { property: 'og:image:height', content: '630' }],
+      ['meta', { property: 'og:image:alt', content: 'Storvanta — verified recovery, not a smaller backup.' }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+      ['meta', { name: 'twitter:image', content: 'https://docs.storvanta.app/og/og-default.png' }]
     ],
     themeConfig: {
       logo: '/logo.svg',
