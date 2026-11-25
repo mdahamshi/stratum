@@ -1200,3 +1200,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1179 Correct the custom.css dark-pair attribution (cite what app.css actually annotates)
 - 2026-11-25 task-1180 Docs-site social card section in website-copy.md + correct the spare-asset comment
 - 2026-11-25 task-1181 Guard the favicon byte-reuse invariant (site copy vs app copy)
+- 2026-11-25 task-1182 Scope branding rules to resources/css/** (the token definitions live there)

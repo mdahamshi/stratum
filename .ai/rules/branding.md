@@ -1,6 +1,7 @@
 ---
 paths:
 - 'resources/views/**'
+- 'resources/css/**'
 - 'site/**'
 ---
 # Storvanta site identity & UI branding (settled - do not re-litigate)
