@@ -1202,3 +1202,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-25 task-1181 Guard the favicon byte-reuse invariant (site copy vs app copy)
 - 2026-11-25 task-1182 Scope branding rules to resources/css/** (the token definitions live there)
 - 2026-11-25 task-1183 Wire og:url / og:site_name for the docs site (dist fact-check first, decision rule pinned)
+- 2026-11-25 task-1184 Merge the doubled docblock on DeployComposeRewriter::resolveServiceEnvFile into one

@@ -596,11 +596,8 @@ class DeployComposeRewriter
      * dropped with a logged reason.
      *
      * @param  array<string, mixed>  $service
-     * @param  list<string>  $stagedBasenames
-     * @return array<string, mixed>
-     */
-    /**
-     * @param  array<string, mixed>  $service
+     * @param  string  $serviceName  The service name.
+     * @param  mixed  $project  The project.
      * @param  list<string>  $stagedBasenames
      * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles
      * @return array<string, mixed>
