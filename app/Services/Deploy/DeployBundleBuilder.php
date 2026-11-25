@@ -45,11 +45,12 @@ class DeployBundleBuilder
      *     databases: list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string}>,
      * }  $project  One element of DeploymentPlanner::build()['projects'] (extends Project with verification-specific keys)
      * @param  array<string, mixed>|null  $verificationOptions  When set, rewrite for same-host verification and write the verification override instead of the deploy override.
+     * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles  Collected dropped env_file entries (by reference)
      * @return list<string> Deduped container_name entries from the staged compose files
      *
      * @throws RuntimeException If any command fails or compose rewriting fails.
      */
-    public function stage(Server $target, array $project, ?array $verificationOptions = null): array
+    public function stage(Server $target, array $project, ?array $verificationOptions = null, array &$droppedEnvFiles = []): array
     {
         $this->projectName = $project['project'];
         $composeDir = $project['compose_dir'];
@@ -125,7 +126,7 @@ class DeployBundleBuilder
             // Rewrite the compose file
             $rewriter = new DeployComposeRewriter($project['working_dir'], $bindMap);
             $rewritten = $verificationOptions !== null
-                ? $rewriter->rewriteForVerification($yaml, $source, $verificationOptions)
+                ? $rewriter->rewriteForVerification($yaml, $source, $verificationOptions, $droppedEnvFiles)
                 : $rewriter->rewrite($yaml, $source, $stagedBasenames);
 
             // Write the rewritten compose file using base64 encoding

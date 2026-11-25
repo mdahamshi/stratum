@@ -811,11 +811,11 @@ it('hands stratum_run to the bundle stage call for the compose rewriter', functi
     {
         public ?array $capturedOptions = null;
 
-        public function stage(Server $target, array $project, ?array $verificationOptions = null): array
+        public function stage(Server $target, array $project, ?array $verificationOptions = null, array &$droppedEnvFiles = []): array
         {
             $this->capturedOptions = $verificationOptions;
 
-            return parent::stage($target, $project, $verificationOptions);
+            return parent::stage($target, $project, $verificationOptions, $droppedEnvFiles);
         }
     };
     $builder = new StackVerificationProjectBuilder($bundle, new ComposeInputResolver);
@@ -886,4 +886,43 @@ it('rejects a sh payload that mkdirs without chowning', function (): void {
     $command = "docker run --rm -v '/a':'/a' --entrypoint sh 'img' mkdir -p '/x'";
 
     expect(stagingRootTreeSanctioned($command))->toBeFalse();
+});
+
+describe('StackVerificationProjectBuilder dropped env files threading', function (): void {
+    it('threads dropped env files from stage through build', function (): void {
+        $composePath = '/mnt/restore/run-1/srv/myapp/docker-compose.yml';
+        $yaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - /data/coolify/source/.env.prod\n";
+
+        $executor = new StackVerificationFakeExecutor([$composePath => $yaml]);
+        $bundle = new class($executor) extends DeployBundleBuilder
+        {
+            public function stage(Server $target, array $project, ?array $verificationOptions = null, array &$droppedEnvFiles = []): array
+            {
+                return parent::stage($target, $project, $verificationOptions, $droppedEnvFiles);
+            }
+        };
+        $builder = new StackVerificationProjectBuilder($bundle, new ComposeInputResolver);
+
+        $dropped = [];
+        $builder->build(
+            Server::factory()->make(['id' => 7]),
+            makeVerificationStackSubject(),
+            42,
+            '/mnt/restore/run-1/',
+            [$composePath => $yaml],
+            [],
+            [],
+            [],
+            null,
+            [],
+            'myapp',
+            '/srv/myapp',
+            [],
+            [],
+            $dropped,
+        );
+
+        expect($dropped)->not->toBe([])
+            ->and($dropped[0]['path'])->toBe('/data/coolify/source/.env.prod');
+    });
 });

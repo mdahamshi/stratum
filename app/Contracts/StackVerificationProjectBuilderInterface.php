@@ -22,6 +22,7 @@ interface StackVerificationProjectBuilderInterface
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
      * @param  list<string>  $droppedBinds
      * @param  array<string, string>  $emptyBindMounts  Map of host path => compose-safe key for skipped directory binds
+     * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles  Collected dropped env_file entries (by reference)
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -52,5 +53,6 @@ interface StackVerificationProjectBuilderInterface
         string $workingDir,
         array $droppedBinds = [],
         array $emptyBindMounts = [],
+        array &$droppedEnvFiles = [],
     ): array;
 }

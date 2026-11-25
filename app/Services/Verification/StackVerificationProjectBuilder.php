@@ -42,6 +42,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
      * @param  list<array{service: string, engine: string, database: string, user: string, password: string, dump_source: string, dump_mount: string, ...}>  $databases
      * @param  list<string>  $droppedBinds
      * @param  array<string, string>  $emptyBindMounts  Map of host path => compose-safe key for skipped directory binds
+     * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles  Collected dropped env_file entries (by reference)
      * @return array{
      *     project: string,
      *     working_dir: string,
@@ -74,6 +75,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
         string $workingDir,
         array $droppedBinds = [],
         array $emptyBindMounts = [],
+        array &$droppedEnvFiles = [],
     ): array {
         if ($subject->kind !== RestoreTestSubjectKind::Stack) {
             throw new RuntimeException('stack verification project requires a Stack subject');
@@ -138,7 +140,7 @@ final class StackVerificationProjectBuilder implements StackVerificationProjectB
             'database_mounts' => $this->verificationDatabaseMounts($databases),
             'mem_limit' => $this->resolvedMemoryCap(),
             'cpus' => $this->resolvedCpuCap(),
-        ]);
+        ], $droppedEnvFiles);
 
         return $project;
     }

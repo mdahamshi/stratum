@@ -683,6 +683,7 @@ class RestoreTestRunner
                     $snapshotPaths,
                 );
 
+                $droppedEnvFiles = [];
                 $project = $this->stackProjectBuilder->build(
                     $server,
                     $subject,
@@ -698,7 +699,17 @@ class RestoreTestRunner
                     $subjectWorkingDir,
                     $inputs['droppedBinds'] ?? [],
                     $inputs['emptyBindMounts'] ?? [],
+                    $droppedEnvFiles,
                 );
+
+                if ($droppedEnvFiles !== []) {
+                    $existing = $run->results['dropped_env_files'] ?? [];
+                    $run->update([
+                        'results' => array_merge($run->results ?? [], [
+                            'dropped_env_files' => array_merge($existing, $droppedEnvFiles),
+                        ]),
+                    ]);
+                }
             } catch (\Throwable $e) {
                 if (! $e instanceof RestoreTestStageException) {
                     $e = new RestoreTestStageException(RestoreTestFailureClass::ComposeStage, $e);

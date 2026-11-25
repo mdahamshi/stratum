@@ -69,10 +69,11 @@ class DeployComposeRewriter
      * entries with no staged match are dropped with a logged reason.
      *
      * @param  array<string, mixed>  $options
+     * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles  Collected dropped env_file entries (by reference)
      *
      * @throws RuntimeException If the YAML cannot be parsed or dumped.
      */
-    public function rewriteForVerification(string $yaml, string $sourcePath, array $options): string
+    public function rewriteForVerification(string $yaml, string $sourcePath, array $options, array &$droppedEnvFiles = []): string
     {
         $workingDir = array_key_exists('working_dir', $options) && is_string($options['working_dir'])
             ? $options['working_dir']
@@ -201,6 +202,7 @@ class DeployComposeRewriter
                 (string) $name,
                 $options['project'] ?? null,
                 $stagedBasenames,
+                $droppedEnvFiles,
             );
 
             // Per-service caps.
@@ -715,9 +717,15 @@ class DeployComposeRewriter
      * @param  list<string>  $stagedBasenames
      * @return array<string, mixed>
      */
-    private function resolveServiceEnvFile(array $service, string $serviceName, mixed $project, array $stagedBasenames): array
+    /**
+     * @param  array<string, mixed>  $service
+     * @param  list<string>  $stagedBasenames
+     * @param  list<array{project: mixed, service: string, path: string}>  $droppedEnvFiles
+     * @return array<string, mixed>
+     */
+    private function resolveServiceEnvFile(array $service, string $serviceName, mixed $project, array $stagedBasenames, array &$droppedEnvFiles = []): array
     {
-        $handleUnmatched = function (string $path) use ($project, $serviceName): mixed {
+        $handleUnmatched = function (string $path) use ($project, $serviceName, &$droppedEnvFiles): mixed {
             try {
                 Log::warning('verification env_file entry dropped', [
                     'project' => $project,
@@ -727,6 +735,12 @@ class DeployComposeRewriter
             } catch (\Throwable) {
                 // Logging may be unavailable in bare unit-test contexts.
             }
+
+            $droppedEnvFiles[] = [
+                'project' => $project,
+                'service' => $serviceName,
+                'path' => $path,
+            ];
 
             return null;
         };

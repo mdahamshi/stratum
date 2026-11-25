@@ -559,6 +559,24 @@ new #[Title('Verification')] class extends Component {
         @endif
     </div>
 
+    @php
+        $droppedEnvFilesRun = $this->runs->first(fn ($r) => is_array($r->results ?? null) && !empty($r->results['dropped_env_files'] ?? []));
+        $droppedEnvFilesEntries = $droppedEnvFilesRun ? ($droppedEnvFilesRun->results['dropped_env_files'] ?? []) : [];
+    @endphp
+    @if (!empty($droppedEnvFilesEntries))
+        <div class="mt-8" data-test="dropped-env-files">
+            <flux:heading level="3" class="mb-2">{{ __('Config files not staged') }}</flux:heading>
+            <ul class="space-y-1">
+                @foreach ($droppedEnvFilesEntries as $entry)
+                    <li class="text-sm">
+                        {{ $entry['project'] ?? '' }} / {{ $entry['service'] ?? '' }} / {{ $entry['path'] ?? '' }}
+                    </li>
+                @endforeach
+            </ul>
+            <flux:text class="mt-2 text-sm text-zinc-500">{{ __('the verification helper container sees only the staged tree; the stack ran without it') }}</flux:text>
+        </div>
+    @endif
+
     {{-- Run Verification Now Trigger --}}
     <div class="mt-6">
         @if ($this->verificationPending)

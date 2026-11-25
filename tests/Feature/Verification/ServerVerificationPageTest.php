@@ -1374,6 +1374,48 @@ it('shows no failure class for a legacy failed run without results.failure', fun
         ->and($html)->toContain('data-test="child-failure-class">—</span>');
 });
 
+it('renders the Config files not staged block when a run carries dropped_env_files', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'dropped_env_files' => [
+                ['project' => 'my-stack', 'service' => 'web', 'path' => '/data/coolify/source/.env'],
+            ],
+        ],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSee('Config files not staged')
+        ->assertSee('my-stack')
+        ->assertSee('web')
+        ->assertSee('/data/coolify/source/.env')
+        ->assertSee('the verification helper container sees only the staged tree; the stack ran without it');
+});
+
+it('does not render the Config files not staged block when no run carries dropped_env_files', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertDontSee('Config files not staged');
+});
+
 it('shows run and application ids in verification history', function (): void {
     $f = makeVerificationPageServer();
 

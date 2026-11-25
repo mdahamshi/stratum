@@ -1602,3 +1602,48 @@ describe('DeployBundleBuilder::stage deploy-path env_file resolution', function 
         expect($parsed['services']['web']['env_file'])->toBe('./.env');
     });
 });
+
+describe('DeployBundleBuilder::stage dropped env files', function (): void {
+    it('collects unmatched absolute env_file entries and ignores matched ones', function (): void {
+        $server = mockServer();
+        $composeYaml = "services:\n  web:\n    image: nginx\n    env_file:\n      - /data/coolify/source/.env.prod\n      - /restore/compose/.env\n";
+        $project = buildProject([
+            'files' => [['source' => '/restore/compose/docker-compose.yml', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/docker-compose.yml']],
+            'env' => ['source' => '/restore/compose/.env', 'destination' => '/mnt/deploy/stratum-1-test-project/compose/.env'],
+            'binds' => [],
+            'volumes' => [],
+            'databases' => [],
+        ]);
+
+        setupCommonMocks($this->executor, $server, $project, $composeYaml);
+
+        $this->executor
+            ->shouldReceive('execute')
+            ->once()
+            ->with(Mockery::type(Server::class), Mockery::on(function (string $cmd) use ($project): bool {
+                return str_contains($cmd, 'printf %s')
+                    && str_contains($cmd, 'base64 -d')
+                    && str_contains($cmd, ShellQuote::quote($project['deploy_path'].'/docker-compose.override.yml'));
+            }))
+            ->andReturn(new CommandResult(0, '', ''));
+
+        $dropped = [];
+        $this->builder->stage($server, $project, [
+            'working_dir' => '/srv/app',
+            'project' => 'test-project',
+            'dropped_binds' => [],
+            'empty_bind_mounts' => [],
+            'staged_basenames' => ['.env'],
+            'images' => [],
+            'network' => 'net',
+            'stratum_run' => 1,
+            'volumes' => [],
+            'volume_names' => [],
+            'database_mounts' => [],
+            'mem_limit' => null,
+            'cpus' => null,
+        ], $dropped);
+
+        expect($dropped)->toBe([['project' => 'test-project', 'service' => 'web', 'path' => '/data/coolify/source/.env.prod']]);
+    });
+});
