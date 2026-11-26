@@ -1209,3 +1209,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-26 task-1188 Fold the og:image / twitter:image origin literals onto docsOrigin
 - 2026-11-26 task-1189 End docs/storvanta-website-copy.md with a final newline
 - 2026-11-26 task-1190 OG hook robustness for virtual pages: dist fact-check first, decision rule pinned
+- 2026-11-26 task-1191 Unify the BrandAssets byte-share tests into one looped invariant

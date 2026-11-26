@@ -72,35 +72,25 @@ class BrandAssetsTest extends TestCase
         }
     }
 
-    public function test_site_favicon_copy_is_byte_identical_to_app_copy(): void
+    public function test_site_asset_copies_are_byte_identical_to_app_copies(): void
     {
-        $this->assertSame(
-            hash_file('sha256', 'public/favicon.svg'),
-            hash_file('sha256', 'site/public/favicon.svg'),
-            'site/public/favicon.svg has drifted from public/favicon.svg'
-        );
+        foreach (['favicon.svg', 'apple-touch-icon.png', 'favicon.ico'] as $asset) {
+            $this->assertFileExists("site/public/{$asset}");
+            $this->assertFileExists("public/{$asset}");
 
+            $this->assertSame(
+                hash_file('sha256', "public/{$asset}"),
+                hash_file('sha256', "site/public/{$asset}"),
+                "site/public/{$asset} has drifted from public/{$asset}"
+            );
+        }
+    }
+
+    public function test_favicon_svg_site_copy_carries_the_storvanta_mark(): void
+    {
         $siteContent = file_get_contents('site/public/favicon.svg');
 
         $this->assertStringContainsString('Storvanta', $siteContent);
         $this->assertStringContainsString('#14243A', $siteContent);
-    }
-
-    public function test_site_apple_touch_icon_and_favicon_ico_copy_is_byte_identical_to_app_copy(): void
-    {
-        $this->assertFileExists('site/public/apple-touch-icon.png');
-        $this->assertFileExists('site/public/favicon.ico');
-
-        $this->assertSame(
-            hash_file('sha256', 'public/apple-touch-icon.png'),
-            hash_file('sha256', 'site/public/apple-touch-icon.png'),
-            'site/public/apple-touch-icon.png has drifted from public/apple-touch-icon.png'
-        );
-
-        $this->assertSame(
-            hash_file('sha256', 'public/favicon.ico'),
-            hash_file('sha256', 'site/public/favicon.ico'),
-            'site/public/favicon.ico has drifted from public/favicon.ico'
-        );
     }
 }
