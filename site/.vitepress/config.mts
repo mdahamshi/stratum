@@ -18,12 +18,12 @@ export default withMermaid(
       ['link', { rel: 'stylesheet', href: 'https://fonts.bunny.net/css?family=instrument-sans:400,500,600,700' }],
       // og-light.png stays an unwired spare (docs/storvanta-website-copy.md, Docs-site social card): an OG card sends one image, so only the dark default is wired.
       ['meta', { property: 'og:type', content: 'website' }],
-      ['meta', { property: 'og:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
+      ['meta', { property: 'og:image', content: `${docsOrigin}/og/og-default.png` }],
       ['meta', { property: 'og:image:width', content: '1200' }],
       ['meta', { property: 'og:image:height', content: '630' }],
       ['meta', { property: 'og:image:alt', content: 'Storvanta — verified recovery, not a smaller backup.' }],
       ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-      ['meta', { name: 'twitter:image', content: 'https://docs.storvanta.app/og/og-default.png' }],
+      ['meta', { name: 'twitter:image', content: `${docsOrigin}/og/og-default.png` }],
       ['meta', { property: 'og:site_name', content: 'Storvanta' }]
     ],
     transformPageData(pageData, { siteConfig }) {
