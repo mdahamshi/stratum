@@ -10,7 +10,7 @@ UNKNOWN paths block finalization by default; `REGENERATABLE` paths default to in
 
 ## Finalize
 
-Finalization is gated by `PlanFinalization::finalize()` (`app/Services/PlanFinalization.php:45-68`): throws `PlanBlockedException` on ASK items or a non-null `blocked_reason`; already-finalized plans throw `LogicException`. On success sets `finalized_at = now()` and clears `blocked_reason`.
+Finalization is gated by `PlanFinalization::finalize()` (`app/Services/PlanFinalization.php:45-68`): throws `PlanBlockedException` on ASK items or a non-null `blocked_reason`; already-finalized plans throw `LogicException`. On success sets `finalized_at = now()` and clears `blocked_reason`. While the latest plan is review-pending (`finalized_at` null), scheduled backups pause and the user is mailed once per day until finalization (`app/Services/DuePlanScheduler.php:51-78`).
 
 ## Exclude subpaths
 

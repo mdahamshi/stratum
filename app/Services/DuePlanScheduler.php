@@ -9,6 +9,7 @@ use App\Models\Backup;
 use App\Models\BackupPlan;
 use App\Models\User;
 use App\Notifications\BackupPlanSkippedNotification;
+use App\Notifications\BackupsPausedNotification;
 use App\Services\Backup\BackupRepositoryProvisioner;
 use App\Services\Backup\StaleInFlightBackupReaper;
 use App\Support\CronSchedule;
@@ -24,8 +25,6 @@ class DuePlanScheduler
         $plansByServer = BackupPlan::query()
             ->whereHas('server', fn ($q) => $q->where('user_id', $userId))
             ->where('schedule_enabled', true)
-            ->whereNotNull('finalized_at')
-            ->whereNull('blocked_reason')
             ->whereNotNull('schedule_cron')
             ->where('schedule_cron', '!=', '')
             ->with(['server', 'server.preferredBackupDestination'])
@@ -48,6 +47,33 @@ class DuePlanScheduler
             }
 
             $plan = BackupPlan::latestFinalizedFor($server);
+
+            // Review-pending pause: if the latest plan (by id) of any finalization
+            // is still unfinalized but has scheduling enabled, scheduled backups are
+            // paused — notify the user once per day.
+            $latestAny = BackupPlan::query()
+                ->where('server_id', $server->getKey())
+                ->latest('id')
+                ->first();
+
+            if ($latestAny !== null
+                && $latestAny->schedule_enabled
+                && $latestAny->finalized_at === null) {
+                $tz = CronSchedule::resolveTimezone($latestAny->schedule_timezone);
+                $planNow = $now->copy()->setTimezone($tz);
+
+                $user = User::find($userId);
+
+                if ($user !== null) {
+                    $cacheKey = sprintf('schedule-paused-notified:%d:%s', $server->getKey(), $planNow->toDateString());
+
+                    if (Cache::add($cacheKey, true, $planNow->copy()->endOfDay())) {
+                        $user->notify(new BackupsPausedNotification($latestAny, $server));
+                    }
+                }
+
+                continue;
+            }
 
             if ($plan === null
                 || ! $plan->schedule_enabled

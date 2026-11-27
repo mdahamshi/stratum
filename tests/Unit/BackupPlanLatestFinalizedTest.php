@@ -12,6 +12,7 @@ use App\Models\BackupPlan;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Models\User;
+use App\Notifications\BackupsPausedNotification;
 use App\Services\Backup\BackupRunner;
 use App\Services\DuePlanScheduler;
 use App\Services\Verification\RecoveryScoreCalculator;
@@ -19,6 +20,7 @@ use App\Services\Verification\VerificationCadence;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -262,4 +264,101 @@ test('DuePlanScheduler dispatches a due plan whose schedule_timezone is empty wi
     app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
 
     Queue::assertPushed(RunBackupPlanJob::class);
+});
+
+test('test_a_review_pending_latest_plan_mails_the_user_once', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Notification::assertSentTo($user, BackupsPausedNotification::class);
+});
+
+test('test_the_paused_mail_sends_once_per_day', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Notification::assertSentTo($user, BackupsPausedNotification::class, 1);
+});
+
+test('test_a_server_with_no_plan_never_gets_the_paused_mail', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    Server::factory()->create(['user_id' => $user->id]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Notification::assertNotSentTo($user, BackupsPausedNotification::class);
+});
+
+test('test_a_deliberately_disabled_latest_plan_gets_no_paused_mail', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => null,
+        'schedule_enabled' => false,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Notification::assertNotSentTo($user, BackupsPausedNotification::class);
+});
+
+test('test_a_finalized_plan_gets_no_paused_mail', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $destination = BackupDestination::factory()->create(['user_id' => $user->id]);
+    $server->update(['preferred_backup_destination_id' => $destination->id]);
+
+    BackupPlan::factory()->create([
+        'server_id' => $server->id,
+        'finalized_at' => now()->subDay(),
+        'blocked_reason' => null,
+        'schedule_enabled' => true,
+        'schedule_cron' => '0 2 * * *',
+    ]);
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
+
+    Notification::assertNotSentTo($user, BackupsPausedNotification::class);
 });
