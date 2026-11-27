@@ -1212,3 +1212,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-26 task-1191 Unify the BrandAssets byte-share tests into one looped invariant
 - 2026-11-27 task-1192 New-mounts drift check: remote inventory vs known mounts creates the NEW_MOUNTS alert
 - 2026-11-27 task-1193 Wire the drift check into the hourly measurement job and resolve the alert on successful scan
+- 2026-11-27 task-1194 New-mounts callout banner on the server page with its brand guard

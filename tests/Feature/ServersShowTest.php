@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AlertType;
 use App\Enums\AuditAction;
 use App\Enums\BackupStatus;
 use App\Enums\DataNature;
@@ -9,6 +10,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Enums\SizeUnresolvedReason;
 use App\Enums\Tier;
 use App\Jobs\ServerDiscoveryJob;
+use App\Models\Alert;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
 use App\Models\AuditLog;
@@ -3449,4 +3451,60 @@ test('stale list hides an archived application item but keeps a non-archived one
     $html = $component->html();
     expect($html)->toContain('active_stale_item')
         ->and($html)->not->toContain('archived_stale_item');
+});
+
+test('test_server_page_shows_the_new_mounts_banner_when_an_alert_is_open', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::NEW_MOUNTS,
+        'storage_item_id' => null,
+        'message' => '3 new app mount(s) are not in the backup plan — re-scan to classify and re-plan.',
+        'context' => ['mounts' => ['/a', '/b', '/c'], 'total' => 3],
+        'dedup_key' => 'new_mounts:'.$server->id,
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertSee('data-test="new-mounts-banner"', escape: false)
+        ->assertSee('3 new app mount(s) are not in the backup plan — re-scan to classify and re-plan.')
+        ->assertSee('data-test="new-mounts-banner-rescan"', escape: false)
+        ->assertSee('wire:click="reScan"', escape: false);
+});
+
+test('test_server_page_hides_the_new_mounts_banner_without_an_open_alert', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.show', ['server' => $server])
+        ->assertDontSee('data-test="new-mounts-banner"', escape: false);
+});
+
+test('test_new_mounts_banner_re_scan_button_keeps_the_interactive_brand_idiom', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::NEW_MOUNTS,
+        'storage_item_id' => null,
+        'message' => '2 new app mount(s) are not in the backup plan — re-scan to classify and re-plan.',
+        'context' => ['mounts' => ['/a', '/b'], 'total' => 2],
+        'dedup_key' => 'new_mounts:'.$server->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
+
+    expect($html)->toContain('data-test="new-mounts-banner-rescan"')
+        ->and($html)->toContain('wire:click="reScan"');
+
+    $blade = file_get_contents(resource_path('views/pages/servers/⚡show.blade.php'));
+    expect($blade)->toContain('wire:click="reScan" variant="primary" loading="reScan" data-test="new-mounts-banner-rescan"');
 });
