@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Contracts\ServerExecutor;
+use App\Enums\AlertType;
 use App\Enums\DiskLayoutAdvisoryStatus;
 use App\Enums\ServerConnectionStatus;
 use App\Exceptions\AuthenticationException;
@@ -11,6 +12,7 @@ use App\Exceptions\ConnectionProbeFailedException;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
+use App\Models\Alert;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\UserClassificationCorrection;
@@ -142,6 +144,8 @@ class ServerDiscoveryJob implements ShouldQueue
 
             $this->sweepAdvisories();
 
+            $this->resolveDriftAlerts();
+
             $this->server->update([
                 'connection_status' => ServerConnectionStatus::CONNECTED,
                 'last_scan_error' => null,
@@ -239,6 +243,14 @@ class ServerDiscoveryJob implements ShouldQueue
                 'status' => DiskLayoutAdvisoryStatus::DETECTED,
             ]);
         }
+    }
+
+    private function resolveDriftAlerts(): void
+    {
+        Alert::query()
+            ->where('server_id', $this->server->getKey())
+            ->where('alert_type', AlertType::NEW_MOUNTS)
+            ->delete();
     }
 
     private function failScan(string $message, ?\Throwable $exception = null, ServerConnectionStatus $status = ServerConnectionStatus::FAILED): void

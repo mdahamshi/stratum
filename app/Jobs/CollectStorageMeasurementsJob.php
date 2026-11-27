@@ -6,6 +6,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Alerts\AlertEvaluator;
+use App\Services\Alerts\RemoteInventoryDriftCheck;
 use App\Services\Measurements\StorageMeasurementCollector;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -49,6 +50,7 @@ class CollectStorageMeasurementsJob implements ShouldQueue
     public function handle(
         StorageMeasurementCollector $collector,
         AlertEvaluator $evaluator,
+        RemoteInventoryDriftCheck $driftCheck,
     ): void {
         $userIds = $this->resolveUserIds();
 
@@ -62,7 +64,7 @@ class CollectStorageMeasurementsJob implements ShouldQueue
         $totalMeasured = 0;
 
         foreach ($userIds as $userId) {
-            $result = $this->processUser($collector, $evaluator, (int) $userId);
+            $result = $this->processUser($collector, $evaluator, $driftCheck, (int) $userId);
             $totalServers += $result['servers'];
             $totalMeasured += $result['measured'];
         }
@@ -91,6 +93,7 @@ class CollectStorageMeasurementsJob implements ShouldQueue
     private function processUser(
         StorageMeasurementCollector $collector,
         AlertEvaluator $evaluator,
+        RemoteInventoryDriftCheck $driftCheck,
         int $userId,
     ): array {
         $servers = Server::where('user_id', $userId)
@@ -114,6 +117,21 @@ class CollectStorageMeasurementsJob implements ShouldQueue
                 $serversCount++;
             } catch (\Throwable $e) {
                 Log::error('CollectStorageMeasurementsJob: server measurement failed', [
+                    'server_id' => $server->id,
+                    'exception' => $e,
+                ]);
+            }
+
+            $server->refresh();
+
+            if ($server->connection_status !== ServerConnectionStatus::CONNECTED) {
+                continue;
+            }
+
+            try {
+                $driftCheck->check($server);
+            } catch (\Throwable $e) {
+                Log::error('CollectStorageMeasurementsJob: drift check failed', [
                     'server_id' => $server->id,
                     'exception' => $e,
                 ]);

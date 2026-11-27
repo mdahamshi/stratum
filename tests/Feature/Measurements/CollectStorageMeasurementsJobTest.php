@@ -4,6 +4,7 @@ use App\Jobs\CollectStorageMeasurementsJob;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Alerts\AlertEvaluator;
+use App\Services\Alerts\RemoteInventoryDriftCheck;
 use App\Services\Measurements\StorageMeasurementCollector;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
@@ -46,7 +47,7 @@ it('fans out per user and per connected server', function (): void {
 
     Log::spy();
 
-    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator, makeDriftCheckDouble());
 
     Log::shouldHaveReceived('info')
         ->with('CollectStorageMeasurementsJob: processed servers for user', Mockery::on(fn (array $ctx): bool => $ctx['user_id'] === $this->user->id && $ctx['servers'] === 1))
@@ -74,7 +75,7 @@ it('invokes AlertEvaluator once per measured server', function (): void {
         ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn(collect());
 
-    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator, makeDriftCheckDouble());
 });
 
 it('does not invoke evaluator when no items or mounts measured', function (): void {
@@ -91,7 +92,7 @@ it('does not invoke evaluator when no items or mounts measured', function (): vo
     $evaluator = Mockery::mock(AlertEvaluator::class);
     $evaluator->shouldReceive('evaluate')->never();
 
-    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator, makeDriftCheckDouble());
 });
 
 it('continues on collector exception and logs error', function (): void {
@@ -120,7 +121,7 @@ it('continues on collector exception and logs error', function (): void {
 
     Log::spy();
 
-    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob)->handle($collector, $evaluator, makeDriftCheckDouble());
 
     Log::shouldHaveReceived('error')
         ->with('CollectStorageMeasurementsJob: server measurement failed', Mockery::on(fn (array $ctx): bool => $ctx['server_id'] === $this->server->id))
@@ -142,7 +143,7 @@ it('skips users with no connected servers', function (): void {
 
     Log::spy();
 
-    (new CollectStorageMeasurementsJob(userId: $emptyUser->id))->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob(userId: $emptyUser->id))->handle($collector, $evaluator, makeDriftCheckDouble());
 
     Log::shouldHaveReceived('info')
         ->with('CollectStorageMeasurementsJob: no connected servers for user', ['user_id' => $emptyUser->id])
@@ -172,5 +173,14 @@ it('respects explicit userId parameter', function (): void {
         ->with(Mockery::on(serverMatches($this->server)))
         ->andReturn(collect());
 
-    (new CollectStorageMeasurementsJob(userId: $this->user->id))->handle($collector, $evaluator);
+    (new CollectStorageMeasurementsJob(userId: $this->user->id))->handle($collector, $evaluator, makeDriftCheckDouble());
 });
+
+function makeDriftCheckDouble(): RemoteInventoryDriftCheck
+{
+    return Mockery::mock(RemoteInventoryDriftCheck::class)
+        ->shouldReceive('check')
+        ->zeroOrMoreTimes()
+        ->andReturn(0)
+        ->getMock();
+}

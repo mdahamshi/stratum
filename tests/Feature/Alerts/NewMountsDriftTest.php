@@ -3,12 +3,21 @@
 use App\Contracts\CommandResult;
 use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
+use App\Enums\ServerConnectionStatus;
+use App\Jobs\CollectStorageMeasurementsJob;
+use App\Jobs\ServerDiscoveryJob;
 use App\Models\Alert;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\Alerts\AlertEvaluator;
 use App\Services\Alerts\RemoteInventoryDriftCheck;
+use App\Services\BackupPlanBuilder;
+use App\Services\ClassificationRunner;
+use App\Services\ConnectionProbe;
+use App\Services\Measurements\StorageMeasurementCollector;
+use App\Services\StorageDiscoveryService;
 
 beforeEach(function (): void {
     $this->user = User::factory()->create();
@@ -143,4 +152,89 @@ it('test_no_alert_when_nothing_new', function (): void {
 
     expect($count)->toBe(0);
     expect(Alert::where('server_id', $this->server->id)->count())->toBe(0);
+});
+
+it('test_the_hourly_job_runs_the_drift_check_and_creates_the_alert', function (): void {
+    $ps = 'abc123';
+    $inspect = '{"Name":"/app","Config":{"Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/newmount","Destination":"/data"}]}';
+
+    $executor = Mockery::mock(ServerExecutor::class);
+
+    $executor->shouldReceive('execute')
+        ->andReturnUsing(function ($srv, $command, ...$rest): CommandResult {
+            if ($command === 'du -sb' || str_starts_with($command, 'du -sb')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'docker system df -v') {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'df -B1 -P') {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'docker ps -q') {
+                return new CommandResult(0, 'abc123');
+            }
+
+            if (str_starts_with($command, 'docker inspect')) {
+                return new CommandResult(0, '{"Name":"/app","Config":{"Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/newmount","Destination":"/data"}]}');
+            }
+
+            throw new RuntimeException("Unexpected command: {$command}");
+        });
+
+    $executor->shouldReceive('disconnect')->zeroOrMoreTimes()->with(Mockery::type(Server::class));
+
+    app()->instance(ServerExecutor::class, $executor);
+
+    $driftCheck = new RemoteInventoryDriftCheck($executor);
+
+    // Seed one storage item so the server exists with known mounts (none matching).
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'host_path' => '/srv/known',
+    ]);
+
+    (new CollectStorageMeasurementsJob($this->user->id))->handle(
+        app(StorageMeasurementCollector::class),
+        app(AlertEvaluator::class),
+        $driftCheck,
+    );
+
+    expect(Alert::where('server_id', $this->server->id)->where('alert_type', AlertType::NEW_MOUNTS)->exists())->toBeTrue();
+});
+
+it('test_a_successful_scan_resolves_open_new_mounts_alerts', function (): void {
+    Alert::create([
+        'server_id' => $this->server->id,
+        'alert_type' => AlertType::NEW_MOUNTS,
+        'storage_item_id' => null,
+        'message' => '1 new app mount(s) are not in the backup plan — re-scan to classify and re-plan.',
+        'context' => ['mounts' => ['/srv/newmount'], 'total' => 1],
+        'dedup_key' => sprintf('new_mounts:%d', $this->server->id),
+    ]);
+
+    $server = $this->server;
+    $server->update(['connection_status' => 'connecting']);
+
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->andReturn(0);
+
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+
+    (new ServerDiscoveryJob($server))->handle($probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTED);
+    expect(Alert::where('server_id', $server->id)->where('alert_type', AlertType::NEW_MOUNTS)->exists())->toBeFalse();
 });
