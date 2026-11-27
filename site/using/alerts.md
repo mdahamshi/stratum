@@ -9,6 +9,7 @@ Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` 
 | `volume_growth` | Volume Growth | amber | A classified storage item grows more than the threshold within the 24h window (`config/alerts.php:18-51`). |
 | `disk_usage` | Disk Usage | red | A mount point exceeds 85% used, with a named-cause breakdown of top contributors (`config/alerts.php:57-78`). |
 | `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). |
+| `new_mounts` | New Mounts | amber | A server's remote Docker inventory holds mount sources — bind sources or volume names — absent from the server's known StorageItems; checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify and re-plan. |
 | `backup_failed` | Backup Failed | red | A backup run ends FAILED. |
 | `restore_failed` | Restore Failed | red | A restore run ends FAILED. |
 | `verification_failed` | Verification Failed | red | A verified restore test fails. |
@@ -39,6 +40,10 @@ Fires when a mount point exceeds `used_pct_threshold` = 85% (`config/alerts.php:
 ## Required mount gone
 
 Fires when a classified storage item that should be backed up (PERSISTENT or REGENERATABLE) goes stale (`config/alerts.php:81-83`). Deduplication: 24h — a daily nag while the coverage gap persists is deliberate (`config/alerts.php:89-91`).
+
+## New mounts
+
+A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/ServerDiscoveryJob.php:248-253`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"` ) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
 
 ## The Alert record
 

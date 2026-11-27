@@ -1214,3 +1214,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-27 task-1193 Wire the drift check into the hourly measurement job and resolve the alert on successful scan
 - 2026-11-27 task-1194 New-mounts callout banner on the server page with its brand guard
 - 2026-11-27 task-1195 Once-per-day mail when scheduled backups pause on a review-pending plan
+- 2026-11-27 task-1196 Document the NEW_MOUNTS alert type on the alerts docs page
