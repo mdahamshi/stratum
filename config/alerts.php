@@ -90,4 +90,18 @@ return [
          */
         'dedup_hours' => 24,
     ],
+
+    /*
+     * New mounts drift alerts — fire when a server's remote container
+     * inventory contains mount sources not present in the known baseline.
+     */
+    'new_mounts' => [
+
+        /*
+         * Deduplication window in hours. A second evaluation within this
+         * window for the same server produces no new alert.
+         * A daily nag while the coverage gap persists is deliberate — same coverage-gap semantic as required_mount_gone.
+         */
+        'dedup_hours' => 24,
+    ],
 ];
