@@ -22,11 +22,11 @@ The top bar calls `Breadcrumbs::resolve(request()->route())` (`top-bar.blade.php
 
 ### Theme control
 
-The top-right area of the top bar contains a theme toggle dropdown (`top-bar.blade.php:22-35`). It is implemented as a `flux:dropdown` with three options in a dropdown radio group:
+The top-right area of the top bar contains a theme toggle dropdown (`top-bar.blade.php:23-36`). It is implemented as a `flux:dropdown` with three options in a dropdown radio group:
 
-- **System** (`top-bar.blade.php:30` — `value="system"`)
-- **Light** (`top-bar.blade.php:31` — `value="light"`)
-- **Dark** (`top-bar.blade.php:32` — `value="dark"`)
+- **System** (`top-bar.blade.php:31` — `value="system"`)
+- **Light** (`top-bar.blade.php:32` — `value="light"`)
+- **Dark** (`top-bar.blade.php:33` — `value="dark"`)
 
 The selected value is bound to `$flux.appearance` (`top-bar.blade.php:30`). The theme is persisted in browser `localStorage` under the key `flux.appearance` by an inline pre-paint script in `resources/views/partials/head.blade.php:21-51` (`window.Flux.applyAppearance`); the same key is read by the Alpine `$flux.appearance` store at init. When the key is absent, the script seeds `'dark'` (`head.blade.php:46-49`), so users who have never chosen a theme get the dark default. Choosing **System** applies the OS preference for the session only — the vendor system branch removes the key (`head.blade.php:30`), so the next boot re-seeds dark. **Light** and **Dark** persist across visits.
 

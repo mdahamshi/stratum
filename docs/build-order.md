@@ -1231,3 +1231,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1211 Strip the in-page breadcrumbs from the two server pages — the top bar owns breadcrumbs
 - 2026-11-28 task-1209 interface.md wording + re-pin all docs line refs after the follow-up edits
 - 2026-11-28 task-1212 Strip the remaining seven in-page breadcrumb blocks — the top bar owns breadcrumbs app-wide
+- 2026-11-28 task-1213 Re-pin interface.md's theme-block refs (off-by-one after the ml-auto wrapper)
