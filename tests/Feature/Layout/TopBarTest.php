@@ -52,3 +52,31 @@ test('no sidebar menu button remains anywhere', function () {
     $response->assertOk();
     $response->assertDontSee('data-test="sidebar-menu-button"', false);
 });
+
+test('top bar and main content share a content-area wrapper excluding the sidebar', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    $doc = new DOMDocument;
+    @$doc->loadHTML($html);
+    $xpath = new DOMXPath($doc);
+
+    $topBars = $xpath->query('//*[@data-test="top-bar"]');
+    expect($topBars->length)->toBeGreaterThan(0);
+
+    $mains = $xpath->query('//*[@data-flux-main]');
+    expect($mains->length)->toBeGreaterThan(0);
+
+    $topBar = $topBars->item(0);
+    $main = $mains->item(0);
+
+    expect($topBar->parentNode)->toBe($main->parentNode);
+
+    $sidebars = $xpath->query('.//ui-sidebar', $topBar->parentNode);
+    expect($sidebars->length)->toBe(0);
+});

@@ -6,6 +6,7 @@
 </head>
 
 <body class="min-h-screen bg-white dark:bg-midnight-navy">
+    <div class="flex min-h-screen">
     <flux:sidebar sticky collapsible="mobile" class="border-e border-mist bg-cloud-gray dark:bg-midnight-navy">
         <flux:sidebar.header>
             <x-app-logo :sidebar="true" href="{{ route('dashboard') }}" wire:navigate />
@@ -69,9 +70,12 @@
         </div>
     </flux:sidebar>
 
-    <x-top-bar />
+        <div class="flex min-h-0 flex-1 flex-col bg-white dark:bg-midnight-navy">
+            <x-top-bar />
 
-    {{ $slot }}
+            {{ $slot }}
+        </div>
+    </div>
 
     @persist('toast')
         <flux:toast.group>
