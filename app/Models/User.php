@@ -29,6 +29,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $onboarded_at
+ * @property Carbon|null $alerts_seen_at
  */
 #[Fillable(['name', 'email', 'timezone', 'password'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
@@ -48,6 +49,7 @@ class User extends Authenticatable implements PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'onboarded_at' => 'datetime',
+            'alerts_seen_at' => 'datetime',
         ];
     }
 

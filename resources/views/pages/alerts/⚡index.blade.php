@@ -10,6 +10,16 @@ use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Alerts')] class extends Component {
+    public function mount(): void
+    {
+        $user = Auth::user();
+
+        if ($user !== null) {
+            $user->alerts_seen_at = now();
+            $user->save();
+        }
+    }
+
     /**
      * The authenticated user's servers with their alerts from the last 7 days.
      * Scoped to the owning user — never a global query.
