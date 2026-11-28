@@ -61,7 +61,7 @@ No settings UI, no user-adjustable thresholds, no notification-channel configura
 
 ## Top-bar bell
 
-Storvanta's top bar embeds `<livewire:alerts.bell-indicator />` (`resources/views/components/top-bar.blade.php:20`), rendered by `BellIndicator::render()` (`app/Livewire/Alerts/BellIndicator.php:88`). The bell displays an amber badge bearing the count of unseen alerts across all the user's servers. The count is computed by `unseenCount()` (`app/Livewire/Alerts/BellIndicator.php:21`), scoped to the user's servers, and covers **every alert type** with **no time window** — an alert created more than 7 days ago still counts (`tests/Feature/Alerts/BellBadgeTest.php:23-33`). Alerts live until deleted; they are not aged out by a sliding window.
+Storvanta's top bar embeds `<livewire:alerts.bell-indicator />` (`resources/views/components/top-bar.blade.php:21`), rendered by `BellIndicator::render()` (`app/Livewire/Alerts/BellIndicator.php:88`). The bell displays an amber badge bearing the count of unseen alerts across all the user's servers. The count is computed by `unseenCount()` (`app/Livewire/Alerts/BellIndicator.php:21`), scoped to the user's servers, and covers **every alert type** with **no time window** — an alert created more than 7 days ago still counts (`tests/Feature/Alerts/BellBadgeTest.php:23-33`). Alerts live until deleted; they are not aged out by a sliding window.
 
 The amber badge is rendered in the heredoc of `render()` (`app/Livewire/Alerts/BellIndicator.php:92-96`) and reads:
 
@@ -77,7 +77,7 @@ After the badge clears, it does not re-appear until a new alert appears on one o
 
 ### Dropdown
 
-Opening the bell dropdown reveals the 5 most recent alerts across the user's servers, ordered newest first (`BellIndicator.php:47` — `recentAlerts()`). Each alert row is a link to its server page (`BellIndicator.php:121` — `route('servers.show', $alert->server)`), and there is a "View all alerts" link targeting `alerts.index` (`BellIndicator.php:148`; `BellDropdownTest.php:65-72`).
+Opening the bell dropdown reveals the 5 most recent alerts across the user's servers, ordered newest first (`BellIndicator.php:47` — `recentAlerts()`). Each alert row is a link to its server page (`BellIndicator.php:102` — `route('servers.show', $alert->server)`), and there is a "View all alerts" link targeting `alerts.index` (`BellIndicator.php:127`; `BellDropdownTest.php:65-72`).
 
 | Alert type | Badge color |
 |-----------|-------------|
