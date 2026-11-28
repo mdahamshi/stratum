@@ -22,8 +22,8 @@
 
         <flux:dropdown position="bottom" align="end">
             <flux:button square size="sm" variant="ghost" aria-label="Theme" data-test="theme-toggle">
-                <flux:icon.sun x-show="!$flux.dark" variant="mini" class="size-5" />
-                <flux:icon.moon x-show="$flux.dark" variant="mini" class="size-5" />
+                <flux:icon.sun variant="mini" class="size-5 dark:hidden" />
+                <flux:icon.moon variant="mini" class="size-5 hidden dark:block" />
             </flux:button>
 
             <flux:menu>

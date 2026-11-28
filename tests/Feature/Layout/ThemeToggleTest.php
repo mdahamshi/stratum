@@ -50,3 +50,14 @@ test('head partial seeds dark appearance for never-chosen users', function () {
 
     expect($matches[1] ?? '')->toContain("setItem('flux.appearance', 'dark')");
 });
+
+test('top bar theme icons use CSS-driven pairing independent of Alpine', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $response = $this->get(route('dashboard'));
+    $response->assertOk();
+
+    $response->assertSee('size-5 dark:hidden', false);
+    $response->assertSee('hidden dark:block', false);
+});
