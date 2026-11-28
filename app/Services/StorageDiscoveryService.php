@@ -361,18 +361,9 @@ class StorageDiscoveryService
      */
     private function partitionOwnedContainers(array $containers): array
     {
-        $isOwned = static function (array $container): bool {
-            $labels = is_array($container['labels'] ?? null) ? $container['labels'] : [];
-            $composeProject = $labels['com.docker.compose.project'] ?? null;
-            $containerName = is_string($container['container_name'] ?? null) ? $container['container_name'] : '';
+        $partitioned = StratumOwnedContainer::partition($containers);
 
-            return StratumOwnedContainer::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null);
-        };
-
-        return [
-            array_values(array_filter($containers, static fn (array $container): bool => ! $isOwned($container))),
-            array_values(array_filter($containers, $isOwned)),
-        ];
+        return [$partitioned['workloads'], $partitioned['owned']];
     }
 
     /**

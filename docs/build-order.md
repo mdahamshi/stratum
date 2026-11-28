@@ -1216,3 +1216,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-27 task-1195 Once-per-day mail when scheduled backups pause on a review-pending plan
 - 2026-11-27 task-1196 Document the NEW_MOUNTS alert type on the alerts docs page
 - 2026-11-28 task-1197 Re-pin drifted scheduler line refs and fix the alerts.md paren
+- 2026-11-28 task-1198 Single-home the owned-container partition in StratumOwnedContainer (S1)

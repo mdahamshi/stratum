@@ -34,6 +34,31 @@ final class StratumOwnedContainer
     private const COMPOSE_PROJECT_PREFIX = 'stratum-verify-';
 
     /**
+     * Split a list of parsed containers into host workloads and Stratum-owned
+     * machinery, preserving input order in both partitions.
+     *
+     * @template T of array<string, mixed>
+     *
+     * @param  array<int, T>  $containers
+     * @return array{workloads: list<T>, owned: list<T>}
+     */
+    public static function partition(array $containers): array
+    {
+        $isOwned = static function (array $container): bool {
+            $labels = is_array($container['labels'] ?? null) ? $container['labels'] : [];
+            $composeProject = $labels['com.docker.compose.project'] ?? null;
+            $containerName = is_string($container['container_name'] ?? null) ? $container['container_name'] : '';
+
+            return self::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null);
+        };
+
+        return [
+            'workloads' => array_values(array_filter($containers, static fn (array $container): bool => ! $isOwned($container))),
+            'owned' => array_values(array_filter($containers, $isOwned)),
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $labels  Container labels keyed by label name.
      */
     public static function isOwned(array $labels, string $containerName, ?string $composeProject): bool

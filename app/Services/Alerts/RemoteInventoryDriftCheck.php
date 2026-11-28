@@ -44,21 +44,21 @@ class RemoteInventoryDriftCheck
 
         $containers = ContainerMountParser::parse($inspect->stdout);
 
-        $nonOwned = $this->partitionOwnedContainers($containers);
+        $nonOwned = StratumOwnedContainer::partition($containers)['workloads'];
 
         $remote = [];
 
         foreach ($nonOwned as $container) {
-            foreach ($container['mounts'] ?? [] as $mount) {
-                $type = strtolower((string) ($mount['type'] ?? ''));
+            foreach ($container['mounts'] as $mount) {
+                $type = strtolower($mount['type']);
 
                 if ($type === 'bind') {
-                    $source = (string) ($mount['source'] ?? '');
+                    $source = $mount['source'];
                     if ($source !== '') {
                         $remote[] = $source;
                     }
                 } elseif ($type === 'volume') {
-                    $name = (string) ($mount['name'] ?? '');
+                    $name = $mount['name'];
                     if ($name !== '') {
                         $remote[] = $name;
                     }
@@ -124,22 +124,5 @@ class RemoteInventoryDriftCheck
         }
 
         return $count;
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $containers
-     * @return list<array<string, mixed>>
-     */
-    private function partitionOwnedContainers(array $containers): array
-    {
-        $isOwned = static function (array $container): bool {
-            $labels = is_array($container['labels'] ?? null) ? $container['labels'] : [];
-            $composeProject = $labels['com.docker.compose.project'] ?? null;
-            $containerName = is_string($container['container_name'] ?? null) ? $container['container_name'] : '';
-
-            return StratumOwnedContainer::isOwned($labels, $containerName, is_string($composeProject) ? $composeProject : null);
-        };
-
-        return array_values(array_filter($containers, static fn (array $container): bool => ! $isOwned($container)));
     }
 }

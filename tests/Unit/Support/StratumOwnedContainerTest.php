@@ -28,3 +28,18 @@ it('treats a normal container as not owned', function (): void {
         ->and(StratumOwnedContainer::isOwned(['com.stratum.managed' => ''], 'jellyfin', null))->toBeFalse()
         ->and(StratumOwnedContainer::isOwned([], 'jellyfin', ''))->toBeFalse();
 });
+
+// test_partition_splits_workloads_from_owned_containers_preserving_order
+test('test partition splits workloads from owned containers preserving order', function (): void {
+    $managed = ['container_name' => 'managed-app', 'labels' => ['com.stratum.managed' => 'verification']];
+    $scratch = ['container_name' => 'stratum-restic-1-2', 'labels' => []];
+    $normalA = ['container_name' => 'jellyfin', 'labels' => ['com.docker.compose.project' => 'media']];
+    $normalB = ['container_name' => 'postgres', 'labels' => []];
+
+    $containers = [$managed, $normalA, $scratch, $normalB];
+
+    $result = StratumOwnedContainer::partition($containers);
+
+    expect($result['workloads'])->toBe([$normalA, $normalB])
+        ->and($result['owned'])->toBe([$managed, $scratch]);
+});
