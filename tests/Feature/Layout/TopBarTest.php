@@ -19,6 +19,7 @@ test('dashboard renders top bar with a Dashboard current crumb', function () {
     $response->assertSee('data-test="top-bar"', false);
     $response->assertSee('Dashboard');
     $response->assertSee('aria-current="page"', false);
+    $response->assertSee('data-test="top-bar" class="flex items-center gap-3 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-700 dark:bg-midnight-navy [grid-area:header] print:hidden"', false);
 });
 
 test('servers show renders Servers link and server name as aria-current crumb', function () {

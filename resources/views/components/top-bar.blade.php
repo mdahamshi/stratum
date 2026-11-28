@@ -1,4 +1,4 @@
-<div data-test="top-bar" class="flex items-center gap-3 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-700 dark:bg-midnight-navy [grid-area:header]">
+<div data-test="top-bar" class="flex items-center gap-3 border-b border-zinc-200 bg-white px-4 py-2 dark:border-zinc-700 dark:bg-midnight-navy [grid-area:header] print:hidden">
     <flux:sidebar.toggle class="lg:hidden" icon="bars-2" inset="left" />
 
     @php

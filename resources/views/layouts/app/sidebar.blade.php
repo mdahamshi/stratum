@@ -7,7 +7,7 @@
 
 <body class="min-h-screen bg-white dark:bg-midnight-navy">
     <div class="flex min-h-screen">
-    <flux:sidebar sticky collapsible="mobile" class="border-e border-mist bg-cloud-gray dark:bg-midnight-navy">
+    <flux:sidebar sticky collapsible="mobile" class="border-e border-mist bg-cloud-gray dark:bg-midnight-navy print:hidden">
         <flux:sidebar.header>
             <x-app-logo :sidebar="true" href="{{ route('dashboard') }}" wire:navigate />
             <flux:sidebar.collapse class="lg:hidden" />
