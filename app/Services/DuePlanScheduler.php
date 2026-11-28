@@ -31,6 +31,14 @@ class DuePlanScheduler
             ->get()
             ->groupBy('server_id');
 
+        $user = User::find($userId);
+
+        if (! $user) {
+            Log::warning('CreateBackupJob: user no longer exists, skipping plan', ['user_id' => $userId]);
+
+            return;
+        }
+
         // Newest finalized plan per server (P1-8), then apply the schedule gates
         // to the winner. Selecting the newest first — rather than filtering
         // schedule_enabled in SQL and grouping after — is what stops a paused
@@ -62,14 +70,10 @@ class DuePlanScheduler
                 $tz = CronSchedule::resolveTimezone($latestAny->schedule_timezone);
                 $planNow = $now->copy()->setTimezone($tz);
 
-                $user = User::find($userId);
+                $cacheKey = sprintf('schedule-paused-notified:%d:%s', $server->getKey(), $planNow->toDateString());
 
-                if ($user !== null) {
-                    $cacheKey = sprintf('schedule-paused-notified:%d:%s', $server->getKey(), $planNow->toDateString());
-
-                    if (Cache::add($cacheKey, true, $planNow->copy()->endOfDay())) {
-                        $user->notify(new BackupsPausedNotification($latestAny, $server));
-                    }
+                if (Cache::add($cacheKey, true, $planNow->copy()->endOfDay())) {
+                    $user->notify(new BackupsPausedNotification($latestAny, $server));
                 }
 
                 continue;
@@ -85,11 +89,11 @@ class DuePlanScheduler
             // candidate plans instead of letting processPlan lazily re-query it.
             $plan->setRelation('server', $server);
 
-            $this->processPlan($plan, $userId, $now);
+            $this->processPlan($plan, $user, $userId, $now);
         }
     }
 
-    protected function processPlan(BackupPlan $plan, int $userId, CarbonImmutable $now): void
+    protected function processPlan(BackupPlan $plan, User $user, int $userId, CarbonImmutable $now): void
     {
         if (! CronSchedule::isValidTimezone($plan->schedule_timezone)) {
             Log::warning('CreateBackupJob: invalid schedule timezone', [
@@ -166,18 +170,6 @@ class DuePlanScheduler
         }
 
         // Use the new predicate to check for resolvable preferred destination
-        $user = User::find($userId);
-
-        if (! $user) {
-            Log::warning('CreateBackupJob: user no longer exists, skipping plan', [
-                'plan_id' => $plan->id,
-                'server_id' => $server->id,
-                'user_id' => $userId,
-            ]);
-
-            return;
-        }
-
         $destination = $server->resolvablePreferredDestination($user);
 
         if (! $destination) {

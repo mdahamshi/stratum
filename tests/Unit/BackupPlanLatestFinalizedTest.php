@@ -20,6 +20,7 @@ use App\Services\Verification\VerificationCadence;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -361,4 +362,32 @@ test('test_a_finalized_plan_gets_no_paused_mail', function (): void {
     app(DuePlanScheduler::class)->dispatchDuePlansForUser($user->id, CarbonImmutable::now());
 
     Notification::assertNotSentTo($user, BackupsPausedNotification::class);
+});
+
+test('test_a_deleted_user_gets_nothing_dispatched_or_mailed', function (): void {
+    Queue::fake();
+    Notification::fake();
+    Carbon::setTestNow(Carbon::create(2026, 9, 11, 5, 0, 0, 'UTC'));
+
+    $nonexistentUserId = 999999;
+
+    DB::statement('SET session_replication_role = replica');
+
+    try {
+        $server = Server::factory()->create(['user_id' => $nonexistentUserId]);
+
+        BackupPlan::factory()->create([
+            'server_id' => $server->id,
+            'finalized_at' => null,
+            'schedule_enabled' => true,
+            'schedule_cron' => '0 2 * * *',
+        ]);
+    } finally {
+        DB::statement('SET session_replication_role = DEFAULT');
+    }
+
+    app(DuePlanScheduler::class)->dispatchDuePlansForUser($nonexistentUserId, CarbonImmutable::now());
+
+    Notification::assertNothingSent();
+    Queue::assertNotPushed(RunBackupPlanJob::class);
 });
