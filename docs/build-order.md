@@ -1222,3 +1222,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1201 Top bar in the app shell: route-derived breadcrumbs, user menu migrated from the sidebar
 - 2026-11-28 task-1202 Make Flux appearance real: pre-paint persistence, html-class sync, and the top-bar theme menu
 - 2026-11-28 task-1203 Unseen-alert badge on the top-bar bell: alerts_seen_at marker, amber count, 60s poll
+- 2026-11-28 task-1204 Bell dropdown: fetch-on-open recent-alerts panel that marks alerts seen
