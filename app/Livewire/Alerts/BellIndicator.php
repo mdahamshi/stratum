@@ -97,13 +97,6 @@ class BellIndicator extends Component
                 @endif
 
                 <flux:menu>
-                    @if (! $this->open && $this->recentAlerts->isEmpty())
-                        <div class="flex flex-col items-center justify-center px-6 py-8 text-center">
-                            <flux:icon name="bell-slash" class="size-10 text-zinc-300 dark:text-zinc-600" />
-                            <span class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{{ __('No new alerts') }}</span>
-                        </div>
-                    @endif
-
                     @if ($this->open)
                         @forelse ($this->recentAlerts as $alert)
                             <flux:menu.item :href="route('servers.show', $alert->server)" wire:navigate>
@@ -130,11 +123,11 @@ class BellIndicator extends Component
                         @if ($this->recentAlerts->isNotEmpty())
                             <flux:menu.separator />
                         @endif
-                    @endif
 
-                    <flux:menu.item :href="route('alerts.index')" wire:navigate>
-                        {{ __('View all alerts') }}
-                    </flux:menu.item>
+                        <flux:menu.item :href="route('alerts.index')" wire:navigate>
+                            {{ __('View all alerts') }}
+                        </flux:menu.item>
+                    @endif
                 </flux:menu>
             </flux:dropdown>
         </div>
