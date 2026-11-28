@@ -97,18 +97,6 @@ class BellIndicator extends Component
                 @endif
 
                 <flux:menu>
-                    @php
-                        $badgeColorMap = [
-                            'teal' => 'text-recovery-teal',
-                            'blue' => 'text-access-blue',
-                            'red' => 'text-red-600 dark:text-red-400',
-                            'amber' => 'text-amber-600 dark:text-amber-400',
-                            'zinc' => 'text-zinc-600 dark:text-zinc-400',
-                            'slate' => 'text-slate-600 dark:text-slate-400',
-                            'gray' => 'text-gray-600 dark:text-gray-400',
-                        ];
-                    @endphp
-
                     @if (! $this->open && $this->recentAlerts->isEmpty())
                         <div class="flex flex-col items-center justify-center px-6 py-8 text-center">
                             <flux:icon name="bell-slash" class="size-10 text-zinc-300 dark:text-zinc-600" />
@@ -121,7 +109,7 @@ class BellIndicator extends Component
                             <flux:menu.item :href="route('servers.show', $alert->server)" wire:navigate>
                                 <div class="flex w-full flex-col gap-1">
                                     <div class="flex items-center gap-2">
-                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$alert->alert_type->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($alert->alert_type->badgeColor()) }} bg-transparent">
                                             {{ $alert->alert_type->label() }}
                                         </flux:badge>
                                         <span class="truncate">{{ \Illuminate\Support\Str::limit($alert->message, 80) }}</span>

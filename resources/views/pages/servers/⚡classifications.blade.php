@@ -707,20 +707,6 @@ new #[Title('Classification results')] class extends Component {
 };
 ?>
 
-@php
-    // Badge color map — maps enum badgeColor() returns to brand token classes
-    // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-    $badgeColorMap = [
-        'teal' => 'text-recovery-teal',
-        'blue' => 'text-access-blue',
-        'red' => 'text-red-600 dark:text-red-400',
-        'amber' => 'text-amber-600 dark:text-amber-400',
-        'zinc' => 'text-zinc-600 dark:text-zinc-400',
-        'slate' => 'text-slate-600 dark:text-slate-400',
-        'gray' => 'text-gray-600 dark:text-gray-400',
-    ];
-@endphp
-
 <section class="w-full">
     <div class="flex items-center justify-between">
         <div>
@@ -837,12 +823,12 @@ new #[Title('Classification results')] class extends Component {
                                     <flux:table.cell>{{ $item->application?->displayName() ?? '—' }}</flux:table.cell>
                                     <flux:table.cell>{{ $item->mount_path }}</flux:table.cell>
                                     <flux:table.cell>
-                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$effectiveNature->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($effectiveNature->badgeColor()) }} bg-transparent">
                                             {{ $effectiveNature->label() }}
                                         </flux:badge>
                                     </flux:table.cell>
                                     <flux:table.cell>
-                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$effectiveTier->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($effectiveTier->badgeColor()) }} bg-transparent">
                                             {{ $effectiveTier->label() }}
                                         </flux:badge>
                                     </flux:table.cell>
@@ -892,7 +878,7 @@ new #[Title('Classification results')] class extends Component {
                                             @endphp
                                             @if (!$isEditing)
                                                 <div class="flex items-center gap-2">
-                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="{{ $showsConfirmed ? 'confirmed-likely' : 'resolved-likely' }}">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="{{ $showsConfirmed ? 'confirmed-likely' : 'resolved-likely' }}">
                                                         {{ $showsConfirmed ? __('Confirmed') : __('Resolved') }}:
                                                         {{ $userNature?->label() }}
                                                     </flux:badge>
@@ -934,7 +920,7 @@ new #[Title('Classification results')] class extends Component {
                                         @elseif ($classification->tier === Tier::UNKNOWN && $isResolved)
                                             @if (!$isEditing)
                                                 <div class="flex items-center gap-2">
-                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="resolved-correction">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="resolved-correction">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
                                                     </flux:badge>
@@ -982,7 +968,7 @@ new #[Title('Classification results')] class extends Component {
                                         @elseif ($classification->tier === Tier::CONFIDENT && $isResolved)
                                             @if (!$isEditing)
                                                 <div class="flex items-center gap-2">
-                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="confident-resolved">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="confident-resolved">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
                                                     </flux:badge>
@@ -1012,7 +998,7 @@ new #[Title('Classification results')] class extends Component {
                                         @elseif ($classification->tier === Tier::EXPLICIT && $isResolved && str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:'))
                                             @if (!$isEditing)
                                                 <div class="flex items-center gap-2">
-                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent" data-test="resolved-explicit">
+                                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="resolved-explicit">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
                                                     </flux:badge>

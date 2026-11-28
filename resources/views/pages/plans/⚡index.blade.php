@@ -134,21 +134,6 @@ new #[Title('Backup Plans')] class extends Component {
 };
 ?>
 
-@php
-    // Badge color map — maps enum badgeColor() returns to brand token classes
-    // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-    $badgeColorMap = [
-        'teal' => 'text-recovery-teal',
-        'blue' => 'text-access-blue',
-        'red' => 'text-red-600 dark:text-red-400',
-        'amber' => 'text-amber-600 dark:text-amber-400',
-        'zinc' => 'text-zinc-600 dark:text-zinc-400',
-        'slate' => 'text-slate-600 dark:text-slate-400',
-        'gray' => 'text-gray-600 dark:text-gray-400',
-        'indigo' => 'text-indigo-600 dark:text-indigo-400',
-    ];
-@endphp
-
 <section class="w-full">
     <div class="flex items-center justify-between">
         <div>
@@ -250,7 +235,7 @@ new #[Title('Backup Plans')] class extends Component {
                                         $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
                                     @endphp
                                     @if ($plan->finalized_at !== null)
-                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap['teal'] }} bg-transparent">
+                                        <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent">
                                             {{ __('Finalized') }}
                                         </flux:badge>
                                     @elseif ($blockingItems->isNotEmpty())
@@ -309,7 +294,7 @@ new #[Title('Backup Plans')] class extends Component {
 
                             <flux:table.cell data-test="plan-last-run-{{ $server->id }}">
                                 @if ($latestBackup !== null)
-                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$latestBackup->status->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($latestBackup->status->badgeColor()) }} bg-transparent">
                                         {{ $latestBackup->status->label() }}
                                     </flux:badge>
                                     @if ($latestBackup->completed_at ?? $latestBackup->started_at)

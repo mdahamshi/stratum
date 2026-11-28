@@ -238,17 +238,6 @@ new #[Title('Dashboard')] class extends Component {
 ?>
 
 <section class="w-full">
-    @php
-        // Badge color map — maps enum badgeColor() returns to brand token classes
-        // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-        $badgeColorMap = [
-            'teal' => 'text-recovery-teal',
-            'blue' => 'text-access-blue',
-            'red' => 'text-red-600 dark:text-red-400',
-            'amber' => 'text-amber-600 dark:text-amber-400',
-            'zinc' => 'text-zinc-600 dark:text-zinc-400',
-        ];
-    @endphp
 
     <livewire:pages::onboarding.welcome-tour />
 
@@ -277,7 +266,7 @@ new #[Title('Dashboard')] class extends Component {
             <x-stat-card title="Last restore verification" description="Status + RTO" variant="trend" :value="$this->lastVerification ? $this->lastVerification->status->label() : __('No restore verification yet')">
                 @if ($this->lastVerification)
                     <div class="mt-2 flex items-center gap-2">
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ $badgeColorMap[$this->lastVerification->status->badgeColor()] }}">
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ \App\Support\BadgeColors::classFor($this->lastVerification->status->badgeColor()) }}">
                             {{ $this->lastVerification->status->label() }}
                         </span>
                         @if ($this->lastVerification->rto_seconds !== null)
@@ -309,7 +298,7 @@ new #[Title('Dashboard')] class extends Component {
                         @foreach (['explicit', 'confident', 'likely', 'unknown'] as $tierValue)
                             <?php $tier = \App\Enums\Tier::tryFrom($tierValue); ?>
                             @if ($tier)
-                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ $badgeColorMap[$tier->badgeColor()] }}">
+                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-transparent {{ \App\Support\BadgeColors::classFor($tier->badgeColor()) }}">
                                     {{ $tier->label() }}: {{ $this->classificationSummary['tier_counts'][$tier->value] }}
                                 </span>
                             @endif

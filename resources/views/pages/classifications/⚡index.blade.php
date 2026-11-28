@@ -157,20 +157,6 @@ new #[Title('Classification Results')] class extends Component {
 };
 ?>
 
-@php
-    // Badge color map — maps enum badgeColor() returns to brand token classes
-    // recovery-teal (verified/settled), access-blue (interactive) — Storvanta brand tokens
-    $badgeColorMap = [
-        'teal' => 'text-recovery-teal',
-        'blue' => 'text-access-blue',
-        'red' => 'text-red-600 dark:text-red-400',
-        'amber' => 'text-amber-600 dark:text-amber-400',
-        'zinc' => 'text-zinc-600 dark:text-zinc-400',
-        'slate' => 'text-slate-600 dark:text-slate-400',
-        'gray' => 'text-gray-600 dark:text-gray-400',
-    ];
-@endphp
-
 <section class="w-full">
     <div class="flex items-center justify-between">
         <div>
@@ -293,12 +279,12 @@ new #[Title('Classification Results')] class extends Component {
                                     <span class="font-mono text-xs">{{ $correction->path_signature }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$correction->data_nature->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($correction->data_nature->badgeColor()) }} bg-transparent">
                                         {{ $correction->data_nature->label() }}
                                     </flux:badge>
                                 </flux:table.cell>
                                 <flux:table.cell>
-                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColorMap[$correction->original_tier->badgeColor()] ?? 'text-zinc-600 dark:text-zinc-400' }} bg-transparent">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($correction->original_tier->badgeColor()) }} bg-transparent">
                                         {{ $correction->original_tier->label() }}
                                     </flux:badge>
                                 </flux:table.cell>
