@@ -20,7 +20,7 @@
     <livewire:alerts.bell-indicator />
 
     <flux:dropdown position="bottom" align="end">
-        <flux:button square size="sm" variant="ghost" aria-label="Theme" data-test="theme-toggle" class="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
+        <flux:button square size="sm" variant="ghost" aria-label="Theme" data-test="theme-toggle">
             <flux:icon.sun x-show="!$flux.dark" variant="mini" class="size-5" />
             <flux:icon.moon x-show="$flux.dark" variant="mini" class="size-5" />
         </flux:button>

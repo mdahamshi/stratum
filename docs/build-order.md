@@ -1226,3 +1226,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1205 Docs: bell + badge + dropdown on alerts.md; new interface.md for the top bar and theme
 - 2026-11-28 task-1206 Single-home the badge color map in App\Support\BadgeColors (seven inline copies)
 - 2026-11-28 task-1207 BellIndicator closed-state guard: no poll query while the panel has never been opened
+- 2026-11-28 task-1208 One interactive treatment for the bar's icon row: flux-ghost (user brand call 2026-11-28)
