@@ -240,11 +240,6 @@ new #[Title('Add Server')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Add Server') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <flux:heading level="1" class="mb-2">{{ __('Add Server') }}</flux:heading>
     <flux:subheading>{{ __('Connect to a host to discover its storage') }}</flux:subheading>
 

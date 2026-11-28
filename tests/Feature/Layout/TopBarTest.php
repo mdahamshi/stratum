@@ -80,3 +80,20 @@ test('top bar and main content share a content-area wrapper excluding the sideba
     $sidebars = $xpath->query('.//ui-sidebar', $topBar->parentNode);
     expect($sidebars->length)->toBe(0);
 });
+
+test('servers create renders exactly one breadcrumbs container', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $response = $this->get(route('servers.create'));
+    $response->assertOk();
+
+    $html = $response->getContent();
+
+    $doc = new DOMDocument;
+    @$doc->loadHTML($html);
+    $xpath = new DOMXPath($doc);
+
+    $breadcrumbs = $xpath->query('//*[@data-flux-breadcrumbs]');
+    expect($breadcrumbs->length)->toBe(1);
+});

@@ -180,15 +180,6 @@ new #[Title('Report')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4 print:hidden">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
-        </flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.verification', $server)" wire:navigate>{{ __('Verification') }}
-        </flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Report') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-center sm:justify-between mb-4 print:hidden">
         <div>
             <flux:heading level="1" class="mb-1">{{ $server->name }}</flux:heading>
