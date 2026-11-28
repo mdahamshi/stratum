@@ -80,12 +80,14 @@ test('the empty state renders with no alerts', function (): void {
         ->assertSee('No new alerts');
 });
 
-test('a never-opened indicator renders no empty-state markup until opened', function (): void {
+test('a closed indicator still renders the panel content', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
+    expect($user->fresh()->alerts_seen_at)->toBeNull();
+
     Livewire::test('alerts.bell-indicator')
-        ->assertDontSee('No new alerts')
-        ->set('open', true)
         ->assertSee('No new alerts');
+
+    expect($user->fresh()->alerts_seen_at)->toBeNull();
 });

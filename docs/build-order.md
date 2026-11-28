@@ -1236,3 +1236,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1215 Bell panel displays nothing on click — diagnose Flux dropdown morph and make the panel always show the 5 recent alerts + View all
 - 2026-11-28 task-1216 Re-pin BellIndicator refs in alerts.md and branding.md after the open() deletion
 - 2026-11-29 task-1217 Theme icons duplicate and the dropdown dies after a full page refresh — diagnose the boot order, make the icons CSS-driven
+- 2026-11-29 task-1218 Bell panel opens instantly with content: render the recent-alerts rows unconditionally (supersedes the closed-render gate)

@@ -9,6 +9,17 @@ use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
+/**
+ * Top-bar bell indicator: unseen badge + recent-alerts dropdown.
+ *
+ * Contract note (supersedes task-1207, 2026-11-28 user UX decision):
+ * the menu body is rendered UNCONDITIONALLY, so a closed 60s poll
+ * queries recentAlerts once per poll. This is accepted deliberately:
+ * opening the panel must show real content instantly instead of an
+ * empty body that fills only after the wire:model roundtrip. The
+ * wire:model="open" binding + updatedOpen keep mark-seen on open (and
+ * only then); the badge stays outside the menu.
+ */
 class BellIndicator extends Component
 {
     public bool $open = false;
@@ -98,7 +109,6 @@ class BellIndicator extends Component
                 @endif
 
                 <flux:menu>
-                    @if ($this->open)
                         @forelse ($this->recentAlerts as $alert)
                             <flux:menu.item :href="route('servers.show', $alert->server)" wire:navigate>
                                 <div class="flex w-full flex-col gap-1">
@@ -128,7 +138,6 @@ class BellIndicator extends Component
                         <flux:menu.item :href="route('alerts.index')" wire:navigate>
                             {{ __('View all alerts') }}
                         </flux:menu.item>
-                    @endif
                 </flux:menu>
             </flux:dropdown>
         </div>

@@ -5,6 +5,7 @@ use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use Livewire\Livewire;
 
 test('guests are redirected to login when visiting alerts', function (): void {
     $this->get(route('alerts.index'))->assertRedirect(route('login'));
@@ -100,8 +101,9 @@ test('alerts are limited to the last 7 days', function (): void {
     $this->actingAs($user)
         ->get(route('alerts.index'))
         ->assertOk()
-        ->assertSee('Recent alert')
-        ->assertDontSee('Old alert');
+        ->assertSee('Recent alert');
+
+    Livewire::test('pages::alerts.index')->assertDontSee('Old alert');
 });
 
 test('alerts are ordered newest first', function (): void {
