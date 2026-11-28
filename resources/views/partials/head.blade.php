@@ -11,8 +11,6 @@
 
 @fonts
 
-@fluxScripts
-
 @vite(['resources/css/app.css', 'resources/js/app.js'])
 {{-- flux-appearance-pre-paint: reads persisted preference, applies dark/light to <html> --}}
 <style>
