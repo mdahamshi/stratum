@@ -555,12 +555,6 @@ new #[Title('Backup plan')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Backup plan') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <div class="flex items-center gap-3 mb-6">
         <flux:heading level="1">{{ __('Backup plan') }}</flux:heading>
         @if ($this->hostFact?->is_proxmox_guest && $this->hostFact->proxmox_guest_type === \App\Enums\ProxmoxGuestType::VM)

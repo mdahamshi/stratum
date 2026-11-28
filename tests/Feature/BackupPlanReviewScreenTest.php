@@ -210,7 +210,7 @@ test('server without a plan and PENDING status shows not scanned yet callout', f
     $this->actingAs($this->user);
 
     Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
-        ->assertSee('Pending Server')
+        ->assertSeeHtml('data-test="no-plan-pending"')
         ->assertSee('Not scanned yet.')
         ->assertSee('Run a discovery scan');
 });
@@ -225,7 +225,7 @@ test('server without a plan and CONNECTING status shows scan in progress callout
     $this->actingAs($this->user);
 
     Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
-        ->assertSee('Connecting Server')
+        ->assertSeeHtml('data-test="no-plan-scanning"')
         ->assertSee('Scan in progress — a backup plan appears when it completes.');
 });
 
@@ -239,7 +239,7 @@ test('server without a plan and DISCOVERING status shows scan in progress callou
     $this->actingAs($this->user);
 
     Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
-        ->assertSee('Discovering Server')
+        ->assertSeeHtml('data-test="no-plan-scanning"')
         ->assertSee('Scan in progress — a backup plan appears when it completes.');
 });
 
@@ -254,7 +254,7 @@ test('server without a plan and FAILED status shows scan failed callout with err
     $this->actingAs($this->user);
 
     Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
-        ->assertSee('Failed Server')
+        ->assertSeeHtml('data-test="no-plan-failed"')
         ->assertSee('Scan failed')
         ->assertSee('SSH connection timeout after 30s')
         ->assertSee('Re-scan this server');
@@ -270,7 +270,7 @@ test('server without a plan and CONNECTED status shows no classified storage cal
     $this->actingAs($this->user);
 
     Livewire::test('pages::servers.plan', ['server' => $serverNoPlan])
-        ->assertSee('Connected Server')
+        ->assertSeeHtml('data-test="no-plan-connected"')
         ->assertSee('No classified storage to plan for — nothing to back up yet.');
 });
 

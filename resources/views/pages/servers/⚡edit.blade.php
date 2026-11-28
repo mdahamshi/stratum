@@ -252,13 +252,6 @@ new #[Title('Edit Server')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
-        </flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Edit') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <flux:heading level="1" class="mb-2">{{ __('Edit Server') }}</flux:heading>
     <flux:subheading>{{ __('Update this host\'s connection details') }}</flux:subheading>
 

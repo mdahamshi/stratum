@@ -1501,11 +1501,6 @@ new #[Title('Server')] class extends Component
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ $server->name }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <div class="flex flex-col gap-3 items-start sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div class="min-w-0 max-w-full">
             <div class="flex items-center gap-3">

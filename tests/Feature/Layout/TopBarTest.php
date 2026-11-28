@@ -2,6 +2,9 @@
 
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Reports\ReportSnapshotBuilder;
+use App\Services\Verification\RecoveryScoreCalculator;
+use App\Services\Verification\VerificationCadence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -81,19 +84,54 @@ test('top bar and main content share a content-area wrapper excluding the sideba
     expect($sidebars->length)->toBe(0);
 });
 
-test('servers create renders exactly one breadcrumbs container', function () {
+test('every named page route renders exactly one breadcrumbs container', function () {
     $user = User::factory()->create();
-    $this->actingAs($user);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Test Server', 'hostname' => 'test.example.com']);
 
-    $response = $this->get(route('servers.create'));
-    $response->assertOk();
+    $calculator = app(RecoveryScoreCalculator::class);
+    $cadence = app(VerificationCadence::class);
+    $builder = new ReportSnapshotBuilder($calculator, $cadence);
+    $report = $builder->build($server);
 
-    $html = $response->getContent();
+    $routes = [
+        ['name' => 'dashboard', 'params' => []],
+        ['name' => 'activity.index', 'params' => []],
+        ['name' => 'servers.index', 'params' => []],
+        ['name' => 'servers.show', 'params' => ['server' => $server]],
+        ['name' => 'servers.create', 'params' => []],
+        ['name' => 'servers.edit', 'params' => ['server' => $server]],
+        ['name' => 'servers.verification', 'params' => ['server' => $server]],
+        ['name' => 'servers.plan', 'params' => ['server' => $server]],
+        ['name' => 'servers.migrate', 'params' => ['server' => $server]],
+        ['name' => 'servers.report', 'params' => ['server' => $server, 'report' => $report]],
+        ['name' => 'alerts.index', 'params' => []],
+        ['name' => 'plans.index', 'params' => []],
+        ['name' => 'classifications.index', 'params' => []],
+        ['name' => 'metrics.index', 'params' => []],
+        ['name' => 'backups.destinations', 'params' => []],
+        ['name' => 'restores.create', 'params' => []],
+        ['name' => 'profile.edit', 'params' => []],
+        ['name' => 'ssh-keys.index', 'params' => []],
+        ['name' => 'audit-log.index', 'params' => []],
+    ];
 
-    $doc = new DOMDocument;
-    @$doc->loadHTML($html);
-    $xpath = new DOMXPath($doc);
+    foreach ($routes as $case) {
+        $request = $this->actingAs($user);
 
-    $breadcrumbs = $xpath->query('//*[@data-flux-breadcrumbs]');
-    expect($breadcrumbs->length)->toBe(1);
+        if ($case['name'] === 'audit-log.index') {
+            $request = $request->withSession(['auth.password_confirmed_at' => time()]);
+        }
+
+        $response = $request->get(route($case['name'], $case['params']));
+        $response->assertOk();
+
+        $html = $response->getContent();
+
+        $doc = new DOMDocument;
+        @$doc->loadHTML($html);
+        $xpath = new DOMXPath($doc);
+
+        $breadcrumbs = $xpath->query('//*[@data-flux-breadcrumbs]');
+        expect($breadcrumbs->length)->toBe(1, "route {$case['name']}");
+    }
 });

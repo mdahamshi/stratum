@@ -118,11 +118,6 @@ new #[Title('Audit Log')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('profile.edit')" wire:navigate>{{ __('Settings') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Audit Log') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <flux:heading level="1" class="mb-2">{{ __('Audit Log') }}</flux:heading>
     <flux:subheading>{{ __('Audit trail of the actions on your account') }}</flux:subheading>
 

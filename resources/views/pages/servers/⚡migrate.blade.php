@@ -1326,13 +1326,6 @@ new #[Title('Migrate')] class extends Component {
 <x-slot name="title">{{ __('Migrate') }}</x-slot>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('servers.index')" wire:navigate>{{ __('Servers') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item :href="route('servers.show', $server)" wire:navigate>{{ $server->name }}
-        </flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('Migrate') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <div class="flex flex-col gap-6">
         <div>
             <flux:heading size="xl">{{ __('Migrate server') }}</flux:heading>

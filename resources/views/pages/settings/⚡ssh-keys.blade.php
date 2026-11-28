@@ -185,11 +185,6 @@ new #[Title('SSH Keys')] class extends Component {
 ?>
 
 <section class="w-full">
-    <flux:breadcrumbs class="mb-4">
-        <flux:breadcrumbs.item :href="route('profile.edit')" wire:navigate>{{ __('Settings') }}</flux:breadcrumbs.item>
-        <flux:breadcrumbs.item>{{ __('SSH Keys') }}</flux:breadcrumbs.item>
-    </flux:breadcrumbs>
-
     <flux:heading level="1" class="mb-2">{{ __('SSH Keys') }}</flux:heading>
     <flux:subheading>{{ __('Keypairs the app uses to connect to your servers') }}</flux:subheading>
 
