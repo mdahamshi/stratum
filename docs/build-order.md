@@ -1219,3 +1219,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1198 Single-home the owned-container partition in StratumOwnedContainer (S1)
 - 2026-11-28 task-1199 Hoist the scheduler's user resolution above the loop (S2)
 - 2026-11-28 task-1200 Re-pin scheduler line refs after the S2 hoist
+- 2026-11-28 task-1201 Top bar in the app shell: route-derived breadcrumbs, user menu migrated from the sidebar

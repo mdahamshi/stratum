@@ -1,5 +1,5 @@
-<flux:dropdown position="bottom" align="start">
-    <flux:sidebar.profile :name="auth()->user()->name" :initials="auth()->user()->initials()" icon:trailing="chevrons-up-down" data-test="sidebar-menu-button" />
+<flux:dropdown position="bottom" align="end">
+    <flux:profile :initials="auth()->user()->initials()" icon-trailing="chevron-down" data-test="user-menu-button" />
 
     <flux:menu>
         <div class="flex items-center gap-2 px-1 py-1.5 text-start text-sm">
