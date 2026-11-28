@@ -58,3 +58,34 @@ No settings UI, no user-adjustable thresholds, no notification-channel configura
 - `config/alerts.php`
 - `app/Enums/AlertType.php`
 - `app/Models/Alert.php`
+
+## Top-bar bell
+
+Storvanta's top bar embeds `<livewire:alerts.bell-indicator />` (`resources/views/components/top-bar.blade.php:20`), rendered by `BellIndicator::render()` (`app/Livewire/Alerts/BellIndicator.php:88`). The bell displays an amber badge bearing the count of unseen alerts across all the user's servers. The count is computed by `unseenCount()` (`app/Livewire/Alerts/BellIndicator.php:21`), scoped to the user's servers, and covers **every alert type** with **no time window** — an alert created more than 7 days ago still counts (`tests/Feature/Alerts/BellBadgeTest.php:23-33`). Alerts live until deleted; they are not aged out by a sliding window.
+
+The amber badge is rendered in the heredoc of `render()` (`app/Livewire/Alerts/BellIndicator.php:92-96`) and reads:
+
+- The exact unseen count when 9 or fewer (`BellIndicator.php:96`): `1`, `2`, …, `9`
+- `9+` when there are 10 or more (`BellBadgeTest.php:61-71`)
+
+The badge clears under either of two conditions:
+
+- The user opens the bell dropdown — `open()` (`BellIndicator.php:70`) calls `markSeen()` (`BellIndicator.php:76`), which sets `alerts_seen_at` to the current timestamp on the user model.
+- The user visits the Alerts page (`tests/Feature/Alerts/BellBadgeTest.php:73-83` — `route('alerts.index')` triggers the mount hook that saves `alerts_seen_at`).
+
+After the badge clears, it does not re-appear until a new alert appears on one of the user's servers.
+
+### Dropdown
+
+Opening the bell dropdown reveals the 5 most recent alerts across the user's servers, ordered newest first (`BellIndicator.php:47` — `recentAlerts()`). Each alert row is a link to its server page (`BellIndicator.php:121` — `route('servers.show', $alert->server)`), and there is a "View all alerts" link targeting `alerts.index` (`BellIndicator.php:148`; `BellDropdownTest.php:65-72`).
+
+| Alert type | Badge color |
+|-----------|-------------|
+| Volume Growth | amber (`AlertType.php:33`) |
+| Disk Usage | red (`AlertType.php:34`) |
+| Required Mount Gone | red (`AlertType.php:35`) |
+| New Mounts | amber (`AlertType.php:36`) |
+| Backup Failed | red (`AlertType.php:37`) |
+| Restore Failed | red (`AlertType.php:38`) |
+| Verification Failed | red (`AlertType.php:39`) |
+| Restore Completed | teal (`AlertType.php:40`) |

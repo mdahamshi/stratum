@@ -1223,3 +1223,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1202 Make Flux appearance real: pre-paint persistence, html-class sync, and the top-bar theme menu
 - 2026-11-28 task-1203 Unseen-alert badge on the top-bar bell: alerts_seen_at marker, amber count, 60s poll
 - 2026-11-28 task-1204 Bell dropdown: fetch-on-open recent-alerts panel that marks alerts seen
+- 2026-11-28 task-1205 Docs: bell + badge + dropdown on alerts.md; new interface.md for the top bar and theme

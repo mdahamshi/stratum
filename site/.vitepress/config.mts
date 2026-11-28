@@ -86,7 +86,8 @@ export default withMermaid(
               ]
             },
             { text: 'Migration helper', link: '/using/migration-helper' },
-            { text: 'Alerts', link: '/using/alerts' }
+            { text: 'Alerts', link: '/using/alerts' },
+            { text: 'Interface', link: '/using/interface' }
           ]
         },
         {
