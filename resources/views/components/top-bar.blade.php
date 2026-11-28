@@ -17,5 +17,20 @@
 
     <flux:spacer />
 
+    <flux:dropdown position="bottom" align="end">
+        <flux:button square size="sm" variant="ghost" aria-label="Theme" data-test="theme-toggle" class="text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">
+            <flux:icon.sun x-show="!$flux.dark" variant="mini" class="size-5" />
+            <flux:icon.moon x-show="$flux.dark" variant="mini" class="size-5" />
+        </flux:button>
+
+        <flux:menu>
+            <flux:menu.radio.group x-model="$flux.appearance">
+                <flux:menu.radio value="system" icon="computer-desktop">{{ __('System') }}</flux:menu.radio>
+                <flux:menu.radio value="light" icon="sun">{{ __('Light') }}</flux:menu.radio>
+                <flux:menu.radio value="dark" icon="moon">{{ __('Dark') }}</flux:menu.radio>
+            </flux:menu.radio.group>
+        </flux:menu>
+    </flux:dropdown>
+
     <x-desktop-user-menu />
 </div>
