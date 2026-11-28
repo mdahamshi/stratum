@@ -64,13 +64,14 @@ class BellIndicator extends Component
     }
 
     /**
-     * Fetch-on-open: opening the panel loads recent alerts and marks every
-     * alert on the user's servers as seen (alerts_seen_at = now()).
+     * Mark alerts seen whenever the bound open state flips to true, covering
+     * the client-driven toggle path (wire:model) where no action is called.
      */
-    public function open(): void
+    public function updatedOpen(mixed $value): void
     {
-        $this->open = true;
-        $this->markSeen();
+        if ((bool) $value) {
+            $this->markSeen();
+        }
     }
 
     public function markSeen(): void
@@ -89,8 +90,8 @@ class BellIndicator extends Component
     {
         return <<<'HTML'
         <div wire:poll.60s class="relative inline-flex items-center">
-            <flux:dropdown position="bottom" align="end">
-                <flux:button square size="sm" variant="ghost" icon="bell" aria-label="Alerts" data-test="alerts-bell" wire:click="open" />
+            <flux:dropdown wire:model="open" position="bottom" align="end">
+                <flux:button square size="sm" variant="ghost" icon="bell" aria-label="Alerts" data-test="alerts-bell" />
 
                 @if ($this->unseenCount > 0)
                     <span role="status" class="absolute -top-1 -right-1 inline-flex min-w-[1.1rem] items-center justify-center rounded-full px-1 text-xs font-medium text-amber-600 dark:text-amber-400">{{ $this->unseenCount > 9 ? '9+' : $this->unseenCount }}</span>

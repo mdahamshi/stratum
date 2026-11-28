@@ -1233,3 +1233,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-28 task-1212 Strip the remaining seven in-page breadcrumb blocks — the top bar owns breadcrumbs app-wide
 - 2026-11-28 task-1213 Re-pin interface.md's theme-block refs (off-by-one after the ml-auto wrapper)
 - 2026-11-28 task-1214 Print handling for the top bar: print:hidden on the bar root
+- 2026-11-28 task-1215 Bell panel displays nothing on click — diagnose Flux dropdown morph and make the panel always show the 5 recent alerts + View all

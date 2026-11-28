@@ -30,7 +30,7 @@ test('opening lists the 5 most recent alerts in recency order', function (): voi
     }
 
     Livewire::test('alerts.bell-indicator')
-        ->call('open')
+        ->set('open', true)
         ->assertSeeInOrder($expectedOrder);
 });
 
@@ -44,7 +44,7 @@ test('opening sets alerts_seen_at and the badge clears', function (): void {
     expect($user->fresh()->alerts_seen_at)->toBeNull();
 
     Livewire::test('alerts.bell-indicator')
-        ->call('open')
+        ->set('open', true)
         ->assertDontSee('role="status"', false);
 
     expect($user->fresh()->alerts_seen_at)->not->toBeNull();
@@ -58,7 +58,7 @@ test('a row links to its server page', function (): void {
     $this->actingAs($user);
 
     Livewire::test('alerts.bell-indicator')
-        ->call('open')
+        ->set('open', true)
         ->assertSee(route('servers.show', $server), false);
 });
 
@@ -67,7 +67,7 @@ test('the view-all link targets alerts.index', function (): void {
     $this->actingAs($user);
 
     Livewire::test('alerts.bell-indicator')
-        ->call('open')
+        ->set('open', true)
         ->assertSee(route('alerts.index'), false);
 });
 
@@ -76,7 +76,7 @@ test('the empty state renders with no alerts', function (): void {
     $this->actingAs($user);
 
     Livewire::test('alerts.bell-indicator')
-        ->call('open')
+        ->set('open', true)
         ->assertSee('No new alerts');
 });
 
@@ -86,6 +86,6 @@ test('a never-opened indicator renders no empty-state markup until opened', func
 
     Livewire::test('alerts.bell-indicator')
         ->assertDontSee('No new alerts')
-        ->call('open')
+        ->set('open', true)
         ->assertSee('No new alerts');
 });
