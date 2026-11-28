@@ -43,7 +43,7 @@ Fires when a classified storage item that should be backed up (PERSISTENT or REG
 
 ## New mounts
 
-A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/ServerDiscoveryJob.php:248-253`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"` ) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
+A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/ServerDiscoveryJob.php:248-253`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"`) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
 
 ## The Alert record
 
