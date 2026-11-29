@@ -207,13 +207,47 @@ class DeployComposeRewriter
                 $droppedEnvFiles,
             );
 
-            // Per-service caps.
-            if ($memLimit !== null) {
-                $data['services'][$name]['mem_limit'] = $memLimit;
+            // Per-service caps reconciliation. The scratch cap is a host-protection
+            // ceiling; the service's own declared limit is its intent. The effective
+            // limit is min(own, cap), emitted in the form the service already
+            // declares so a service never carries both a top-level cap and a
+            // deploy.resources.limits entry (docker compose rejects distinct values
+            // on the cpus / deploy.resources.limits.cpus pair).
+            $current = &$data['services'][$name];
+            $limits = self::serviceDeployLimits($current);
+            $hasDeployCpus = array_key_exists('cpus', $limits);
+            $hasDeployMemory = array_key_exists('memory', $limits);
+            $hasTopLevelCpus = array_key_exists('cpus', $current);
+            $hasTopLevelMemory = array_key_exists('mem_limit', $current);
+
+            if ($hasDeployCpus || $hasDeployMemory || $hasTopLevelCpus || $hasTopLevelMemory) {
+                if ($hasDeployCpus && $cpus !== null) {
+                    $current['deploy']['resources']['limits']['cpus'] = self::clampCpu($limits['cpus'], $cpus);
+                    unset($current['cpus']);
+                } elseif ($hasTopLevelCpus && $cpus !== null) {
+                    $current['cpus'] = self::clampCpu($current['cpus'], $cpus);
+                }
+                if ($hasDeployMemory && $memLimit !== null) {
+                    $clampedMemory = self::clampMemory($limits['memory'], $memLimit);
+                    if ($clampedMemory !== false) {
+                        $current['deploy']['resources']['limits']['memory'] = $clampedMemory;
+                    }
+                    unset($current['mem_limit']);
+                } elseif ($hasTopLevelMemory && $memLimit !== null) {
+                    $clampedMemory = self::clampMemory($current['mem_limit'], $memLimit);
+                    if ($clampedMemory !== false) {
+                        $current['mem_limit'] = $clampedMemory;
+                    }
+                }
+            } else {
+                if ($memLimit !== null) {
+                    $current['mem_limit'] = $memLimit;
+                }
+                if ($cpus !== null) {
+                    $current['cpus'] = $cpus;
+                }
             }
-            if ($cpus !== null) {
-                $data['services'][$name]['cpus'] = $cpus;
-            }
+            unset($current);
 
             // Mark every verification service as Stratum-owned so discovery and
             // backup never inventory the scratch stack as a host workload.
@@ -508,6 +542,73 @@ class DeployComposeRewriter
         }
 
         return $result;
+    }
+
+    /**
+     * Return a service's declared deploy.resources.limits map, or an empty array
+     * when none is declared.
+     *
+     * @param  array<string, mixed>  $service
+     * @return array<string, mixed>
+     */
+    private static function serviceDeployLimits(array $service): array
+    {
+        if (! isset($service['deploy']) || ! is_array($service['deploy'])
+            || ! isset($service['deploy']['resources']) || ! is_array($service['deploy']['resources'])
+            || ! isset($service['deploy']['resources']['limits']) || ! is_array($service['deploy']['resources']['limits'])) {
+            return [];
+        }
+
+        return $service['deploy']['resources']['limits'];
+    }
+
+    /**
+     * Clamp a numeric scratch cap against an existing declared cpu value,
+     * emitting min(existing, cap) as a whole-number string when integral.
+     */
+    private static function clampCpu(mixed $existing, string $cap): string
+    {
+        $value = min((float) $existing, (float) $cap);
+
+        return $value == (int) $value ? (string) (int) $value : (string) $value;
+    }
+
+    /**
+     * Clamp a memory scratch cap against an existing declared memory value,
+     * emitting min(own, cap) as plain integer bytes. Returns false when either
+     * value cannot be parsed as bytes.
+     */
+    private static function clampMemory(mixed $existing, string $cap): string|false
+    {
+        $existingBytes = self::parseBytes((string) $existing);
+        $capBytes = self::parseBytes($cap);
+        if ($existingBytes === false || $capBytes === false) {
+            return false;
+        }
+
+        return (string) min($existingBytes, $capBytes);
+    }
+
+    /**
+     * Parse a compose memory byte string (plain bytes or k/m/g/b suffixes,
+     * case-insensitive) into bytes.
+     */
+    private static function parseBytes(string $value): int|false
+    {
+        $value = trim($value);
+        if (! preg_match('/^(\d+(?:\.\d+)?)\s*([kMG]?)b?$/i', $value, $m)) {
+            return false;
+        }
+
+        $num = (float) $m[1];
+        $multiplier = match (strtolower($m[2])) {
+            'k' => 1024,
+            'm' => 1024 ** 2,
+            'g' => 1024 ** 3,
+            default => 1,
+        };
+
+        return (int) ($num * $multiplier);
     }
 
     /**

@@ -134,3 +134,77 @@ it('re-exposes a stripped container_name as a network alias in verification mode
     expect($parsed['services']['web']['networks'])->toBe(['default' => ['aliases' => ['my-web']]])
         ->and($parsed['services']['db']['networks'])->toBe(['default']);
 });
+
+it('clamps a service deploy cpus limit to the scratch cap and omits the top-level key', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          cpus: '4'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('1')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('cpus');
+});
+
+it('clamps a service deploy memory limit to the scratch cap and omits mem_limit', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          memory: '2g'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '1g',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['memory'])->toBe('1073741824')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('mem_limit');
+});
+
+it('keeps a service own smaller deploy limits under min semantics', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          cpus: '0.5'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('0.5');
+});
+
+it('writes top-level caps when a service declares no limits', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect($parsed['services']['mealie']['mem_limit'])->toBe('512m')
+        ->and($parsed['services']['mealie']['cpus'])->toBe('0.5');
+});
+
+it('clamps a top-level-only cpus declaration in place', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    cpus: '4'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['cpus'])->toBe('1')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('deploy');
+});
