@@ -138,7 +138,7 @@ new #[Title('Alerts')] class extends Component {
                 </flux:table.columns>
 
                 <flux:table.rows>
-                    @foreach ($this->alerts as $alert)
+                    @forelse ($this->alerts as $alert)
                         <flux:table.row :key="$alert->id">
                             <flux:table.cell>
                                 <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($this->alertBadgeColor($alert)) }} bg-transparent">
@@ -165,7 +165,11 @@ new #[Title('Alerts')] class extends Component {
                                 {{ $alert->created_at->diffForHumans() }}
                             </flux:table.cell>
                         </flux:table.row>
-                    @endforeach
+                    @empty
+                        <flux:table.row>
+                            <flux:table.cell colspan="4">{{ __('No alerts to show') }}</flux:table.cell>
+                        </flux:table.row>
+                    @endforelse
                 </flux:table.rows>
             </flux:table>
         </x-table-scroll>

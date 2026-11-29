@@ -374,3 +374,18 @@ test('an alert row links to its server page', function (): void {
         ->assertOk()
         ->assertSee(route('servers.show', $server), false);
 });
+
+test('an out-of-range page shows the fallback row and never the empty state', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    Alert::factory()->count(26)->create([
+        'server_id' => $server->id,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index', ['page' => 99]))
+        ->assertOk()
+        ->assertSee('No alerts to show')
+        ->assertDontSee('You have no alerts yet');
+});
