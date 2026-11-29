@@ -11,6 +11,7 @@ use App\Enums\MountType;
 use App\Enums\ProxmoxGuestType;
 use App\Enums\RestoreTestFailureClass;
 use App\Enums\Tier;
+use App\Enums\VerificationRunApplicationStatus;
 use App\Enums\VerificationRunKind;
 use App\Enums\VerificationRunStatus;
 use App\Models\Application;
@@ -22,6 +23,8 @@ use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\VerificationRun;
+use App\Models\VerificationRunApplication;
+use App\Models\VerificationRunStack;
 use App\Services\AuditLogger;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
@@ -303,6 +306,70 @@ it('FAILED when no HEALTHCHECK and container exits non-zero', function (): void 
         ->and($run->results['failure']['label'])->toBe('Container startup failure')
         ->and($run->results['failure']['retryable'])->toBeFalse()
         ->and($run->results['failure']['application'])->toBe($child->application_name);
+});
+
+it('derives the boot-time package-install hint for a StackReadiness failure whose child logs match the signature', function (): void {
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $stack = VerificationRunStack::create([
+        'verification_run_id' => $run->id,
+        'stack_key' => hash('sha256', "paperless\0/opt/paperless"),
+        'display_name' => 'paperless',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'error' => 'service paperless did not reach healthy state',
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stack->id,
+        'application_name' => 'paperless',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'error' => "paperless-1  | E: Unable to locate package tesseract-ocr-heb\npaperless-1  | Package not found: ara",
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+
+    (new ReflectionMethod(RestoreTestRunner::class, 'syncFailureSummary'))->invoke($runner, $run);
+
+    $run->refresh();
+
+    expect($run->results['failure']['class'])->toBe('stack_readiness')
+        ->and($run->results['failure']['hint'])->toBe('A service installs packages from the network at boot; the isolated restore network blocks this. Bake the packages into the image or drop the boot-time install, then retry.');
+});
+
+it('derives the generic StackReadiness hint when the child logs lack the boot-time install signature', function (): void {
+    [$server, , , , $run] = createRestoreTestFixtures();
+
+    $stack = VerificationRunStack::create([
+        'verification_run_id' => $run->id,
+        'stack_key' => hash('sha256', "paperless\0/opt/paperless"),
+        'display_name' => 'paperless',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'error' => 'service paperless did not reach healthy state',
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stack->id,
+        'application_name' => 'paperless',
+        'status' => VerificationRunApplicationStatus::FAILED,
+        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'error' => 'service paperless did not reach healthy state: healthcheck still starting',
+    ]);
+
+    $executed = [];
+    $runner = makeRestoreTestRunner($server, $executed);
+
+    (new ReflectionMethod(RestoreTestRunner::class, 'syncFailureSummary'))->invoke($runner, $run);
+
+    $run->refresh();
+
+    expect($run->results['failure']['class'])->toBe('stack_readiness')
+        ->and($run->results['failure']['hint'])->toBe('Review the unhealthy service logs and its healthcheck, then retry.');
 });
 
 it('FAILED with readiness_exit when the scratch container exits 0 before its health check passes', function (): void {

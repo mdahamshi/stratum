@@ -41,6 +41,8 @@ Before writing anything, the restore checks free space on the base dir against t
 
 A restore can be followed by a verified restore test: the persistent volumes plus captured compose files and `.env` launch in an isolated scratch environment (unique `stratum-verify-<server id>-<run id>-<project slug>` slug, no `container_name` overrides, no published ports, internal-only network, scratch volumes, per-service memory/CPU caps) (`docs/verification-model.md:10-16`). The run passes only when every service with a healthcheck is healthy and no service exits non-zero (`docs/verification-model.md:22`). See [Restore-safety (Proxmox VM vs LXC)](../trust/restore-safety) for the VM/LXC restore-safety branch that scores alongside it (`docs/verification-model.md:82-98`).
 
+The scratch environment is an internal-only network with no egress, so a service whose init downloads packages at boot fails readiness by design — the isolated network blocks the download. When the captured service logs carry that signature (`Package not found` / `Unable to locate package`), the failure detail's hint names the mechanism instead of showing only raw logs; the durable fix is baking those dependencies into a derived image rather than installing them at boot (paperless's OCR language packs are the canonical example).
+
 ## How it runs
 
 The Restore wizard dispatches `RunRestoreJob` (`app/Jobs/RunRestoreJob.php:26`), which flips QUEUED → RUNNING, reaps stranded in-flight rows via `StaleInFlightRestoreReaper`, then hands off to `RestoreRunner` (`app/Services/Restore/RestoreRunner.php`). `RunRestoreJob` runs on the `restore` queue with a 7200s wall-clock ceiling and one attempt (`app/Jobs/RunRestoreJob.php:30-41`).
