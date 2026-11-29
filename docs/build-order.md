@@ -1240,3 +1240,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-29 task-1219 Refresh-dead header icons: move @fluxScripts back to body-end so Flux custom elements boot after the full DOM parses
 - 2026-11-29 task-1220 Theme menu shows no selection and clicks do nothing: replace the dead menu.radio.group binding with store-bound menu items (+ re-pin interface.md refs)
 - 2026-11-29 task-1221 Theme menu inert after refresh (all checks visible, clicks dead): remove Alpine from the menu — native onclick store writes + CSS-driven checks off the html data-appearance attribute
+- 2026-11-29 task-1222 Plan build: orphaned volumes (backed-up data with no declaring compose) skip with a recorded issue instead of aborting the whole plan

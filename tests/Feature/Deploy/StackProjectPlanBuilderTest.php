@@ -453,7 +453,7 @@ it('database bind at PGDATA yields move=false while init bind yields move=true',
     expect($initBind['move'])->toBeTrue();
 });
 
-it('emits UndeclaredVolume issue with correct context and message', function (): void {
+it('skips orphaned volume and records UndeclaredVolume issue with error=null', function (): void {
     $this->backup->update([
         'manifest' => [
             'compose_files' => [
@@ -474,12 +474,21 @@ it('emits UndeclaredVolume issue with correct context and message', function ():
         'image' => 'nginx:latest',
     ]);
 
-    // Volume exists in storage but not declared in compose
+    // Declared volume (has a corresponding storage item)
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'web-app_declared_vol',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    // Orphaned volume (exists in storage but not declared in compose)
     StorageItem::factory()->create([
         'server_id' => $this->server->id,
         'application_id' => $app->id,
         'docker_volume_name' => 'undeclared_volume',
-        'mount_path' => '/var/lib/data',
+        'mount_path' => '/var/lib/other',
         'mount_type' => MountType::VOLUME,
     ]);
 
@@ -513,13 +522,102 @@ it('emits UndeclaredVolume issue with correct context and message', function ():
         dumpProjectKey: 'web-app',
     );
 
-    expect($project['error'])->toBe('volume undeclared_volume is not declared in the compose files of project web-app');
+    // Plan succeeds, error is null because only orphaned volumes were skipped
+    expect($project['error'])->toBeNull();
+    // Only the declared volume is in the plan
+    expect($project['volumes'])->toHaveCount(1);
+    expect($project['volumes'][0]['key'])->toBe('declared_vol');
+    // Issue is recorded for the orphaned volume
     expect($project['issues'])->toHaveCount(1);
     $issue = $project['issues'][0];
     expect($issue->kind)->toBe(StackPlanIssueKind::UndeclaredVolume);
     expect($issue->message)->toBe('volume undeclared_volume is not declared in the compose files of project web-app');
     expect($issue->project)->toBe('web-app');
     expect($issue->volumeName)->toBe('undeclared_volume');
+    expect($issue->service)->toBeNull();
+});
+
+it('keeps declared volume and skips orphaned volume in same project', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'web-app',
+                    'working_dir' => '/opt/web',
+                    'files' => ['/opt/web/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'web-app',
+        'image' => 'nginx:latest',
+    ]);
+
+    // Declared volume
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'web-app_declared_vol',
+        'mount_path' => '/var/lib/data',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    // Orphaned volume (not declared in compose)
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'docker_volume_name' => 'orphaned_volume',
+        'mount_path' => '/var/lib/other',
+        'mount_type' => MountType::VOLUME,
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'target_server_id' => $this->targetServer->id,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'status' => RestoreStatus::COMPLETED,
+    ]);
+
+    $composeYaml = [
+        '/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml' => "services:\n  web:\n    image: nginx:latest\n    volumes:\n      - declared_vol:/var/lib/data\nvolumes:\n  declared_vol:\n",
+    ];
+
+    $builder = new StackProjectPlanBuilder($this->composeInputResolver);
+
+    $project = $builder->build(
+        targetPath: '/var/tmp/stratum/restores/1/1/1',
+        projectName: 'web-app',
+        workingDir: '/opt/web',
+        slug: 'stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        deployPath: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app',
+        composeDir: '/mnt/deploy/stratum-'.$this->targetServer->id.'-'.$restore->id.'-web-app/compose',
+        composeYaml: $composeYaml,
+        projectComposePaths: ['/var/tmp/stratum/restores/1/1/1/opt/web/docker-compose.yml'],
+        envSourcePath: null,
+        applications: [$app],
+        storageItems: collect([$app->id => StorageItem::where('application_id', $app->id)->get()]),
+        manifestDbDumps: [],
+        dumpProjectKey: 'web-app',
+    );
+
+    // Plan succeeds, error is null
+    expect($project['error'])->toBeNull();
+    // Only the declared volume is in the plan
+    expect($project['volumes'])->toHaveCount(1);
+    expect($project['volumes'][0]['key'])->toBe('declared_vol');
+    // Issue is recorded for the orphaned volume
+    expect($project['issues'])->toHaveCount(1);
+    $issue = $project['issues'][0];
+    expect($issue->kind)->toBe(StackPlanIssueKind::UndeclaredVolume);
+    expect($issue->message)->toBe('volume orphaned_volume is not declared in the compose files of project web-app');
+    expect($issue->project)->toBe('web-app');
+    expect($issue->volumeName)->toBe('orphaned_volume');
     expect($issue->service)->toBeNull();
 });
 
@@ -731,7 +829,7 @@ it('emits CredentialDerivation issue with correct context and message', function
     expect($issue->service)->toBe('db');
 });
 
-it('emits multiple issues when both volume and database failures occur', function (): void {
+it('records UndeclaredVolume issue and error from database failure', function (): void {
     $this->backup->update([
         'manifest' => [
             'compose_files' => [
@@ -761,7 +859,7 @@ it('emits multiple issues when both volume and database failures occur', functio
         'metadata' => ['labels' => ['com.docker.compose.service' => 'db']],
     ]);
 
-    // Undeclared volume
+    // Undeclared volume (orphaned)
     StorageItem::factory()->create([
         'server_id' => $this->server->id,
         'application_id' => $webApp->id,
@@ -804,7 +902,8 @@ it('emits multiple issues when both volume and database failures occur', functio
         requireDatabaseDumps: true,
     );
 
-    expect($project['error'])->toBe('volume undeclared_volume is not declared in the compose files of project web-app; no completed database dump for service db in project web-app');
+    // Error comes from database failure only (orphaned volume is skipped, not an error)
+    expect($project['error'])->toBe('no completed database dump for service db in project web-app');
     expect($project['issues'])->toHaveCount(2);
 
     $volumeIssue = collect($project['issues'])->firstWhere('kind', StackPlanIssueKind::UndeclaredVolume);

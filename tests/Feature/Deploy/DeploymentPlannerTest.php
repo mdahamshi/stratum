@@ -693,7 +693,7 @@ it('throws when target_path is null or empty', function (): void {
         ->toThrow(InvalidArgumentException::class, 'restore has no target path');
 });
 
-it('throws when volume is not declared in compose files', function (): void {
+it('skips undeclared volumes and records the issue', function (): void {
     $this->backup->update([
         'manifest' => [
             'compose_files' => [
@@ -737,11 +737,10 @@ it('throws when volume is not declared in compose files', function (): void {
     $planner = new DeploymentPlanner($this->stackProjectPlanBuilder, $this->composeInputResolver);
     $plan = $planner->build($restore, '/mnt/deploy', $composeYaml);
 
-    // Should return plan with error instead of throwing
     expect($plan['projects'])->toHaveCount(1);
     $project = $plan['projects'][0];
-    expect($project['error'])->not->toBeNull();
-    expect($project['error'])->toContain('not declared');
+    expect($project['error'])->toBeNull();
+    expect($project['volumes'])->toHaveCount(0);
 });
 
 it('throws when volume is external', function (): void {
@@ -950,7 +949,7 @@ it('isolates volumes per project: web-app volume maps while api-service external
     expect($apiServicePlan['error'])->toContain('external');
 });
 
-it('reports undeclared volume error per project while valid project still plans', function (): void {
+it('skips orphaned volumes per project while valid project still plans', function (): void {
     $this->backup->update([
         'manifest' => [
             'compose_files' => [
@@ -1023,11 +1022,10 @@ it('reports undeclared volume error per project while valid project still plans'
     expect($webAppPlan['error'])->toBeNull();
     expect($webAppPlan['volumes'])->toHaveCount(1);
 
-    // api-service should have an error for undeclared volume
     $apiServicePlan = collect($plan['projects'])->firstWhere('project', 'api-service');
     expect($apiServicePlan)->not->toBeNull();
-    expect($apiServicePlan['error'])->not->toBeNull();
-    expect($apiServicePlan['error'])->toContain('not declared');
+    expect($apiServicePlan['error'])->toBeNull();
+    expect($apiServicePlan['volumes'])->toHaveCount(0);
 });
 
 it('reports missing database dump error per project while valid project still plans', function (): void {

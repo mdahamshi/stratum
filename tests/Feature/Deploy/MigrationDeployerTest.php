@@ -5195,9 +5195,11 @@ test('planning failure and whole-run sentinel have started_at null and completed
     ]);
 
     $executor->responses = [
-        new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: web-app_db_data\n", ''),
+        new CommandResult(0, "services:\n  web:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n", ''),
         new CommandResult(0, "services:\n  api:\n    image: nginx\n    volumes:\n      - db_data:/var/lib/data\nvolumes:\n  db_data:\n    name: api_db_data\n    external: true\n", ''),
     ];
+
+    Config::set('deploy.base_dir', '/mnt/deploy');
 
     $restore = createTestRestore($this->user, $this->sourceServer, $this->targetServer, $this->backup);
     $deployer->deploy($restore);

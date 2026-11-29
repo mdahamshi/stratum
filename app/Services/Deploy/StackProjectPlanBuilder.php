@@ -103,13 +103,19 @@ class StackProjectPlanBuilder
         $volumes = [];
         $volumeError = null;
         $issues = [];
+        $orphanedVolumeIssues = [];
         try {
-            $volumes = $this->buildVolumes($projectName, $applications, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $includeDatabaseVolumes, $excludedSourcePaths);
+            $volumes = $this->buildVolumes($projectName, $applications, $storageItems, $targetPath, $deployPath, $composeYaml, $projectComposePaths, $includeDatabaseVolumes, $excludedSourcePaths, $orphanedVolumeIssues);
         } catch (StackPlanBuildException $e) {
-            $volumeError = $e->getMessage();
-            $volumes = [];
-            $issues[] = $e->issue;
+            // Only treat as volume error if it's not an UndeclaredVolume (those are collected in $orphanedVolumeIssues)
+            if ($e->issue->kind !== StackPlanIssueKind::UndeclaredVolume) {
+                $volumeError = $e->getMessage();
+                $volumes = [];
+                $issues[] = $e->issue;
+            }
         }
+        // Merge orphaned volume issues into the main issues array
+        $issues = array_merge($issues, $orphanedVolumeIssues);
 
         // Build databases from db_dumps
         $databases = [];
@@ -307,11 +313,12 @@ class StackProjectPlanBuilder
      * @param  array<string, string>  $composeYaml
      * @param  list<string>  $projectComposePaths
      * @param  array<int, string>  $excludedSourcePaths  Map of storage_item_id => provided source path
+     * @param  list<StackPlanIssue>  $orphanedVolumeIssues  Collected issues for orphaned volumes (passed by reference)
      * @return list<array{key: string, source: string, destination: string}>
      *
      * @throws StackPlanBuildException
      */
-    private function buildVolumes(string $project, array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false, array $excludedSourcePaths = []): array
+    private function buildVolumes(string $project, array $projectApps, Collection $storageItems, string $targetPath, string $deployPath, array $composeYaml, array $projectComposePaths, bool $includeDatabaseVolumes = false, array $excludedSourcePaths = [], array &$orphanedVolumeIssues = []): array
     {
         // First, parse only this project's compose YAML to get declared volumes
         /** @var array<string, array{external: bool, name?: string}> $declaredVolumes */
@@ -347,15 +354,14 @@ class StackProjectPlanBuilder
 
                 if ($key === null) {
                     $message = "volume {$dockerVolumeName} is not declared in the compose files of project {$project}";
-                    throw new StackPlanBuildException(
-                        new StackPlanIssue(
-                            kind: StackPlanIssueKind::UndeclaredVolume,
-                            message: $message,
-                            project: $project,
-                            volumeName: $dockerVolumeName,
-                        ),
-                        $message
+                    $orphanedVolumeIssues[] = new StackPlanIssue(
+                        kind: StackPlanIssueKind::UndeclaredVolume,
+                        message: $message,
+                        project: $project,
+                        volumeName: $dockerVolumeName,
                     );
+
+                    continue;
                 }
 
                 $declaredVolume = $declaredVolumes[$key] ?? null;

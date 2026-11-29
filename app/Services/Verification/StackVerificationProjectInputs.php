@@ -151,7 +151,11 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         foreach ($plan['issues'] as $issue) {
             /** @var StackPlanIssue $issue */
             match ($issue->kind) {
-                StackPlanIssueKind::UndeclaredVolume => throw new InvalidArgumentException($issue->message),
+                StackPlanIssueKind::UndeclaredVolume => Log::warning('verification orphaned volume skipped', [
+                    'project' => $issue->project,
+                    'volume' => $issue->volumeName,
+                    'message' => $issue->message,
+                ]),
                 StackPlanIssueKind::ExternalVolume => throw new InvalidArgumentException(
                     str_replace('deploy cannot remap', 'verification cannot remap', $issue->message)
                 ),

@@ -919,7 +919,7 @@ it('delegates project building to shared StackProjectPlanBuilder', function (): 
     expect($subjectApps[1]->metadata['labels']['backup'])->toBe('daily');
 });
 
-it('classifies UndeclaredVolume issue by kind and throws with the issue message', function (): void {
+it('tolerates UndeclaredVolume issue by kind and logs warning', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 
     $executed = [];
@@ -973,8 +973,18 @@ it('classifies UndeclaredVolume issue by kind and throws with the issue message'
 
     $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
-        ->toThrow(InvalidArgumentException::class, 'volume xyz is not declared in compose files of project my-stack');
+    Log::spy();
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should not throw, should return valid result
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['volumes'])->toHaveCount(2);
+    // Should log a warning about the orphaned volume
+    Log::shouldHaveReceived('warning')->with('verification orphaned volume skipped', Mockery::on(function ($context) {
+        return isset($context['project']) && $context['project'] === 'my-stack'
+            && isset($context['volume']) && $context['volume'] === 'xyz';
+    }));
 });
 
 it('classifies ExternalVolume issue by kind and throws with reworded verification message', function (): void {
@@ -1257,14 +1267,14 @@ it('does NOT log verification database inputs dropped when databases are present
     expect($result['databases'])->toHaveCount(1);
 });
 
-it('uses issues for classification, ignoring error when they diverge', function (): void {
+it('uses issues for classification, tolerating UndeclaredVolume when they diverge', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 
     $executed = [];
     $executor = makeInputsExecutor($server, $executed);
 
     // Spy returns a plan where error says one thing but issues has UndeclaredVolume
-    // Classification should follow issues, not error
+    // Classification should follow issues - UndeclaredVolume is now tolerated
     $sharedBuilder = Mockery::spy(StackProjectPlanBuilder::class);
     $sharedBuilder->shouldReceive('build')
         ->once()
@@ -1311,9 +1321,18 @@ it('uses issues for classification, ignoring error when they diverge', function 
 
     $inputs = new StackVerificationProjectInputs($executor, $sharedBuilder, new ComposeInputResolver, new ManifestComposeScope);
 
-    // Should throw based on issues (UndeclaredVolume), not based on error
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
-        ->toThrow(InvalidArgumentException::class, 'volume xyz is not declared in compose files of project my-stack');
+    Log::spy();
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should NOT throw for UndeclaredVolume, should return valid result
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    expect($result['volumes'])->toHaveCount(2);
+    // Should log a warning about the orphaned volume
+    Log::shouldHaveReceived('warning')->with('verification orphaned volume skipped', Mockery::on(function ($context) {
+        return isset($context['project']) && $context['project'] === 'my-stack'
+            && isset($context['volume']) && $context['volume'] === 'xyz';
+    }));
 });
 
 it('uses issues for classification, ignoring error for ExternalVolume when they diverge', function (): void {
@@ -1535,10 +1554,10 @@ it('uses ShellQuote for cat command when reading restored compose files', functi
     expect($result['composeYaml'])->toHaveKey($restoredRoot.'/opt/stack/docker-compose.yml');
 });
 
-it('throws on undeclared volume (not just external)', function (): void {
+it('skips orphaned volume in verification and records issue', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 
-    // Compose declares postgres-data but storage item uses undeclared-volume
+    // Compose declares postgres-data but storage item uses undeclared-volume (orphaned)
     $dbApp->storageItems()->update(['docker_volume_name' => 'undeclared-volume']);
 
     $executed = [];
@@ -1546,8 +1565,20 @@ it('throws on undeclared volume (not just external)', function (): void {
 
     $inputs = makeInputs($executor);
 
-    expect(fn () => $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack'))
-        ->toThrow(InvalidArgumentException::class, 'volume undeclared-volume is not declared in the compose files of project my-stack');
+    Log::spy();
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    // Should NOT throw for orphaned volume, should return valid result with only declared volumes
+    expect($result)->toHaveKeys(['composeYaml', 'bindMap', 'images', 'volumes', 'envPath', 'databases', 'projectName', 'workingDir']);
+    // Only web-cache volume should be in the plan (postgres-data was orphaned)
+    expect($result['volumes'])->toHaveCount(1);
+    expect($result['volumes'][0]['key'])->toBe('web-cache');
+    // Should log a warning about the orphaned volume
+    Log::shouldHaveReceived('warning')->with('verification orphaned volume skipped', Mockery::on(function ($context) {
+        return isset($context['project']) && $context['project'] === 'my-stack'
+            && isset($context['volume']) && $context['volume'] === 'undeclared-volume';
+    }));
 });
 
 it('builds database entry even when dump is missing (requireDatabaseDumps=false)', function (): void {
