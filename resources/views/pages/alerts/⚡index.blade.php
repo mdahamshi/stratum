@@ -35,7 +35,8 @@ new #[Title('Alerts')] class extends Component {
         return Alert::query()
             ->whereIn('server_id', $serverIds)
             ->with('server')
-            ->latest('created_at')
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
             ->paginate(25);
     }
 

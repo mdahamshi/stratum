@@ -97,6 +97,30 @@ test('alerts show full history regardless of age', function (): void {
         ->assertSee('Old alert');
 });
 
+test('alerts with identical created_at render in id-desc order', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $sharedCreatedAt = now()->subHours(2);
+
+    $older = Alert::factory()->create([
+        'server_id' => $server->id,
+        'message' => 'Tie older',
+        'created_at' => $sharedCreatedAt,
+    ]);
+
+    $newer = Alert::factory()->create([
+        'server_id' => $server->id,
+        'message' => 'Tie newer',
+        'created_at' => $sharedCreatedAt,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSeeInOrder(['Tie newer', 'Tie older']);
+});
+
 test('alerts are ordered newest first', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

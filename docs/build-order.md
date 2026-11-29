@@ -1247,3 +1247,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-29 task-1225 Scratch caps clamp into the service's own deploy limits instead of colliding (cpus/mem_limit distinct-values invalid project)
 - 2026-11-29 task-1227 Alerts page: flat full-history table with pagination (drop the 7-day window and per-server grouping)
 - 2026-11-29 task-1228 Alerts page rows link to the owning server's page
+- 2026-11-29 task-1229 Alerts page: stable page order with an id tiebreaker
