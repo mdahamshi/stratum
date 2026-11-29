@@ -5,6 +5,7 @@ use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use Livewire\Livewire;
 
 test('guests are redirected to login when visiting alerts', function (): void {
     $this->get(route('alerts.index'))->assertRedirect(route('login'));
@@ -332,4 +333,20 @@ test('alerts from multiple servers render in one flat table newest first', funct
         ->assertSeeInOrder(['B newer', 'A older'])
         ->assertSee('Server A')
         ->assertSee('Server B');
+});
+
+test('an alert row links to its server page', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+    Alert::factory()->create(['server_id' => $server->id, 'message' => 'Linked alert']);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::alerts.index')
+        ->assertOk()
+        ->assertSee(route('servers.show', $server), false);
+
+    $this->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee(route('servers.show', $server), false);
 });

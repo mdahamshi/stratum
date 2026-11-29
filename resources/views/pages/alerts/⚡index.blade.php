@@ -145,7 +145,9 @@ new #[Title('Alerts')] class extends Component {
                                 </flux:badge>
                             </flux:table.cell>
                             <flux:table.cell>
-                                {{ $alert->server->name }}
+                                <flux:link :href="route('servers.show', $alert->server)" wire:navigate>
+                                    {{ $alert->server->name }}
+                                </flux:link>
                             </flux:table.cell>
                             <flux:table.cell class="font-mono text-sm">
                                 <div>{{ $alert->message }}</div>
