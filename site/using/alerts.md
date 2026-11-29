@@ -49,6 +49,10 @@ A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/
 
 `Alert` carries `server_id`, `alert_type` (cast to the `AlertType` enum), optional `storage_item_id`, `message`, `context` (array cast), and `dedup_key`. It belongs to a `Server` and, when applicable, a `StorageItem` (`app/Models/Alert.php:13-60`). `dedup_key` is what collapses repeat evaluations of the same condition within the dedup window.
 
+## The alerts page
+
+The Alerts page (`resources/views/pages/alerts/⚡index.blade.php`) renders one flat, paginated table of every alert on the authenticated user's servers — there is no time window, so an alert created more than 7 days ago is still listed (`resources/views/pages/alerts/⚡index.blade.php:31-39`). Rows are ordered newest first (`resources/views/pages/alerts/⚡index.blade.php:38`), 25 per page (`resources/views/pages/alerts/⚡index.blade.php:39`), with pagination controls rendered under the table when there are more pages (`resources/views/pages/alerts/⚡index.blade.php:170-173`). Each row carries a Type badge (`resources/views/pages/alerts/⚡index.blade.php:142-146`), a Server column naming the owning server (`resources/views/pages/alerts/⚡index.blade.php:148`), the alert message with its named-cause detail line, and a relative timestamp (`resources/views/pages/alerts/⚡index.blade.php:161-163`).
+
 ## What's not in v1
 
 No settings UI, no user-adjustable thresholds, no notification-channel configuration beyond what the thresholds feed. Thresholds are deliberately conservative and can be tuned in a future release once real beta data exists (`config/alerts.php:9-10`).

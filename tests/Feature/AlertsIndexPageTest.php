@@ -5,7 +5,6 @@ use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
-use Livewire\Livewire;
 
 test('guests are redirected to login when visiting alerts', function (): void {
     $this->get(route('alerts.index'))->assertRedirect(route('login'));
@@ -80,18 +79,11 @@ test('a user cannot see another user server alerts', function (): void {
         ->assertDontSee('Secret alert');
 });
 
-test('alerts are limited to the last 7 days', function (): void {
+test('alerts show full history regardless of age', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
-    // Alert within 7 days (should show)
-    Alert::factory()->create([
-        'server_id' => $server->id,
-        'message' => 'Recent alert',
-        'created_at' => now()->subDays(3),
-    ]);
-
-    // Alert older than 7 days (should not show)
+    // Alert older than 7 days (should still show — no time window)
     Alert::factory()->create([
         'server_id' => $server->id,
         'message' => 'Old alert',
@@ -101,9 +93,7 @@ test('alerts are limited to the last 7 days', function (): void {
     $this->actingAs($user)
         ->get(route('alerts.index'))
         ->assertOk()
-        ->assertSee('Recent alert');
-
-    Livewire::test('pages::alerts.index')->assertDontSee('Old alert');
+        ->assertSee('Old alert');
 });
 
 test('alerts are ordered newest first', function (): void {
@@ -168,7 +158,7 @@ test('the page shows an empty state when the user has no alerts', function (): v
         ->get(route('alerts.index'))
         ->assertOk()
         ->assertSee('No alerts')
-        ->assertSee('You have no alerts from the last 7 days');
+        ->assertSee('You have no alerts yet.');
 });
 
 test('the page shows an empty state when the user owns servers but has no alerts', function (): void {
@@ -179,7 +169,7 @@ test('the page shows an empty state when the user owns servers but has no alerts
         ->get(route('alerts.index'))
         ->assertOk()
         ->assertSee('No alerts')
-        ->assertSee('You have no alerts from the last 7 days')
+        ->assertSee('You have no alerts yet.')
         ->assertDontSee('My Server');
 });
 
@@ -293,4 +283,53 @@ test('the alerts table renders as a horizontally scrollable region', function ()
     $html = $this->get(route('alerts.index'))->getContent();
 
     assertScrollRegion($html, 'Alerts', 'min-w-[48rem]');
+});
+
+test('alerts are paginated', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    for ($i = 0; $i < 30; $i++) {
+        Alert::factory()->create([
+            'server_id' => $server->id,
+            'message' => "Alert {$i}",
+            'created_at' => now()->subMinutes($i),
+        ]);
+    }
+
+    $this->actingAs($user);
+
+    $this->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee('Alert 0')
+        ->assertDontSee('Alert 29');
+
+    $this->get(route('alerts.index', ['page' => 2]))
+        ->assertOk()
+        ->assertSee('Alert 29');
+});
+
+test('alerts from multiple servers render in one flat table newest first', function (): void {
+    $user = User::factory()->create();
+    $serverA = Server::factory()->create(['user_id' => $user->id, 'name' => 'Server A']);
+    $serverB = Server::factory()->create(['user_id' => $user->id, 'name' => 'Server B']);
+
+    Alert::factory()->create([
+        'server_id' => $serverA->id,
+        'message' => 'A older',
+        'created_at' => now()->subHours(5),
+    ]);
+
+    Alert::factory()->create([
+        'server_id' => $serverB->id,
+        'message' => 'B newer',
+        'created_at' => now()->subHours(1),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSeeInOrder(['B newer', 'A older'])
+        ->assertSee('Server A')
+        ->assertSee('Server B');
 });

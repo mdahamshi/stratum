@@ -1245,3 +1245,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-29 task-1224 Offline-boot failure class: boot-time package installs classify as offline_boot instead of generic stack_readiness
 - 2026-11-29 task-1226 Readiness soak: healthcheck-less services must hold running before the stack passes (false-pass race)
 - 2026-11-29 task-1225 Scratch caps clamp into the service's own deploy limits instead of colliding (cpus/mem_limit distinct-values invalid project)
+- 2026-11-29 task-1227 Alerts page: flat full-history table with pagination (drop the 7-day window and per-server grouping)
