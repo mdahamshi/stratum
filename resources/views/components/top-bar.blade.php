@@ -27,17 +27,17 @@
             </flux:button>
 
             <flux:menu>
-                <flux:menu.item as="button" icon="computer-desktop" class="w-full cursor-pointer" @click="$flux.appearance = 'system'">
+                <flux:menu.item as="button" icon="computer-desktop" class="w-full cursor-pointer" onclick="window.Flux.appearance = 'system'">
                     {{ __('System') }}
-                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'system'" />
+                    <flux:icon.check variant="mini" class="theme-check-system ms-auto" />
                 </flux:menu.item>
-                <flux:menu.item as="button" icon="sun" class="w-full cursor-pointer" @click="$flux.appearance = 'light'">
+                <flux:menu.item as="button" icon="sun" class="w-full cursor-pointer" onclick="window.Flux.appearance = 'light'">
                     {{ __('Light') }}
-                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'light'" />
+                    <flux:icon.check variant="mini" class="theme-check-light ms-auto" />
                 </flux:menu.item>
-                <flux:menu.item as="button" icon="moon" class="w-full cursor-pointer" @click="$flux.appearance = 'dark'">
+                <flux:menu.item as="button" icon="moon" class="w-full cursor-pointer" onclick="window.Flux.appearance = 'dark'">
                     {{ __('Dark') }}
-                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'dark'" />
+                    <flux:icon.check variant="mini" class="theme-check-dark ms-auto" />
                 </flux:menu.item>
             </flux:menu>
         </flux:dropdown>

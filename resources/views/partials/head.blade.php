@@ -21,6 +21,7 @@
 <script>
     window.Flux = {
         applyAppearance (appearance) {
+            document.documentElement.dataset.appearance = appearance
             let applyDark = () => document.documentElement.classList.add('dark')
             let applyLight = () => document.documentElement.classList.remove('dark')
 

@@ -144,3 +144,21 @@ select:focus[data-flux-control] {
     border-color: color-mix(in oklab, var(--color-red-400), transparent 35%);
     background-color: color-mix(in oklab, var(--color-red-400), transparent 92%);
 }
+
+.theme-check-system,
+.theme-check-light,
+.theme-check-dark {
+    display: none;
+}
+
+html[data-appearance="system"] .theme-check-system {
+    display: block;
+}
+
+html[data-appearance="light"] .theme-check-light {
+    display: block;
+}
+
+html[data-appearance="dark"] .theme-check-dark {
+    display: block;
+}
