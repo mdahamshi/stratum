@@ -4,7 +4,7 @@ Storvanta's top bar provides route-derived breadcrumbs, a theme control, and a u
 
 ## Top bar
 
-The top bar (`resources/views/components/top-bar.blade.php:1-38`) renders beside the full-height sidebar on desktop (RustFS-style shell, user decision 2026-11-28), holding the breadcrumbs at the bar's left edge and the bell/theme/user cluster at its right; the bar is in normal document flow (it scrolls with the page — no sticky/fixed class). It contains three main areas, left to right:
+The top bar (`resources/views/components/top-bar.blade.php:1-47`) renders beside the full-height sidebar on desktop (RustFS-style shell, user decision 2026-11-28), holding the breadcrumbs at the bar's left edge and the bell/theme/user cluster at its right; the bar is in normal document flow (it scrolls with the page — no sticky/fixed class). It contains three main areas, left to right:
 
 ### Breadcrumbs
 
@@ -22,19 +22,19 @@ The top bar calls `Breadcrumbs::resolve(request()->route())` (`top-bar.blade.php
 
 ### Theme control
 
-The top-right area of the top bar contains a theme toggle dropdown (`top-bar.blade.php:23-36`). It is implemented as a `flux:dropdown` with three options in a dropdown radio group:
+The top-right area of the top bar contains a theme toggle dropdown (`top-bar.blade.php:23-43`). It is implemented as a `flux:dropdown` with three store-bound menu items:
 
-- **System** (`top-bar.blade.php:31` — `value="system"`)
-- **Light** (`top-bar.blade.php:32` — `value="light"`)
-- **Dark** (`top-bar.blade.php:33` — `value="dark"`)
+- **System** (`top-bar.blade.php:30` — `@click="$flux.appearance = 'system'"`)
+- **Light** (`top-bar.blade.php:34` — `@click="$flux.appearance = 'light'"`)
+- **Dark** (`top-bar.blade.php:38` — `@click="$flux.appearance = 'dark'"`)
 
-The selected value is bound to `$flux.appearance` (`top-bar.blade.php:30`). The theme is persisted in browser `localStorage` under the key `flux.appearance` by an inline pre-paint script in `resources/views/partials/head.blade.php:21-51` (`window.Flux.applyAppearance`); the same key is read by the Alpine `$flux.appearance` store at init. When the key is absent, the script seeds `'dark'` (`head.blade.php:46-49`), so users who have never chosen a theme get the dark default. Choosing **System** applies the OS preference for the session only — the vendor system branch removes the key (`head.blade.php:30`), so the next boot re-seeds dark. **Light** and **Dark** persist across visits.
+Each row writes the `$flux.appearance` store directly and shows a trailing check icon bound with `x-show` (`top-bar.blade.php:30-40`). The theme is persisted in browser `localStorage` under the key `flux.appearance` by an inline pre-paint script in `resources/views/partials/head.blade.php:21-51` (`window.Flux.applyAppearance`); the same key is read by the Alpine `$flux.appearance` store at init. When the key is absent, the script seeds `'dark'` (`head.blade.php:46-49`), so users who have never chosen a theme get the dark default. Choosing **System** applies the OS preference for the session only — the vendor system branch removes the key (`head.blade.php:30`), so the next boot re-seeds dark. **Light** and **Dark** persist across visits.
 
 The same control is also available in **Settings > Appearance** (`resources/views/pages/settings/⚡appearance.blade.php:54-58`), where the identical `flux:radio.group` with system/light/dark options lets the user change the preference account-wide.
 
 ### User menu
 
-The far-right element of the top bar is the user menu (`top-bar.blade.php:38` — `<x-desktop-user-menu />`). This is a Blade component (not a Livewire component) that renders the authenticated user's avatar, name, and account actions (sign out, profile edit, etc.) and serves every breakpoint from the top bar.
+The far-right element of the top bar is the user menu (`top-bar.blade.php:45` — `<x-desktop-user-menu />`). This is a Blade component (not a Livewire component) that renders the authenticated user's avatar, name, and account actions (sign out, profile edit, etc.) and serves every breakpoint from the top bar.
 
 ## Breadcrumbs
 
@@ -46,4 +46,4 @@ The theme selector persists the user's choice (system/light/dark) to browser `lo
 
 ## User menu
 
-The user menu in the top bar (`top-bar.blade.php:38`) provides account-level actions for the authenticated user, including sign out and profile navigation. It is rendered via the `<x-desktop-user-menu />` Blade component.
+The user menu in the top bar (`top-bar.blade.php:45`) provides account-level actions for the authenticated user, including sign out and profile navigation. It is rendered via the `<x-desktop-user-menu />` Blade component.

@@ -27,11 +27,18 @@
             </flux:button>
 
             <flux:menu>
-                <flux:menu.radio.group x-model="$flux.appearance">
-                    <flux:menu.radio value="system" icon="computer-desktop">{{ __('System') }}</flux:menu.radio>
-                    <flux:menu.radio value="light" icon="sun">{{ __('Light') }}</flux:menu.radio>
-                    <flux:menu.radio value="dark" icon="moon">{{ __('Dark') }}</flux:menu.radio>
-                </flux:menu.radio.group>
+                <flux:menu.item as="button" icon="computer-desktop" class="w-full cursor-pointer" @click="$flux.appearance = 'system'">
+                    {{ __('System') }}
+                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'system'" />
+                </flux:menu.item>
+                <flux:menu.item as="button" icon="sun" class="w-full cursor-pointer" @click="$flux.appearance = 'light'">
+                    {{ __('Light') }}
+                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'light'" />
+                </flux:menu.item>
+                <flux:menu.item as="button" icon="moon" class="w-full cursor-pointer" @click="$flux.appearance = 'dark'">
+                    {{ __('Dark') }}
+                    <flux:icon.check variant="mini" x-show="$flux.appearance === 'dark'" />
+                </flux:menu.item>
             </flux:menu>
         </flux:dropdown>
 
