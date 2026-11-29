@@ -15,6 +15,7 @@ enum RestoreTestFailureClass: string
     case ComposeUp = 'compose_up';
     case DbBoot = 'db_boot';
     case StackReadiness = 'stack_readiness';
+    case OfflineBoot = 'offline_boot';
     case ServiceExited = 'service_exited';
 
     public function label(): string
@@ -31,6 +32,7 @@ enum RestoreTestFailureClass: string
             self::ComposeUp => 'Stack startup failure',
             self::DbBoot => 'Database startup failure',
             self::StackReadiness => 'Stack readiness failure',
+            self::OfflineBoot => 'Boot-time network dependency',
             self::ServiceExited => 'Service exited',
         };
     }
@@ -49,6 +51,7 @@ enum RestoreTestFailureClass: string
             self::ComposeUp => 'Inspect the stack launch logs and Docker daemon health, then retry.',
             self::DbBoot => 'Inspect the database service logs and the restored data volume, then retry.',
             self::StackReadiness => 'Review the unhealthy service logs and its healthcheck, then retry.',
+            self::OfflineBoot => 'A service installs packages from the network at boot; the isolated restore network blocks this. Bake the packages into the image or drop the boot-time install, then retry.',
             self::ServiceExited => 'Review the exited service logs and its startup command, then fix and retry.',
         };
     }

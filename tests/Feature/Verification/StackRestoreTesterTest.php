@@ -275,6 +275,36 @@ it('returns FAILED with StackReadiness on timeout', function (): void {
     expect(downCalls($executor->executed))->toBe(1);
 });
 
+it('records OfflineBoot when captured service logs carry the boot-time install signature', function (): void {
+    Config::set('restore.stack_up_timeout_seconds', 0);
+
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject();
+
+    mockPullAndUp($probe);
+
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => 'starting', 'ExitCode' => 0],
+    ]);
+    $executor->responses = [
+        new CommandResult(0, $psJson, ''),
+    ];
+    $executor->logResponses = [
+        new CommandResult(0, "Skipped tesseract-ocr-ara: Package not found!\n", ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::OfflineBoot)
+        ->and($result['error'])->toContain('web')
+        ->and($result['error'])->toContain('Package not found');
+
+    expect(downCalls($executor->executed))->toBe(1);
+});
+
 it('throws ImagePrepare and tears down even when pull fails', function (): void {
     [$executor, , $probe, , $tester] = makeTester();
     $server = stackTesterServer();

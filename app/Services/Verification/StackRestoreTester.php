@@ -328,7 +328,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 'rto_seconds' => $rtoSeconds,
                 'services' => $services,
                 'error' => $errorMessage,
-                'failure_class' => $failureClass,
+                'failure_class' => $this->classifyReadinessFailure($failureClass, $errorMessage),
                 'failing_service' => $failingService,
             ];
         }
@@ -342,7 +342,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 'rto_seconds' => $rtoSeconds,
                 'services' => $services,
                 'error' => "stack did not become ready (service: {$fallbackService})",
-                'failure_class' => RestoreTestFailureClass::StackReadiness,
+                'failure_class' => $this->classifyReadinessFailure(RestoreTestFailureClass::StackReadiness, $errorMessage),
                 'failing_service' => $fallbackService,
             ];
         }
@@ -356,6 +356,25 @@ final class StackRestoreTester implements StackRestoreTesterInterface
             'failure_class' => null,
             'failing_service' => null,
         ];
+    }
+
+    /**
+     * Promote a StackReadiness failure to OfflineBoot when the captured
+     * failing-service logs carry the boot-time package-install signature
+     * ('Package not found' / 'Unable to locate package'). The isolated scratch
+     * network has no egress, so a service that installs packages at boot can
+     * never reach readiness — the failure is an app packaging gap, not an
+     * unhealthy service/data problem.
+     */
+    private function classifyReadinessFailure(RestoreTestFailureClass $class, ?string $error): RestoreTestFailureClass
+    {
+        if ($class === RestoreTestFailureClass::StackReadiness
+            && $error !== null
+            && (str_contains($error, 'Package not found') || str_contains($error, 'Unable to locate package'))) {
+            return RestoreTestFailureClass::OfflineBoot;
+        }
+
+        return $class;
     }
 
     /**

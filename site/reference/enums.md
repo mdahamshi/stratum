@@ -26,7 +26,7 @@ Storvanta has **32 backed string enums** in `app/Enums/`, one file per enum, eac
 | `ProxmoxGuestType` | VM, LXC | `host_facts.proxmox_guest_type`, `disk_layout_advisories.proxmox_guest_type` |
 | `RestoreSafetyResult` | PASS, FAIL, NEUTRAL | restore-safety verdict |
 | `RestoreStatus` | QUEUED, RUNNING, COMPLETED, FAILED, CANCELED | `restores.status` (CHECK) |
-| `RestoreTestFailureClass` | Connect, Restore, ImagePrepare, ContainerCreate, ContainerStart, Readiness, Verification, ComposeStage, ComposeUp, DbBoot, StackReadiness, ServiceExited | `verification_run_apps.failure_class`, `verification_run_stacks.failure_class` |
+| `RestoreTestFailureClass` | Connect, Restore, ImagePrepare, ContainerCreate, ContainerStart, Readiness, Verification, ComposeStage, ComposeUp, DbBoot, StackReadiness, OfflineBoot, ServiceExited | `verification_run_apps.failure_class`, `verification_run_stacks.failure_class` |
 | `RestoreTestSubjectKind` | Stack, Application | verification subject typing |
 | `RestoreTreeKind` | SCRATCH_TEST, RESTORE_TARGET | host tree kind under `restore.base_dir` |
 | `RunState` | IN_FLIGHT, SUCCEEDED, FAILED, CANCELED, SKIPPED | activity-feed display state (`app/Services/Activity/RunFeed.php:70`) |

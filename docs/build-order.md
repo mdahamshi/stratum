@@ -1242,3 +1242,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-29 task-1221 Theme menu inert after refresh (all checks visible, clicks dead): remove Alpine from the menu — native onclick store writes + CSS-driven checks off the html data-appearance attribute
 - 2026-11-29 task-1222 Plan build: orphaned volumes (backed-up data with no declaring compose) skip with a recorded issue instead of aborting the whole plan
 - 2026-11-29 task-1223 Verification failure hint: boot-time package-install signature gets an actionable hint + the isolated-network property on the docs
+- 2026-11-29 task-1224 Offline-boot failure class: boot-time package installs classify as offline_boot instead of generic stack_readiness

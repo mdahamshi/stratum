@@ -55,6 +55,7 @@ The failure taxonomy has two tracks:
 | `db_boot` | Database startup failure | Database service not reaching healthy state within the window | ❌ | Inspect the database service logs and the restored data volume, then retry. |
 | `stack_readiness` | Stack readiness failure | Health check never reaches `healthy` within the window | ❌ | Review the unhealthy service logs and its healthcheck, then retry. |
 | `service_exited` | Service exited | At least one service exited with non-zero code | ❌ | Review the exited service logs and its startup command, then fix and retry. |
+| `offline_boot` | Boot-time network dependency | Service init installs packages from the network at boot; the isolated scratch network has no egress, so readiness is unreachable | ❌ | A service installs packages from the network at boot; the isolated restore network blocks this. Bake the packages into the image or drop the boot-time install, then retry. |
 
 Build-only one-shot services (compose services with a build section and no image) map to the conventional <project>-<service> image when it exists on the source host (confirmed at verification staging via a read-only docker image inspect); when it does not, the service is excluded from the scratch stack with a logged reason and the remaining services boot without it.
 The stack pull stage inspects each service image on the source host and pulls only the missing ones, so locally built images are never pulled from a registry.

@@ -1398,7 +1398,7 @@ class RestoreTestRunner
             $computed = [
                 'class' => $failureClass->value,
                 'label' => $failureClass->label(),
-                'hint' => $this->failureHint($failureClass, $failedChild?->error),
+                'hint' => $failureClass->hint(),
                 'retryable' => $failureClass->isRetryable(),
                 'stack' => $failedStack->display_name,
                 'service' => $service,
@@ -1413,7 +1413,7 @@ class RestoreTestRunner
             $computed = [
                 'class' => $failureClass->value,
                 'label' => $failureClass->label(),
-                'hint' => $this->failureHint($failureClass, $classified->error),
+                'hint' => $failureClass->hint(),
                 'retryable' => $failureClass->isRetryable(),
                 'application' => $classified->application_name,
             ];
@@ -1425,24 +1425,6 @@ class RestoreTestRunner
         if ($computed !== $current) {
             $run->update(['results' => $results]);
         }
-    }
-
-    /**
-     * Resolve the run-level failure hint, refining the generic StackReadiness
-     * hint when the failing child's captured logs carry a boot-time
-     * package-install signature (e.g. apt "Package not found" /
-     * "Unable to locate package"). The isolated scratch network has no egress,
-     * so a service that installs packages at boot can never reach readiness.
-     */
-    private function failureHint(RestoreTestFailureClass $failureClass, ?string $childError): string
-    {
-        if ($failureClass === RestoreTestFailureClass::StackReadiness
-            && $childError !== null
-            && (str_contains($childError, 'Package not found') || str_contains($childError, 'Unable to locate package'))) {
-            return 'A service installs packages from the network at boot; the isolated restore network blocks this. Bake the packages into the image or drop the boot-time install, then retry.';
-        }
-
-        return $failureClass->hint();
     }
 
     /**

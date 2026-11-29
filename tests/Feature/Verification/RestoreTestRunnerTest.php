@@ -316,7 +316,7 @@ it('derives the boot-time package-install hint for a StackReadiness failure whos
         'stack_key' => hash('sha256', "paperless\0/opt/paperless"),
         'display_name' => 'paperless',
         'status' => VerificationRunApplicationStatus::FAILED,
-        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'failure_class' => RestoreTestFailureClass::OfflineBoot,
         'error' => 'service paperless did not reach healthy state',
     ]);
 
@@ -325,7 +325,7 @@ it('derives the boot-time package-install hint for a StackReadiness failure whos
         'verification_run_stack_id' => $stack->id,
         'application_name' => 'paperless',
         'status' => VerificationRunApplicationStatus::FAILED,
-        'failure_class' => RestoreTestFailureClass::StackReadiness,
+        'failure_class' => RestoreTestFailureClass::OfflineBoot,
         'error' => "paperless-1  | E: Unable to locate package tesseract-ocr-heb\npaperless-1  | Package not found: ara",
     ]);
 
@@ -336,7 +336,7 @@ it('derives the boot-time package-install hint for a StackReadiness failure whos
 
     $run->refresh();
 
-    expect($run->results['failure']['class'])->toBe('stack_readiness')
+    expect($run->results['failure']['class'])->toBe('offline_boot')
         ->and($run->results['failure']['hint'])->toBe('A service installs packages from the network at boot; the isolated restore network blocks this. Bake the packages into the image or drop the boot-time install, then retry.');
 });
 
