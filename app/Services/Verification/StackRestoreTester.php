@@ -153,6 +153,7 @@ final class StackRestoreTester implements StackRestoreTesterInterface
             $timeout = (int) Config::get('restore.stack_up_timeout_seconds', 300);
             $intervalMs = (int) Config::get('verification.poll_interval_ms', 1000);
             $deadline = microtime(true) + max(0, $timeout);
+            $readySince = null;
 
             while (true) {
                 $psCmd = $this->compose->build($project, 'ps --format json');
@@ -241,9 +242,36 @@ final class StackRestoreTester implements StackRestoreTesterInterface
                 }
 
                 if ($allHealthchecksHealthy && $appReady) {
-                    $passed = true;
-                    $healthCheck = 'healthy';
-                    break;
+                    // Soak: a service without a healthcheck is only proven by
+                    // time. When at least one app service relies on 'running'
+                    // (health null), hold the ready state for the soak window
+                    // before certifying.
+                    $needsSoak = false;
+                    foreach ($appServices as $appService) {
+                        if (isset($services[$appService]) && $services[$appService]['health'] === null) {
+                            $needsSoak = true;
+                            break;
+                        }
+                    }
+
+                    if (! $needsSoak) {
+                        $passed = true;
+                        $healthCheck = 'healthy';
+                        break;
+                    }
+
+                    if ($readySince === null) {
+                        $readySince = microtime(true);
+                    }
+
+                    $soakSeconds = (int) Config::get('restore.scratch_soak_seconds', 120);
+                    if (microtime(true) - $readySince >= $soakSeconds) {
+                        $passed = true;
+                        $healthCheck = 'healthy';
+                        break;
+                    }
+                } else {
+                    $readySince = null;
                 }
 
                 if (microtime(true) >= $deadline) {

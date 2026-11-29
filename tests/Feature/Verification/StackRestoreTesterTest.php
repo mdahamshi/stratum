@@ -1036,3 +1036,72 @@ it('passes when a transient TimeoutException occurs mid ps-loop then succeeds', 
     expect($result['status'])->toBe(VerificationRunStatus::PASSED)
         ->and($psCallCount)->toBe(2);
 });
+
+it('a healthcheck-less app service that exits during the soak records the failure instead of passing', function (): void {
+    Config::set('restore.scratch_soak_seconds', 2);
+    Config::set('verification.poll_interval_ms', 10);
+
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject('web');
+
+    mockPullAndUp($probe);
+
+    // First poll: service is running, no healthcheck (health = null)
+    $psJson1 = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => null, 'ExitCode' => 0],
+    ]);
+    // Second poll: service has exited with non-zero code
+    $psJson2 = (string) json_encode([
+        ['Service' => 'web', 'State' => 'exited', 'Health' => null, 'ExitCode' => 1],
+    ]);
+
+    $executor->responses = [
+        new CommandResult(0, $psJson1, ''),
+        new CommandResult(0, $psJson2, ''),
+    ];
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::FAILED)
+        ->and($result['failure_class'])->toBe(RestoreTestFailureClass::ServiceExited)
+        ->and($result['error'])->toContain('web')
+        ->and($result['failing_service'])->toBe('web');
+
+    expect(downCalls($executor->executed))->toBe(1);
+});
+
+it('a healthcheck-less app service that holds running through the soak passes', function (): void {
+    Config::set('restore.scratch_soak_seconds', 1);
+    Config::set('verification.poll_interval_ms', 10);
+
+    [$executor, , $probe, , $tester] = makeTester();
+    $server = stackTesterServer();
+    $project = stackTesterProject();
+    $subject = stackTesterSubject('web');
+
+    mockPullAndUp($probe);
+
+    // Service stays running with no healthcheck throughout the soak
+    $psJson = (string) json_encode([
+        ['Service' => 'web', 'State' => 'running', 'Health' => null, 'ExitCode' => 0],
+    ]);
+
+    // Provide enough responses for the soak window (soak=1s, interval=10ms -> ~100 polls)
+    $executor->responses = array_fill(0, 150, new CommandResult(0, $psJson, ''));
+
+    $result = $tester->run($server, $project, $subject);
+
+    expect($result['status'])->toBe(VerificationRunStatus::PASSED)
+        ->and($result['health_check'])->toBe('healthy')
+        ->and($result['error'])->toBeNull()
+        ->and($result['services']['web']['health'])->toBeNull()
+        ->and($result['services']['web']['state'])->toBe('running');
+
+    expect(downCalls($executor->executed))->toBe(1);
+});
+
+it('the soak default is 120', function (): void {
+    expect(config('restore.scratch_soak_seconds'))->toBe(120);
+});
