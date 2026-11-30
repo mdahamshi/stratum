@@ -1,6 +1,6 @@
 # Alerts
 
-Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` is version-controlled in repo, with no settings UI and no user-adjustable storage (`config/alerts.php:8-10`). Alerts are recorded on the `Alert` model, scoped to a server (`app/Models/Alert.php:24-47`), and typed by the `AlertType` enum (`app/Enums/AlertType.php:5-38`).
+Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` is version-controlled in repo, with no settings UI and no user-adjustable storage (`config/alerts.php:8-10`). Alerts are recorded on the `Alert` model, scoped to a server (`app/Models/Alert.php:24-47`), and typed by the `AlertType` enum (`app/Enums/AlertType.php:5-45`).
 
 ## Alert types
 
@@ -10,12 +10,13 @@ Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` 
 | `disk_usage` | Disk Usage | red | A mount point exceeds 85% used, with a named-cause breakdown of top contributors (`config/alerts.php:57-78`). |
 | `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). |
 | `new_mounts` | New Mounts | amber | A server's remote Docker inventory holds mount sources — bind sources or volume names — absent from the server's known StorageItems; checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify and re-plan. |
+| `server_unreachable` | Server Unreachable | red | The hourly storage measurement cannot reach the server (`app/Jobs/CollectStorageMeasurementsJob.php:111`). Deduplication: 24h (`config/alerts.php:119`) — a daily nag until the server is reachable again, then it clears automatically on a successful collect (`app/Jobs/CollectStorageMeasurementsJob.php:113-116`). |
 | `backup_failed` | Backup Failed | red | A backup run ends FAILED. |
 | `restore_failed` | Restore Failed | red | A restore run ends FAILED. |
 | `verification_failed` | Verification Failed | red | A verified restore test fails. |
 | `restore_completed` | Restore Completed | teal | A restore run completes. |
 
-Labels and badge colors come from `AlertType::label()` / `AlertType::badgeColor()` (`app/Enums/AlertType.php:15-38`).
+Labels and badge colors come from `AlertType::label()` / `AlertType::badgeColor()` (`app/Enums/AlertType.php:17-45`).
 
 ## Volume growth thresholds
 
@@ -85,11 +86,12 @@ Opening the bell dropdown reveals the 5 most recent alerts across the user's ser
 
 | Alert type | Badge color |
 |-----------|-------------|
-| Volume Growth | amber (`AlertType.php:33`) |
-| Disk Usage | red (`AlertType.php:34`) |
-| Required Mount Gone | red (`AlertType.php:35`) |
-| New Mounts | amber (`AlertType.php:36`) |
-| Backup Failed | red (`AlertType.php:37`) |
-| Restore Failed | red (`AlertType.php:38`) |
-| Verification Failed | red (`AlertType.php:39`) |
-| Restore Completed | teal (`AlertType.php:40`) |
+| Volume Growth | amber (`AlertType.php:35`) |
+| Disk Usage | red (`AlertType.php:36`) |
+| Required Mount Gone | red (`AlertType.php:37`) |
+| New Mounts | amber (`AlertType.php:38`) |
+| Backup Failed | red (`AlertType.php:39`) |
+| Restore Failed | red (`AlertType.php:40`) |
+| Verification Failed | red (`AlertType.php:41`) |
+| Restore Completed | teal (`AlertType.php:42`) |
+| Server Unreachable | red (`AlertType.php:43`) |

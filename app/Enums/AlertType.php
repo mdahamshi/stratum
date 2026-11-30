@@ -12,6 +12,7 @@ enum AlertType: string
     case RESTORE_FAILED = 'restore_failed';
     case VERIFICATION_FAILED = 'verification_failed';
     case RESTORE_COMPLETED = 'restore_completed';
+    case SERVER_UNREACHABLE = 'server_unreachable';
 
     public function label(): string
     {
@@ -24,6 +25,7 @@ enum AlertType: string
             self::RESTORE_FAILED => 'Restore Failed',
             self::VERIFICATION_FAILED => 'Verification Failed',
             self::RESTORE_COMPLETED => 'Restore Completed',
+            self::SERVER_UNREACHABLE => 'Server Unreachable',
         };
     }
 
@@ -38,6 +40,7 @@ enum AlertType: string
             self::RESTORE_FAILED => 'red',
             self::VERIFICATION_FAILED => 'red',
             self::RESTORE_COMPLETED => 'teal',
+            self::SERVER_UNREACHABLE => 'red',
         };
     }
 }

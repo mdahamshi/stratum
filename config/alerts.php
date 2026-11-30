@@ -104,4 +104,18 @@ return [
          */
         'dedup_hours' => 24,
     ],
+
+    /*
+     * Unreachable server alerts — fire when the hourly storage measurement
+     * cannot reach the server. An unreachable server nags daily until it is
+     * reachable again — silence would repeat the diagnosed 9-day invisibility.
+     */
+    'unreachable' => [
+        /*
+         * Deduplication window in hours. A second evaluation within this
+         * window for the same server produces no new alert.
+         * An unreachable server nags daily until it is reachable again.
+         */
+        'dedup_hours' => (int) env('ALERTS_UNREACHABLE_DEDUP_HOURS', 24),
+    ],
 ];

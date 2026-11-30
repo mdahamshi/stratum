@@ -2,7 +2,10 @@
 
 namespace App\Jobs;
 
+use App\Enums\AlertType;
 use App\Enums\ServerConnectionStatus;
+use App\Exceptions\ConnectionException;
+use App\Models\Alert;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Alerts\AlertEvaluator;
@@ -107,6 +110,11 @@ class CollectStorageMeasurementsJob implements ShouldQueue
             try {
                 $result = $collector->collect($server);
 
+                Alert::query()
+                    ->where('server_id', $server->getKey())
+                    ->where('alert_type', AlertType::SERVER_UNREACHABLE)
+                    ->delete();
+
                 $itemsMeasured = $result['items_measured'] + $result['volumes_measured'];
 
                 if ($itemsMeasured > 0 || $result['mounts_measured'] > 0) {
@@ -120,6 +128,29 @@ class CollectStorageMeasurementsJob implements ShouldQueue
                     'server_id' => $server->id,
                     'exception' => $e,
                 ]);
+
+                if ($e instanceof ConnectionException) {
+                    $dedupKey = sprintf('server_unreachable:%s', $server->id);
+
+                    $hours = (int) config('alerts.unreachable.dedup_hours', 24);
+
+                    $isDeduped = Alert::query()
+                        ->where('server_id', $server->id)
+                        ->where('dedup_key', $dedupKey)
+                        ->where('created_at', '>=', now()->subHours($hours))
+                        ->exists();
+
+                    if (! $isDeduped) {
+                        Alert::create([
+                            'server_id' => $server->id,
+                            'alert_type' => AlertType::SERVER_UNREACHABLE,
+                            'storage_item_id' => null,
+                            'message' => 'Server unreachable — storage measurement failed',
+                            'context' => ['error' => $e->getMessage()],
+                            'dedup_key' => $dedupKey,
+                        ]);
+                    }
+                }
             }
 
             $server->refresh();
