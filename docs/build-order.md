@@ -1250,3 +1250,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-29 task-1229 Alerts page: stable page order with an id tiebreaker
 - 2026-11-30 task-1230 Alerts page: out-of-range page renders the fallback row, never the empty state
 - 2026-11-30 task-1231 Server Unreachable alert: the hourly measurement job records dead servers (diagnosis finding 1)
+- 2026-11-30 task-1232 Plan page: remove the UNKNOWN-pile trend block (user: looks awful, complicates the page)

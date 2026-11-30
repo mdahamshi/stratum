@@ -2,15 +2,12 @@
 
 namespace App\Services;
 
-use App\Enums\Policy;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * In-memory diff between a backup plan and its predecessor (joined on storage_item_id),
- * plus UNKNOWN-pile-over-time query across the previous_plan_id chain.
+ * In-memory diff between a backup plan and its predecessor (joined on storage_item_id).
  *
  * No new tables, no persisted diff, no snapshot duplication — per backup-model.md §1.2.
  */
@@ -69,60 +66,6 @@ class PlanDiffService
         }
 
         return $changes;
-    }
-
-    /**
-     * Walk the previous_plan_id chain backward, returning per-plan UNKNOWN (ASK) counts and sizes.
-     *
-     * Returns newest → oldest (the input plan first, then its previous, etc.).
-     * Only items with policy = ASK count. Null size_bytes treated as 0.
-     * Hard cap of 100 linked plans with visited-set cycle guard.
-     *
-     * @return Collection<int, array{plan_id: int, generated_at: ?Carbon, unknown_item_count: int, unknown_size_bytes: int}>
-     */
-    public function unknownPileOverTime(BackupPlan $plan): Collection
-    {
-        $planIds = [];
-        $visited = [];
-        $current = $plan;
-
-        while ($current !== null && count($planIds) < 100) {
-            if (isset($visited[$current->id])) {
-                break;
-            }
-            $visited[$current->id] = true;
-            $planIds[] = $current->id;
-            $current = $current->previousPlan;
-        }
-
-        $items = BackupPlanItem::query()
-            ->whereIn('plan_id', $planIds)
-            ->where('policy', Policy::ASK)
-            ->select('plan_id', 'size_bytes')
-            ->get();
-
-        $grouped = $items->groupBy('plan_id')->map(function ($group) {
-            return [
-                'unknown_item_count' => $group->count(),
-                'unknown_size_bytes' => $group->sum(fn ($item) => $item->size_bytes ?? 0),
-            ];
-        });
-
-        $result = new Collection;
-
-        foreach ($planIds as $planId) {
-            $planModel = BackupPlan::find($planId);
-            $data = $grouped[$planId] ?? ['unknown_item_count' => 0, 'unknown_size_bytes' => 0];
-
-            $result->push([
-                'plan_id' => $planId,
-                'generated_at' => $planModel?->generated_at,
-                'unknown_item_count' => $data['unknown_item_count'],
-                'unknown_size_bytes' => $data['unknown_size_bytes'],
-            ]);
-        }
-
-        return $result;
     }
 
     /**

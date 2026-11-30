@@ -175,22 +175,6 @@ new #[Title('Backup plan')] class extends Component {
         return app(PlanDiffService::class)->diff($plan, $plan->previousPlan);
     }
 
-    /**
-     * Get the UNKNOWN pile trend for the current plan.
-     *
-     * @return Collection<int, array{plan_id: int, generated_at: ?Carbon, unknown_item_count: int, unknown_size_bytes: int}>
-     */
-    #[Computed]
-    public function unknownTrend(): Collection
-    {
-        $plan = $this->plan;
-        if ($plan === null) {
-            return new Collection();
-        }
-
-        return app(PlanDiffService::class)->unknownPileOverTime($plan);
-    }
-
     #[Computed]
     public function latestBackup(): ?Backup
     {
@@ -643,7 +627,6 @@ new #[Title('Backup plan')] class extends Component {
             $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
             $reviewItems = $plan->items->where('policy', Policy::REVIEW);
             $diff = $this->planDiff();
-            $unknownTrend = $this->unknownTrend();
             $skippedDbDumps = $this->skippedDbDumps();
             $lastRunFailure = $this->lastRunFailure();
         @endphp
@@ -800,26 +783,6 @@ new #[Title('Backup plan')] class extends Component {
                     </div>
                 @endif
 
-                {{-- UNKNOWN-pile trend --}}
-                @if ($unknownTrend->isNotEmpty())
-                    <div class="mt-4" data-test="unknown-trend">
-                        <flux:heading level="4" class="text-sm font-medium text-zinc-500 dark:text-zinc-400 mb-2">
-                            {{ __('UNKNOWN paths over recent runs') }}
-                        </flux:heading>
-                        <div class="flex flex-wrap items-center gap-2 text-sm">
-                            @foreach ($unknownTrend as $index => $entry)
-                                <span class="font-mono text-zinc-700 dark:text-zinc-300">
-                                    {{-- blade-formatter-disable --}}
-                                    {{ $entry['unknown_item_count'] }} {{ __('paths') }} · {{ \App\Support\ByteSize::from($entry['unknown_size_bytes'])->toNullableHuman() }}
-                                    {{-- blade-formatter-enable --}}
-                                </span>
-                                @if ($index < $unknownTrend->count() - 1)
-                                    <flux:icon.arrow-right class="size-4 text-zinc-400" />
-                                @endif
-                            @endforeach
-                        </div>
-                    </div>
-                @endif
             </div>
         @endif
 

@@ -347,58 +347,6 @@ test('plan with previous but zero changes shows "No changes since the last run" 
         ->assertSee('No changes since the last run');
 });
 
-test('unknown trend renders counts newest to oldest', function (): void {
-    $jellyfin = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'slug' => 'jellyfin',
-        'name' => 'Jellyfin',
-    ]);
-
-    $item1 = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_unknown1', '/unknown1')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
-    $item2 = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_unknown2', '/unknown2')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 2147483648]);
-    $item3 = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_unknown3', '/unknown3')
-        ->create(['server_id' => $this->server->id, 'size_bytes' => 536870912]);
-
-    // Plan 1 (oldest): 2 ASK items
-    $plan1 = BackupPlan::factory()->create([
-        'server_id' => $this->server->id,
-        'generated_at' => now()->subDays(2),
-        'unknown_size_bytes' => 3221225472,
-    ]);
-    BackupPlanItem::factory()->for($plan1, 'plan')->for($item1, 'storageItem')->ask()->create(['size_bytes' => 1073741824]);
-    BackupPlanItem::factory()->for($plan1, 'plan')->for($item2, 'storageItem')->ask()->create(['size_bytes' => 2147483648]);
-
-    // Plan 2: 1 ASK item
-    $plan2 = BackupPlan::factory()->create([
-        'server_id' => $this->server->id,
-        'previous_plan_id' => $plan1->id,
-        'generated_at' => now()->subDay(),
-        'unknown_size_bytes' => 536870912,
-    ]);
-    BackupPlanItem::factory()->for($plan2, 'plan')->for($item3, 'storageItem')->ask()->create(['size_bytes' => 536870912]);
-
-    // Plan 3 (newest): 0 ASK items
-    $plan3 = BackupPlan::factory()->create([
-        'server_id' => $this->server->id,
-        'previous_plan_id' => $plan2->id,
-        'generated_at' => now(),
-        'unknown_size_bytes' => 0,
-    ]);
-    // No ASK items in plan3
-
-    $this->actingAs($this->user);
-
-    Livewire::test('pages::servers.plan', ['server' => $this->server])
-        ->assertSee('data-test="unknown-trend"', false)
-        ->assertSee('UNKNOWN paths over recent runs')
-        // Newest first: plan3 (0), plan2 (1), plan1 (2)
-        ->assertSee('0 paths · 0 B')
-        ->assertSee('1 paths · 512 MB')
-        ->assertSee('2 paths · 3 GB');
-});
-
 test('user cannot see another user\'s plan diff', function (): void {
     $otherUser = User::factory()->create();
     $otherServer = Server::factory()->create(['user_id' => $otherUser->id]);

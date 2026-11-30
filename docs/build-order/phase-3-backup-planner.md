@@ -81,8 +81,9 @@ conventions section covers.
       `ByteSize::toNullableHuman()`; "No changes since the last run" notice when
       diff empty; UNKNOWN-pile trend "UNKNOWN paths over recent runs" inline series
       newest→oldest from `unknownPileOverTime()` with `data-test="unknown-trend"`;
-      `data-test` hooks: `plan-diff-{server->id}`, `diff-change-{storageItemId}`,
-      `plan-diff-no-changes`; unit tests `tests/Unit/PlanDiffServiceTest.php` (15
-      tests), feature test `tests/Feature/PlanDiffViewTest.php` (6 tests); no
-      regression in existing plan tests.
+      (removed 2026-11-30 — plan-page declutter, user decision)
+`data-test` hooks: `plan-diff-{server->id}`, `diff-change-{storageItemId}`,
+       `plan-diff-no-changes`; feature tests `tests/Feature/PlanDiffServiceTest.php` (13
+       tests), feature tests `tests/Feature/PlanDiffViewTest.php` (14 tests); no
+       regression in existing plan tests.
 

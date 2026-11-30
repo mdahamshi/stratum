@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\BackupPlanBuilder;
 use App\Services\PlanFinalization;
 use App\Support\BackupQueueHealth;
+use App\Support\ByteSize;
 use Illuminate\Contracts\Redis\Factory as RedisFactory;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Redis\Connections\Connection;
@@ -1493,4 +1494,41 @@ test('finalizing through the plan page creates a new RecoveryScore row for the s
     $score = RecoveryScore::where('server_id', $this->server->id)->latest('id')->first();
     expect($score->server_id)->toBe($this->server->id)
         ->and($score->calculated_at)->not->toBeNull();
+});
+
+test('UNKNOWN-pile trend block removed from plan page; current-state Unknown badge still renders', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    $configItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 10737418240]);
+
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $configItem->id,
+        'reason' => 'CONFIDENT via curated rule: jellyfin:/config',
+    ]);
+
+    // First plan: no UNKNOWN items.
+    $firstPlan = app(BackupPlanBuilder::class)->build($this->server);
+
+    // Second plan carries an ASK/UNKNOWN item (two-plan chain).
+    $unknownItem = StorageItem::factory()->forApplication($jellyfin, 'custom_data', '/data/custom')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+    Classification::factory()->unresolved()->create([
+        'storage_item_id' => $unknownItem->id,
+        'reason' => 'UNKNOWN: no signal matched',
+    ]);
+
+    $secondPlan = app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertDontSee('UNKNOWN paths over recent runs')
+        ->assertSee('data-test="unknown-total"', false)
+        ->assertSee(ByteSize::from($secondPlan->unknown_size_bytes)->toNullableHuman(), false);
 });
