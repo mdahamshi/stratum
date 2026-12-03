@@ -1252,3 +1252,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-11-30 task-1231 Server Unreachable alert: the hourly measurement job records dead servers (diagnosis finding 1)
 - 2026-11-30 task-1232 Plan page: remove the UNKNOWN-pile trend block (user: looks awful, complicates the page)
 - 2026-12-03 task-1233 Restore the deleted stack_up_timeout_seconds config key (task-1226 replaced it with the soak knob)
+- 2026-12-03 task-1234 Sync site docs with the restore-verification behavior changes (soak clause, :23 re-cite, config table row + source re-pin)

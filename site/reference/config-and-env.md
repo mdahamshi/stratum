@@ -43,8 +43,9 @@ Source: `config/backup.php:7-85`. `reap_threshold_seconds` is the `StaleInFlight
 | `browse_runtime` | `RESTORE_BROWSE_RUNTIME` | `control_plane` |
 | `stack_db_timeout_seconds` | `RESTORE_STACK_DB_TIMEOUT_SECONDS` | `300` |
 | `stack_up_timeout_seconds` | `RESTORE_STACK_UP_TIMEOUT_SECONDS` | `300` |
+| `scratch_soak_seconds` | `RESTORE_SCRATCH_SOAK_SECONDS` | `120` |
 
-Source: `config/restore.php:11-221`. `base_dir` is the restore root — restores are never in-place (architecture rule 9, `docs/architecture.md`); each run lands in a fresh directory under it. The `browse_*` keys feed the restic file browser (`ControlPlaneResticBrowser` default, `target` legacy mode — `config/restore.php:190-194`).
+Source: `config/restore.php:11-229`. `base_dir` is the restore root — restores are never in-place (architecture rule 9, `docs/architecture.md`); each run lands in a fresh directory under it. The `browse_*` keys feed the restic file browser (`ControlPlaneResticBrowser` default, `target` legacy mode — `config/restore.php:190-194`).
 
 ## config/verification.php
 
