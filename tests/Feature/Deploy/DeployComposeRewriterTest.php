@@ -208,3 +208,77 @@ it('clamps a top-level-only cpus declaration in place', function (): void {
     expect((string) $parsed['services']['mealie']['cpus'])->toBe('1')
         ->and($parsed['services']['mealie'])->not->toHaveKey('deploy');
 });
+
+it('caps the undeclared memory resource top-level when only deploy cpus is declared', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          cpus: '4'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('1')
+        ->and($parsed['services']['mealie']['mem_limit'])->toBe('512m');
+});
+
+it('caps the undeclared cpus resource top-level when only top-level mem_limit is declared', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    mem_limit: '2g'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '1g',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['mem_limit'])->toBe('1073741824')
+        ->and($parsed['services']['mealie']['cpus'])->toBe('0.5');
+});
+
+it('emits exactly one cpus form when both top-level and deploy cpus are declared', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    cpus: '4'\n    deploy:\n      resources:\n        limits:\n          cpus: '4'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('1')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('cpus');
+});
+
+it('keeps an unparseable deploy memory limit unchanged', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          memory: 'unlimited'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '1g',
+        'cpus' => '0.5',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['memory'])->toBe('unlimited');
+});
+
+it('keeps an unparseable deploy cpus limit unchanged', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          cpus: 'unlimited'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '512m',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('unlimited')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('cpus');
+});

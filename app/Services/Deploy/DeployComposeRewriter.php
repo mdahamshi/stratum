@@ -222,10 +222,18 @@ class DeployComposeRewriter
 
             if ($hasDeployCpus || $hasDeployMemory || $hasTopLevelCpus || $hasTopLevelMemory) {
                 if ($hasDeployCpus && $cpus !== null) {
-                    $current['deploy']['resources']['limits']['cpus'] = self::clampCpu($limits['cpus'], $cpus);
+                    $clampedCpu = self::clampCpu($limits['cpus'], $cpus);
+                    if ($clampedCpu !== false) {
+                        $current['deploy']['resources']['limits']['cpus'] = $clampedCpu;
+                    }
                     unset($current['cpus']);
                 } elseif ($hasTopLevelCpus && $cpus !== null) {
-                    $current['cpus'] = self::clampCpu($current['cpus'], $cpus);
+                    $clampedCpu = self::clampCpu($current['cpus'], $cpus);
+                    if ($clampedCpu !== false) {
+                        $current['cpus'] = $clampedCpu;
+                    }
+                } elseif ($cpus !== null) {
+                    $current['cpus'] = $cpus;
                 }
                 if ($hasDeployMemory && $memLimit !== null) {
                     $clampedMemory = self::clampMemory($limits['memory'], $memLimit);
@@ -238,6 +246,8 @@ class DeployComposeRewriter
                     if ($clampedMemory !== false) {
                         $current['mem_limit'] = $clampedMemory;
                     }
+                } elseif ($memLimit !== null) {
+                    $current['mem_limit'] = $memLimit;
                 }
             } else {
                 if ($memLimit !== null) {
@@ -565,10 +575,20 @@ class DeployComposeRewriter
     /**
      * Clamp a numeric scratch cap against an existing declared cpu value,
      * emitting min(existing, cap) as a whole-number string when integral.
+     * Returns false when the existing value is not numeric (int/float scalars
+     * or numeric strings), leaving the caller's value untouched.
      */
-    private static function clampCpu(mixed $existing, string $cap): string
+    private static function clampCpu(mixed $existing, string $cap): string|false
     {
-        $value = min((float) $existing, (float) $cap);
+        if (is_int($existing) || is_float($existing)) {
+            $existingValue = (float) $existing;
+        } elseif (is_string($existing) && is_numeric($existing)) {
+            $existingValue = (float) $existing;
+        } else {
+            return false;
+        }
+
+        $value = min($existingValue, (float) $cap);
 
         return $value == (int) $value ? (string) (int) $value : (string) $value;
     }
