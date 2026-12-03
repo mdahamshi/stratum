@@ -218,6 +218,8 @@ return [
      * caps how long that wait may take before a `StackReadiness` failure is
      * raised.
      */
+    'stack_up_timeout_seconds' => (int) env('RESTORE_STACK_UP_TIMEOUT_SECONDS', 300),
+
     /**
      * Readiness soak in seconds for healthcheck-less services during a verified
      * restore test. A service without a healthcheck is only proven by time — the
