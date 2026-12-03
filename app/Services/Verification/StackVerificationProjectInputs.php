@@ -46,6 +46,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
      *     bindMap: array<string, string>,
      *     droppedBinds?: list<string>,
      *     emptyBindMounts?: array<string, string>,
+     *     skippedVolumes?: list<array{project: string, volume: string, message: string}>,
      *     images: array<string, string>,
      *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
@@ -148,14 +149,22 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
         );
 
         // Classify issues by kind — no string matching on builder prose.
+        $skippedVolumes = [];
         foreach ($plan['issues'] as $issue) {
             /** @var StackPlanIssue $issue */
             match ($issue->kind) {
-                StackPlanIssueKind::UndeclaredVolume => Log::warning('verification orphaned volume skipped', [
-                    'project' => $issue->project,
-                    'volume' => $issue->volumeName,
-                    'message' => $issue->message,
-                ]),
+                StackPlanIssueKind::UndeclaredVolume => (function () use ($issue, &$skippedVolumes): void {
+                    Log::warning('verification orphaned volume skipped', [
+                        'project' => $issue->project,
+                        'volume' => $issue->volumeName,
+                        'message' => $issue->message,
+                    ]);
+                    $skippedVolumes[] = [
+                        'project' => $issue->project,
+                        'volume' => $issue->volumeName,
+                        'message' => $issue->message,
+                    ];
+                })(),
                 StackPlanIssueKind::ExternalVolume => throw new InvalidArgumentException(
                     str_replace('deploy cannot remap', 'verification cannot remap', $issue->message)
                 ),
@@ -228,6 +237,7 @@ final class StackVerificationProjectInputs implements StackVerificationProjectIn
             'bindMap' => $bindMap,
             'droppedBinds' => $droppedBinds,
             'emptyBindMounts' => $emptyBindMounts,
+            'skippedVolumes' => $skippedVolumes,
             'images' => $images,
             'volumes' => $volumes,
             'envPath' => $envPath,

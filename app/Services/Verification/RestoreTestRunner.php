@@ -710,6 +710,16 @@ class RestoreTestRunner
                         ]),
                     ]);
                 }
+
+                $skippedVolumes = $inputs['skippedVolumes'] ?? [];
+                if ($skippedVolumes !== []) {
+                    $existingSkippedVolumes = $run->results['skipped_volumes'] ?? [];
+                    $run->update([
+                        'results' => array_merge($run->results ?? [], [
+                            'skipped_volumes' => array_merge($existingSkippedVolumes, $skippedVolumes),
+                        ]),
+                    ]);
+                }
             } catch (\Throwable $e) {
                 if (! $e instanceof RestoreTestStageException) {
                     $e = new RestoreTestStageException(RestoreTestFailureClass::ComposeStage, $e);

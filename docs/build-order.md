@@ -1254,3 +1254,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-03 task-1233 Restore the deleted stack_up_timeout_seconds config key (task-1226 replaced it with the soak knob)
 - 2026-12-03 task-1234 Sync site docs with the restore-verification behavior changes (soak clause, :23 re-cite, config table row + source re-pin)
 - 2026-12-03 task-1235 Caps reconcile covers every resource in exactly one form + clampCpu falls back on unparseable input
+- 2026-12-03 task-1236 Verification detail shows skipped orphaned volumes (mirror the dropped_env_files results-blob pattern)

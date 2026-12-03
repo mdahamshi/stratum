@@ -1581,6 +1581,30 @@ it('skips orphaned volume in verification and records issue', function (): void 
     }));
 });
 
+it('returns skippedVolumes carrying the orphaned volume for verification', function (): void {
+    [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
+
+    // Compose declares postgres-data but storage item uses undeclared-volume (orphaned)
+    $dbApp->storageItems()->update(['docker_volume_name' => 'undeclared-volume']);
+
+    $executed = [];
+    $executor = makeInputsExecutor($server, $executed);
+
+    $inputs = makeInputs($executor);
+
+    Log::spy();
+
+    $result = $inputs->build($server, $backup, '/restored', 1, collect([$dbApp, $webApp]), 'my-stack', '/opt/stack');
+
+    expect($result['skippedVolumes'] ?? null)->toBe([
+        [
+            'project' => 'my-stack',
+            'volume' => 'undeclared-volume',
+            'message' => 'volume undeclared-volume is not declared in the compose files of project my-stack',
+        ],
+    ]);
+});
+
 it('builds database entry even when dump is missing (requireDatabaseDumps=false)', function (): void {
     [$server, $backup, $dbApp, $webApp] = createInputsStackFixtures();
 

@@ -28,7 +28,7 @@ use App\Services\Verification\VerificationRunLifecycle;
 
 uses()->group('verification');
 
-function makeDroppedEnvRunner(Server $server, array &$executed, array $droppedEntries = []): RestoreTestRunner
+function makeDroppedEnvRunner(Server $server, array &$executed, array $droppedEntries = [], array $skippedVolumes = []): RestoreTestRunner
 {
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
@@ -89,6 +89,7 @@ function makeDroppedEnvRunner(Server $server, array &$executed, array $droppedEn
         'databases' => [],
         'projectName' => 'my-stack',
         'workingDir' => '/opt/stack',
+        'skippedVolumes' => $skippedVolumes,
     ]);
 
     $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
@@ -350,7 +351,7 @@ it('merges dropped_env_files alongside pre-existing result keys', function (): v
         ->and($run->results)->toHaveKey('dropped_env_files');
 });
 
-function makeDroppedEnvRunnerTwoSubjects(Server $server, array &$executed): RestoreTestRunner
+function makeDroppedEnvRunnerTwoSubjects(Server $server, array &$executed, array $skippedVolumesPerSubject = []): RestoreTestRunner
 {
     $application1 = Application::factory()->create([
         'server_id' => $server->id,
@@ -399,18 +400,23 @@ function makeDroppedEnvRunnerTwoSubjects(Server $server, array &$executed): Rest
 
     [$rootTree] = recordingRootTree($executor);
 
+    $inputCounter = 0;
     $fakeProjectInputs = Mockery::mock(StackVerificationProjectInputsInterface::class);
-    $fakeProjectInputs->shouldReceive('build')->andReturn([
-        'composeYaml' => ['/restored/opt/stack/docker-compose.yml' => 'version: "3"'],
-        'bindMap' => [],
-        'images' => ['web' => 'nginx:latest'],
-        'volumes' => [],
-        'envPath' => null,
-        'databases' => [],
-        'projectName' => 'my-stack',
-        'workingDir' => '/opt/stack',
-    ]);
+    $fakeProjectInputs->shouldReceive('build')->andReturnUsing(function () use (&$inputCounter, $skippedVolumesPerSubject) {
+        $index = $inputCounter++;
 
+        return [
+            'composeYaml' => ['/restored/opt/stack/docker-compose.yml' => 'version: "3"'],
+            'bindMap' => [],
+            'images' => ['web' => 'nginx:latest'],
+            'volumes' => [],
+            'envPath' => null,
+            'databases' => [],
+            'projectName' => 'my-stack',
+            'workingDir' => '/opt/stack',
+            'skippedVolumes' => $skippedVolumesPerSubject[$index] ?? [],
+        ];
+    });
     $counter = 0;
     $fakeProjectBuilder = Mockery::mock(StackVerificationProjectBuilderInterface::class);
     $fakeProjectBuilder->shouldReceive('build')
@@ -551,5 +557,129 @@ it('appends dropped_env_files across multiple stack subjects', function (): void
     expect($run->results['dropped_env_files'] ?? null)->toBe([
         ['project' => 'stack-a', 'service' => 'web', 'path' => '/env/1'],
         ['project' => 'stack-b', 'service' => 'web', 'path' => '/env/2'],
+    ]);
+});
+
+it('merges skipped_volumes alongside pre-existing result keys', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300, 'backup.poll_interval_ms' => 10, 'verification.poll_interval_ms' => 10]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create(['driver' => 's3']);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
+        'repository_password' => 'password123',
+        'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12,
+    ]);
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'my-stack',
+                    'working_dir' => '/opt/stack',
+                    'files' => ['/var/tmp/stratum/1/1/compose/stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => ['/var/tmp/stratum/1/1/compose']],
+        ],
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    $executed = [];
+    $runner = makeDroppedEnvRunner($server, $executed, [], [
+        ['project' => 'my-stack', 'volume' => 'orphan-data', 'message' => 'volume orphan-data is not declared in the compose files of project my-stack'],
+    ]);
+
+    $lifecycle = app(VerificationRunLifecycle::class);
+    $lifecycle->adopt($run);
+    $run->refresh();
+
+    $runner->prepare($run);
+    $run->refresh();
+    // pre-existing key from prepare
+    expect($run->results)->toHaveKey('backup_id');
+
+    while ($runner->verifyNext($run)) {
+        $run->refresh();
+    }
+    $run->refresh();
+    if ($run->status === VerificationRunStatus::RUNNING) {
+        $runner->finalize($run);
+    }
+    $run->refresh();
+
+    expect($run->results)->toHaveKey('backup_id')
+        ->and($run->results['skipped_volumes'] ?? null)->toBe([
+            ['project' => 'my-stack', 'volume' => 'orphan-data', 'message' => 'volume orphan-data is not declared in the compose files of project my-stack'],
+        ]);
+});
+
+it('appends skipped_volumes across multiple stack subjects', function (): void {
+    config(['verification.health_check_timeout_seconds' => 300, 'backup.poll_interval_ms' => 10, 'verification.poll_interval_ms' => 10]);
+
+    $server = Server::factory()->create();
+    $destination = BackupDestination::factory()->create(['driver' => 's3']);
+    $repository = BackupRepository::create([
+        'backup_destination_id' => $destination->id,
+        'server_id' => $server->id,
+        'path' => 'test/repo',
+        'repository_password' => 'password123',
+        'keep_daily' => 7, 'keep_weekly' => 4, 'keep_monthly' => 12,
+    ]);
+    Backup::factory()->create([
+        'server_id' => $server->id,
+        'repository_id' => $repository->id,
+        'status' => BackupStatus::COMPLETED,
+        'snapshot_id' => 'abc123',
+        'manifest' => [
+            'compose_files' => [
+                ['project' => 'stack-a', 'working_dir' => '/opt/stack-a', 'files' => ['/x'], 'status' => 'ok'],
+                ['project' => 'stack-b', 'working_dir' => '/opt/stack-b', 'files' => ['/y'], 'status' => 'ok'],
+            ],
+            'snapshot' => ['snapshot_id' => 'abc123', 'paths' => ['/var/tmp/stratum/1/1/compose']],
+        ],
+    ]);
+
+    $run = VerificationRun::factory()->create([
+        'server_id' => $server->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    $executed = [];
+    $runner = makeDroppedEnvRunnerTwoSubjects($server, $executed, [
+        [['project' => 'stack-a', 'volume' => 'orphan-a', 'message' => 'volume orphan-a is not declared in the compose files of project stack-a']],
+        [['project' => 'stack-b', 'volume' => 'orphan-b', 'message' => 'volume orphan-b is not declared in the compose files of project stack-b']],
+    ]);
+
+    $lifecycle = app(VerificationRunLifecycle::class);
+    $lifecycle->adopt($run);
+    $run->refresh();
+
+    $runner->prepare($run);
+    $run->refresh();
+    while ($runner->verifyNext($run)) {
+        $run->refresh();
+    }
+    $run->refresh();
+    if ($run->status === VerificationRunStatus::RUNNING) {
+        $runner->finalize($run);
+    }
+    $run->refresh();
+
+    expect($run->results['skipped_volumes'] ?? null)->toBe([
+        ['project' => 'stack-a', 'volume' => 'orphan-a', 'message' => 'volume orphan-a is not declared in the compose files of project stack-a'],
+        ['project' => 'stack-b', 'volume' => 'orphan-b', 'message' => 'volume orphan-b is not declared in the compose files of project stack-b'],
     ]);
 });

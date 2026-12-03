@@ -555,6 +555,8 @@ new #[Title('Verification')] class extends Component {
     @php
         $droppedEnvFilesRun = $this->runs->first(fn ($r) => is_array($r->results ?? null) && !empty($r->results['dropped_env_files'] ?? []));
         $droppedEnvFilesEntries = $droppedEnvFilesRun ? ($droppedEnvFilesRun->results['dropped_env_files'] ?? []) : [];
+        $skippedVolumesRun = $this->runs->first(fn ($r) => is_array($r->results ?? null) && !empty($r->results['skipped_volumes'] ?? []));
+        $skippedVolumesEntries = $skippedVolumesRun ? ($skippedVolumesRun->results['skipped_volumes'] ?? []) : [];
     @endphp
     @if (!empty($droppedEnvFilesEntries))
         <div class="mt-8" data-test="dropped-env-files">
@@ -567,6 +569,20 @@ new #[Title('Verification')] class extends Component {
                 @endforeach
             </ul>
             <flux:text class="mt-2 text-sm text-zinc-500">{{ __('the verification helper container sees only the staged tree; the stack ran without it') }}</flux:text>
+        </div>
+    @endif
+
+    @if (!empty($skippedVolumesEntries))
+        <div class="mt-8" data-test="skipped-orphaned-volumes">
+            <flux:heading level="3" class="mb-2">{{ __('Skipped orphaned volumes') }}</flux:heading>
+            <ul class="space-y-1">
+                @foreach ($skippedVolumesEntries as $entry)
+                    <li class="text-sm">
+                        {{ $entry['message'] ?? '' }}
+                    </li>
+                @endforeach
+            </ul>
+            <flux:text class="mt-2 text-sm text-zinc-500">{{ __('these volumes are not declared in the compose files; the stack ran without them') }}</flux:text>
         </div>
     @endif
 

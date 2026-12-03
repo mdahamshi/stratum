@@ -1416,6 +1416,45 @@ it('does not render the Config files not staged block when no run carries droppe
         ->assertDontSee('Config files not staged');
 });
 
+it('renders the Skipped orphaned volumes block when a run carries skipped_volumes', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => [
+            'skipped_volumes' => [
+                ['project' => 'my-stack', 'volume' => 'orphan-data', 'message' => 'volume orphan-data is not declared in the compose files of project my-stack'],
+            ],
+        ],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSee('Skipped orphaned volumes')
+        ->assertSee('volume orphan-data is not declared in the compose files of project my-stack');
+});
+
+it('does not render the Skipped orphaned volumes block when no run carries skipped_volumes', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::PASSED,
+        'started_at' => now()->subMinutes(10),
+        'completed_at' => now()->subMinutes(5),
+        'results' => ['health_check' => 'healthy'],
+    ]);
+
+    $this->actingAs($f['user']);
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertDontSee('Skipped orphaned volumes');
+});
+
 it('shows run and application ids in verification history', function (): void {
     $f = makeVerificationPageServer();
 

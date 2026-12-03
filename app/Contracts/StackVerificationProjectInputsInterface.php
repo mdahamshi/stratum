@@ -22,6 +22,7 @@ interface StackVerificationProjectInputsInterface
      *     bindMap: array<string, string>,
      *     droppedBinds?: list<string>,
      *     emptyBindMounts?: array<string, string>,
+     *     skippedVolumes?: list<array{project: string, volume: string, message: string}>,
      *     images: array<string, string>,
      *     volumes: list<array{key: string, source: string, destination: string, restored?: bool}>,
      *     envPath: string|null,
