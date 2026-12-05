@@ -3,6 +3,7 @@
 use App\Enums\AlertType;
 use App\Enums\DataNature;
 use App\Models\Alert;
+use App\Models\AlertDismissal;
 use App\Models\Application;
 use App\Models\Classification;
 use App\Models\DiskUsageSnapshot;
@@ -987,5 +988,34 @@ describe('Required mount gone alert excludes archived applications', function ()
         $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
 
         expect($alerts)->toHaveCount(1);
+    });
+});
+
+describe('Dismissed coverage-gap alerts', function (): void {
+    it('a dismissed required_mount_gone key produces no new alert on the next evaluation', function (): void {
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'pg_data',
+            'host_path' => '/var/lib/postgresql/data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subHours(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        AlertDismissal::query()->create([
+            'server_id' => $this->server->id,
+            'dedup_key' => "required_mount_gone:{$staleItem->id}",
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0)
+            ->and(Alert::query()->where('server_id', $this->server->id)->count())->toBe(0);
     });
 });

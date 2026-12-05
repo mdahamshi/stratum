@@ -7,6 +7,7 @@ use App\Enums\ServerConnectionStatus;
 use App\Jobs\CollectStorageMeasurementsJob;
 use App\Jobs\ServerDiscoveryJob;
 use App\Models\Alert;
+use App\Models\AlertDismissal;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\StorageItem;
@@ -237,4 +238,22 @@ it('test_a_successful_scan_resolves_open_new_mounts_alerts', function (): void {
 
     expect($server->refresh()->connection_status)->toBe(ServerConnectionStatus::CONNECTED);
     expect(Alert::where('server_id', $server->id)->where('alert_type', AlertType::NEW_MOUNTS)->exists())->toBeFalse();
+});
+
+it('test_a_dismissed_new_mounts_key_produces_no_new_drift_alert', function (): void {
+    AlertDismissal::query()->create([
+        'server_id' => $this->server->id,
+        'dedup_key' => 'new_mounts:'.$this->server->id,
+    ]);
+
+    $ps = 'abc123';
+    $inspect = '{"Name":"/app","Config":{"Image":"nginx:alpine","Labels":{}},"Mounts":[{"Type":"bind","Name":"","Source":"/srv/newmount","Destination":"/data"}]}';
+
+    $executor = makeNewMountsExecutor($ps, $inspect);
+    $service = new RemoteInventoryDriftCheck($executor);
+
+    $count = $service->check($this->server);
+
+    expect($count)->toBe(1);
+    expect(Alert::where('server_id', $this->server->id)->where('alert_type', AlertType::NEW_MOUNTS)->count())->toBe(0);
 });

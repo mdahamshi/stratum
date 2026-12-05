@@ -17,6 +17,11 @@ new #[Title('Alerts')] class extends Component {
      */
     public ?int $confirmingDeleteAlertId = null;
 
+    /**
+     * The alert id whose dismiss-confirmation modal is currently open, or null.
+     */
+    public ?int $confirmingDismissAlertId = null;
+
     public function mount(): void
     {
         $user = Auth::user();
@@ -31,6 +36,9 @@ new #[Title('Alerts')] class extends Component {
      * The paginated, full-history alert feed for the authenticated user's
      * servers, newest first. Scoped to the owning user — never a global query.
      *
+     * A dismissal row for the same (server_id, dedup_key) marks the row as
+     * "dismissed" (muted, acknowledged) while keeping it visible and deletable.
+     *
      * @return \Illuminate\Contracts\Pagination\LengthAwarePaginator<int, Alert>
      */
     #[Computed]
@@ -39,10 +47,12 @@ new #[Title('Alerts')] class extends Component {
         $serverIds = Auth::user()?->servers()->pluck('id') ?? collect();
 
         return Alert::query()
-            ->whereIn('server_id', $serverIds)
+            ->whereIn('alerts.server_id', $serverIds)
             ->with('server')
-            ->orderBy('created_at', 'desc')
-            ->orderBy('id', 'desc')
+            ->select('alerts.*')
+            ->selectRaw('exists (select 1 from alert_dismissals d where d.server_id = alerts.server_id and d.dedup_key = alerts.dedup_key) as is_dismissed')
+            ->orderBy('alerts.created_at', 'desc')
+            ->orderBy('alerts.id', 'desc')
             ->paginate(25);
     }
 
@@ -61,6 +71,16 @@ new #[Title('Alerts')] class extends Component {
     public function confirmDeleteAlert(int $alertId): void
     {
         $this->confirmingDeleteAlertId = $this->confirmingDeleteAlertId === $alertId ? null : $alertId;
+        $this->confirmingDismissAlertId = null;
+    }
+
+    /**
+     * Open (or toggle closed) the dismiss-confirmation modal for an alert row.
+     */
+    public function confirmDismissAlert(int $alertId): void
+    {
+        $this->confirmingDismissAlertId = $this->confirmingDismissAlertId === $alertId ? null : $alertId;
+        $this->confirmingDeleteAlertId = null;
     }
 
     /**
@@ -86,6 +106,43 @@ new #[Title('Alerts')] class extends Component {
         $this->confirmingDeleteAlertId = null;
 
         Flux::toast(variant: 'success', text: __('Alert deleted.'));
+    }
+
+    /**
+     * Dismiss a coverage-gap alert by silencing its dedup key for this server.
+     *
+     * Authorization runs through the alert's owning-server update policy (same
+     * as delete). SERVER_UNREACHABLE is rejected: config/alerts.php documents the
+     * diagnosed 9-day invisibility precedent — an unreachable server must keep
+     * nagging daily until reachable, and it self-clears on recovery. Alerts with
+     * no dedup_key cannot be silenced safely.
+     *
+     * No audit entry: deleting/dismissing an alert is notification management.
+     * Coverage decisions go through exclusion and stay audited (backup_exclusion.exclude).
+     */
+    public function dismissAlert(int $alertId): void
+    {
+        $alert = Alert::findOrFail($alertId);
+        $this->authorize('update', $alert);
+
+        if ($alert->alert_type === \App\Enums\AlertType::SERVER_UNREACHABLE || $alert->dedup_key === null || $alert->dedup_key === '') {
+            Flux::toast(variant: 'danger', text: __('This alert cannot be dismissed.'));
+
+            $this->confirmingDismissAlertId = null;
+
+            return;
+        }
+
+        \App\Models\AlertDismissal::query()->firstOrCreate([
+            'server_id' => $alert->server_id,
+            'dedup_key' => $alert->dedup_key,
+        ]);
+
+        unset($this->alerts, $this->hasAlerts);
+
+        $this->confirmingDismissAlertId = null;
+
+        Flux::toast(variant: 'success', text: __('Alert dismissed.'));
     }
 
     /**
@@ -179,11 +236,18 @@ new #[Title('Alerts')] class extends Component {
 
                 <flux:table.rows>
                     @forelse ($this->alerts as $alert)
-                        <flux:table.row :key="$alert->id">
+                        <flux:table.row :key="$alert->id" @class(['opacity-60' => (bool) $alert->is_dismissed])>
                             <flux:table.cell>
-                                <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($this->alertBadgeColor($alert)) }} bg-transparent">
-                                    {{ $alert->alert_type->label() }}
-                                </flux:badge>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor($this->alertBadgeColor($alert)) }} bg-transparent">
+                                        {{ $alert->alert_type->label() }}
+                                    </flux:badge>
+                                    @if ($alert->is_dismissed)
+                                        <flux:badge data-test="alert-dismissed" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('zinc') }} bg-transparent">
+                                            {{ __('Dismissed') }}
+                                        </flux:badge>
+                                    @endif
+                                </div>
                             </flux:table.cell>
                             <flux:table.cell>
                                 <flux:link :href="route('servers.show', $alert->server)" wire:navigate>
@@ -205,9 +269,18 @@ new #[Title('Alerts')] class extends Component {
                                 {{ $alert->created_at->diffForHumans() }}
                             </flux:table.cell>
                             <flux:table.cell align="end" class="whitespace-nowrap">
-                                <x-row-action danger icon="trash" wire:click="confirmDeleteAlert({{ $alert->id }})" data-test="alert-delete">
-                                    {{ __('Delete') }}
-                                </x-row-action>
+                                <div class="flex items-center justify-end gap-1">
+                                    @unless ($alert->is_dismissed)
+                                        @if (in_array($alert->alert_type, [\App\Enums\AlertType::REQUIRED_MOUNT_GONE, \App\Enums\AlertType::NEW_MOUNTS], true) && $alert->dedup_key)
+                                            <x-row-action icon="bell-slash" wire:click="confirmDismissAlert({{ $alert->id }})" data-test="alert-dismiss">
+                                                {{ __('Dismiss') }}
+                                            </x-row-action>
+                                        @endif
+                                    @endunless
+                                    <x-row-action danger icon="trash" wire:click="confirmDeleteAlert({{ $alert->id }})" data-test="alert-delete">
+                                        {{ __('Delete') }}
+                                    </x-row-action>
+                                </div>
                             </flux:table.cell>
                         </flux:table.row>
                     @empty
@@ -255,6 +328,33 @@ new #[Title('Alerts')] class extends Component {
 
                     <flux:button wire:click="deleteAlert({{ $deleteAlert->id }})" variant="danger" data-test="alert-delete-confirm">
                         {{ __('Delete') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
+
+    <flux:modal name="confirm-dismiss-alert" class="max-w-lg" wire:model="confirmingDismissAlertId" @close="$set('confirmingDismissAlertId', null)">
+        @php
+            $dismissAlert = $this->confirmingDismissAlertId ? \App\Models\Alert::find($this->confirmingDismissAlertId) : null;
+        @endphp
+        @if ($dismissAlert)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Dismiss this alert?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to dismiss') }} <strong>{{ $dismissAlert->message }}</strong>. {{ __('It will stay muted for this server until the coverage gap resolves and reappears.') }}
+                    </flux:subheading>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="alert-dismiss-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="dismissAlert({{ $dismissAlert->id }})" variant="primary" data-test="alert-dismiss-confirm">
+                        {{ __('Dismiss') }}
                     </flux:button>
                 </div>
             </div>

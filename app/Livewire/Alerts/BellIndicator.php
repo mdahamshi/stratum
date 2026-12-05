@@ -41,6 +41,15 @@ class BellIndicator extends Component
 
         $query = Alert::query()->whereIn('server_id', $serverIds);
 
+        // Dismissed coverage-gap alerts stay visible on the alerts page but must
+        // not re-badge the bell (a dismissed key means "acknowledged this episode").
+        $query->whereNotExists(function ($sub): void {
+            $sub->selectRaw('1')
+                ->from('alert_dismissals')
+                ->whereColumn('alert_dismissals.server_id', 'alerts.server_id')
+                ->whereColumn('alert_dismissals.dedup_key', 'alerts.dedup_key');
+        });
+
         if ($user->alerts_seen_at !== null) {
             $query->where('created_at', '>', $user->alerts_seen_at);
         }

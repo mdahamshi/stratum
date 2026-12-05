@@ -1,10 +1,19 @@
 <?php
 
+use App\Contracts\ServerExecutor;
 use App\Enums\AlertType;
+use App\Jobs\ServerDiscoveryJob;
+use App\Livewire\Alerts\BellIndicator;
 use App\Models\Alert;
+use App\Models\AlertDismissal;
+use App\Models\Application;
 use App\Models\Server;
 use App\Models\StorageItem;
 use App\Models\User;
+use App\Services\BackupPlanBuilder;
+use App\Services\ClassificationRunner;
+use App\Services\ConnectionProbe;
+use App\Services\StorageDiscoveryService;
 use Livewire\Livewire;
 
 test('guests are redirected to login when visiting alerts', function (): void {
@@ -448,4 +457,124 @@ test('the delete confirmation modal opens and confirms deletion', function (): v
         ->assertDontSee('Confirm me');
 
     $this->assertDatabaseMissing('alerts', ['id' => $alert->id]);
+});
+
+test('dismissing a SERVER_UNREACHABLE alert is rejected with no dismissal row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $alert = Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::SERVER_UNREACHABLE,
+        'message' => 'Server unreachable — storage measurement failed',
+        'dedup_key' => "server_unreachable:{$server->id}",
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::alerts.index')
+        ->call('dismissAlert', $alert->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger');
+
+    expect(AlertDismissal::query()->count())->toBe(0);
+    expect(Alert::query()->find($alert->id))->not->toBeNull();
+});
+
+test('an un-stale transition purges the dismissal and a scan purges the new_mounts dismissal', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $app = Application::factory()->create(['server_id' => $server->id]);
+    $staleItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $app->id,
+        'name' => 'pg_data',
+        'host_path' => '/var/lib/postgresql/data',
+        'mount_path' => '/var/lib/postgresql/data',
+        'is_stale' => true,
+        'stale_since' => now()->subHours(2),
+    ]);
+
+    AlertDismissal::query()->create([
+        'server_id' => $server->id,
+        'dedup_key' => "required_mount_gone:{$staleItem->id}",
+    ]);
+    AlertDismissal::query()->create([
+        'server_id' => $server->id,
+        'dedup_key' => "new_mounts:{$server->id}",
+    ]);
+
+    // Un-stale transition: the real upsert path marks the item fresh (stale_since null).
+    $service = app(StorageDiscoveryService::class);
+    $ref = new ReflectionClass($service);
+    $method = $ref->getMethod('upsertMount');
+    $method->setAccessible(true);
+    $fresh = $method->invoke($service, $server, $app, [
+        'type' => 'bind',
+        'name' => '',
+        'source' => '/var/lib/postgresql/data',
+        'destination' => '/var/lib/postgresql/data',
+    ], []);
+
+    expect($fresh->stale_since)->toBeNull();
+    expect(AlertDismissal::query()
+        ->where('server_id', $server->id)
+        ->where('dedup_key', "required_mount_gone:{$staleItem->id}")
+        ->exists())->toBeFalse();
+
+    // Scan purge for new_mounts.
+    $server->update(['connection_status' => 'connecting']);
+    $probe = Mockery::mock(ConnectionProbe::class);
+    $probe->shouldReceive('probe')->once()->with($server);
+    $discovery = Mockery::mock(StorageDiscoveryService::class);
+    $discovery->shouldReceive('discover')->once()->with($server);
+    $executor = Mockery::mock(ServerExecutor::class);
+    $executor->shouldReceive('disconnect')->once()->with($server);
+    $classificationRunner = Mockery::mock(ClassificationRunner::class);
+    $classificationRunner->shouldReceive('run')->andReturn(0);
+    $builder = Mockery::mock(BackupPlanBuilder::class);
+    (new ServerDiscoveryJob($server))->handle($probe, $discovery, $executor, $classificationRunner, $builder);
+
+    expect(AlertDismissal::query()
+        ->where('server_id', $server->id)
+        ->where('dedup_key', "new_mounts:{$server->id}")
+        ->exists())->toBeFalse();
+});
+
+test('the page renders a muted Dismissed badge and BellIndicator unseenCount excludes dismissed alerts', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host']);
+
+    $dismissed = Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::NEW_MOUNTS,
+        'message' => 'Dismissed mount alert',
+        'dedup_key' => "new_mounts:{$server->id}",
+        'created_at' => now(),
+    ]);
+    $active = Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::REQUIRED_MOUNT_GONE,
+        'message' => 'Active coverage gap alert',
+        'dedup_key' => "required_mount_gone:999",
+        'created_at' => now()->subMinute(),
+    ]);
+
+    AlertDismissal::query()->create([
+        'server_id' => $server->id,
+        'dedup_key' => "new_mounts:{$server->id}",
+    ]);
+
+    $this->actingAs($user);
+
+    $this->get(route('alerts.index'))
+        ->assertOk()
+        ->assertSee('Dismissed')
+        ->assertSee('data-test="alert-dismissed"', false)
+        ->assertSee('data-test="alert-dismiss"', false);
+
+    // Bell excludes dismissed, counts the active one.
+    $user->alerts_seen_at = null;
+    $user->save();
+
+    Livewire::test(BellIndicator::class)
+        ->assertSee('1');
 });

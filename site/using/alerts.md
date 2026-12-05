@@ -46,7 +46,16 @@ Items on an archived (dismissed) application never alert (`app/Services/Alerts/A
 
 ## New mounts
 
-A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/ServerDiscoveryJob.php:248-253`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"`) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
+A successful scan deletes any open `NEW_MOUNTS` alert for the server and purges its dismissal so a future coverage gap can re-nag (`app/Jobs/ServerDiscoveryJob.php:256-274`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"`) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
+
+## Dismissal
+
+Coverage-gap alerts can be dismissed per key so the same gap does not re-create rows on every 24h dedup expiry. Dismissal is **per (server, dedup key)** and applies to the **coverage-gap family only**: `REQUIRED_MOUNT_GONE` and `NEW_MOUNTS` (and `NEW_APPS` once it exists). The alerts page offers **Dismiss** (`data-test="alert-dismiss"`) with a confirmation modal; accepting it upserts an `alert_dismissals` row for the alert's server and dedup key (`app/Models/AlertDismissal.php`, `app/Services/Alerts/AlertDedup.php::silenced()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`).
+
+- **Purge-on-resolve (what makes dismissal safe).** Dismissal acknowledges the current episode only. When the gap resolves, Stratum deletes the dismissal so a future gap re-nags: an un-stale transition (a mount reappears, `stale_since` becomes null) purges the `required_mount_gone:{id}` dismissal (`app/Services/StorageDiscoveryService.php:586-596`), and a successful scan purges the `new_mounts:{server_id}` dismissal (`app/Jobs/ServerDiscoveryJob.php:256-274`).
+- **SERVER_UNREACHABLE is not dismissible.** The action rejects it with a danger toast (`resources/views/pages/alerts/⚡index.blade.php:141-147`). An unreachable server must keep nagging daily until reachable — silencing it would repeat the diagnosed 9-day invisibility (see `config/alerts.php:108-118`); it self-clears on recovery (`app/Jobs/CollectStorageMeasurementsJob.php:116-119`).
+- **Volume growth and disk usage are delete-only.** They are episodic thresholds with no clean resolve event, and their 6h dedup windows make recurrence less painful (`app/Services/Alerts/AlertDedup.php:10-18`).
+- Dismissed rows stay visible on the alerts page, muted with a **Dismissed** badge (`data-test="alert-dismissed"`), and remain deletable. Dismissal is notification management (no audit entry); coverage decisions go through exclusion and stay audited.
 
 ## The Alert record
 
@@ -54,7 +63,7 @@ A successful scan deletes any open `NEW_MOUNTS` alert for the server (`app/Jobs/
 
 ## The alerts page
 
-The Alerts page (`resources/views/pages/alerts/⚡index.blade.php`) renders one flat, paginated table of every alert on the authenticated user's servers — there is no time window, so an alert created more than 7 days ago is still listed (`resources/views/pages/alerts/⚡index.blade.php:30-47`). Rows are ordered newest first (`resources/views/pages/alerts/⚡index.blade.php:44-45`), 25 per page (`resources/views/pages/alerts/⚡index.blade.php:46`), with pagination controls rendered under the table when there are more pages (`resources/views/pages/alerts/⚡index.blade.php:222-226`). Each row carries a Type badge (`resources/views/pages/alerts/⚡index.blade.php:183-187`), a Server column naming the owning server (`resources/views/pages/alerts/⚡index.blade.php:188-192`), the alert message with its named-cause detail line, and a relative timestamp (`resources/views/pages/alerts/⚡index.blade.php:204-206`). Each row's Server cell links to the owning server's page (`resources/views/pages/alerts/⚡index.blade.php:188-192`). Each row also carries a per-row **Delete** button (`data-test="alert-delete"`; `resources/views/pages/alerts/⚡index.blade.php:207-211`) that opens a confirmation modal (`resources/views/pages/alerts/⚡index.blade.php:237-262`) and removes just that alert via `deleteAlert()` (`resources/views/pages/alerts/⚡index.blade.php:77-89`).
+The Alerts page (`resources/views/pages/alerts/⚡index.blade.php`) renders one flat, paginated table of every alert on the authenticated user's servers — there is no time window, so an alert created more than 7 days ago is still listed (`resources/views/pages/alerts/⚡index.blade.php:40-64`). Rows are ordered newest first (`resources/views/pages/alerts/⚡index.blade.php:60-61`), 25 per page (`resources/views/pages/alerts/⚡index.blade.php:62`), with pagination controls rendered under the table when there are more pages. Each row carries a Type badge, a Server column naming the owning server (linking to the server page), the alert message with its named-cause detail line, and a relative timestamp. Each row also carries a per-row **Dismiss** button (`data-test="alert-dismiss"`) for coverage-gap alerts that opens a confirmation modal and silences that alert's dedup key (`dismissAlert()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`), and a per-row **Delete** button (`data-test="alert-delete"`; `resources/views/pages/alerts/⚡index.blade.php:95-108`) that opens a confirmation modal and removes just that alert. Dismissed rows stay visible but are muted and carry a **Dismissed** badge (`data-test="alert-dismissed"`); they remain deletable (`resources/views/pages/alerts/⚡index.blade.php:240-290`).
 
 ## What's not in v1
 
@@ -77,10 +86,10 @@ The amber badge is rendered in the heredoc of `render()` (`app/Livewire/Alerts/B
 
 The badge clears under either of two conditions:
 
-- The user opens the bell dropdown — `updatedOpen` (`BellIndicator.php:70`) flips true to mark alerts seen, which sets `alerts_seen_at` to the current timestamp on the user model.
+- The user opens the bell dropdown — `updatedOpen` (`BellIndicator.php:90`) flips true to mark alerts seen, which sets `alerts_seen_at` to the current timestamp on the user model.
 - The user visits the Alerts page (`tests/Feature/Alerts/BellBadgeTest.php:73-83` — `route('alerts.index')` triggers the mount hook that saves `alerts_seen_at`).
 
-After the badge clears, it does not re-appear until a new alert appears on one of the user's servers.
+Dismissed coverage-gap alerts never re-badge the bell: `unseenCount()` excludes alerts whose `(server_id, dedup_key)` has a dismissal row (`app/Livewire/Alerts/BellIndicator.php:41-49`). After the badge clears, it does not re-appear until a new (non-dismissed) alert appears on one of the user's servers.
 
 ### Dropdown
 

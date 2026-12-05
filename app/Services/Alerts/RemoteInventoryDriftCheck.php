@@ -103,13 +103,11 @@ class RemoteInventoryDriftCheck
 
         $hours = (int) config('alerts.new_mounts.dedup_hours', 24);
 
-        $isDeduped = Alert::query()
-            ->where('server_id', $server->id)
-            ->where('dedup_key', $dedupKey)
-            ->where('created_at', '>=', now()->subHours($hours))
-            ->exists();
+        // Shared guard: window dedup + per-key dismissal (coverage-gap family).
+        // Volume growth / disk usage stay delete-only (no resolve event, 6h window).
+        $isSilenced = app(AlertDedup::class)->silenced($server, $dedupKey, $hours);
 
-        if (! $isDeduped) {
+        if (! $isSilenced) {
             Alert::create([
                 'server_id' => $server->id,
                 'alert_type' => AlertType::NEW_MOUNTS,

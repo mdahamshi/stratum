@@ -176,17 +176,15 @@ class AlertEvaluator
     }
 
     /**
-     * Check if an alert with the given dedup_key was created within the dedup window.
+     * Check if an alert with the given dedup_key was created within the dedup
+     * window, or the key has been dismissed by the user.
+     *
+     * Delegates to AlertDedup so the window semantics and dismissal guard stay
+     * in one place (three pre-existing inline copies + dismissal = rule of three).
      */
     protected function isDeduped(Server $server, string $dedupKey, int $dedupHours): bool
     {
-        $windowStart = now()->subHours($dedupHours);
-
-        return Alert::query()
-            ->where('server_id', $server->id)
-            ->where('dedup_key', $dedupKey)
-            ->where('created_at', '>=', $windowStart)
-            ->exists();
+        return app(AlertDedup::class)->silenced($server, $dedupKey, $dedupHours);
     }
 
     /**

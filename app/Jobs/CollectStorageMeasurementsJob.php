@@ -8,6 +8,7 @@ use App\Exceptions\ConnectionException;
 use App\Models\Alert;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Alerts\AlertDedup;
 use App\Services\Alerts\AlertEvaluator;
 use App\Services\Alerts\RemoteInventoryDriftCheck;
 use App\Services\Measurements\StorageMeasurementCollector;
@@ -134,13 +135,13 @@ class CollectStorageMeasurementsJob implements ShouldQueue
 
                     $hours = (int) config('alerts.unreachable.dedup_hours', 24);
 
-                    $isDeduped = Alert::query()
-                        ->where('server_id', $server->id)
-                        ->where('dedup_key', $dedupKey)
-                        ->where('created_at', '>=', now()->subHours($hours))
-                        ->exists();
+                    // Shared guard: window dedup + per-key dismissal check lives in
+                    // AlertDedup. SERVER_UNREACHABLE is still NOT dismissible via the
+                    // UI (action rejects it) — the 9-day invisibility precedent means
+                    // an unreachable server must keep nagging until reachable.
+                    $isSilenced = app(AlertDedup::class)->silenced($server, $dedupKey, $hours);
 
-                    if (! $isDeduped) {
+                    if (! $isSilenced) {
                         Alert::create([
                             'server_id' => $server->id,
                             'alert_type' => AlertType::SERVER_UNREACHABLE,

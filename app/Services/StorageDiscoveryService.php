@@ -8,6 +8,7 @@ use App\Enums\MountType;
 use App\Enums\SizeUnresolvedReason;
 use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\TimeoutException;
+use App\Models\AlertDismissal;
 use App\Models\Application;
 use App\Models\ApplicationIdentityProposal;
 use App\Models\HostFact;
@@ -549,7 +550,7 @@ class StorageDiscoveryService
     {
         $hostPath = $mount['source'] !== '' ? $mount['source'] : null;
 
-        return StorageItem::updateOrCreate(
+        $item = StorageItem::updateOrCreate(
             ['server_id' => $server->getKey(), 'application_id' => $application->getKey(), 'mount_path' => $mount['destination']],
             [
                 'name' => self::mountName($mount),
@@ -571,6 +572,20 @@ class StorageDiscoveryService
                 'mount_scope' => $this->mountScopeFor($hostPath, $findmnt),
             ],
         );
+
+        // Purge-on-resolve: a stale→fresh transition means this coverage gap is
+        // over. Clear the per-key dismissal so a FUTURE stale episode on the same
+        // item can re-nag (dismissal acknowledges the current episode only).
+        // Guard on "existed before + stale_since changed to null" to avoid firing on
+        // first-seen mounts (wasRecentlyCreated) where there was no prior episode.
+        if (! $item->wasRecentlyCreated && $item->wasChanged('stale_since') && $item->stale_since === null) {
+            AlertDismissal::query()
+                ->where('server_id', $server->getKey())
+                ->where('dedup_key', "required_mount_gone:{$item->id}")
+                ->delete();
+        }
+
+        return $item;
     }
 
     /**

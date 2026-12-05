@@ -13,6 +13,7 @@ use App\Exceptions\DiscoveryFailedException;
 use App\Exceptions\HostKeyMismatchException;
 use App\Exceptions\TimeoutException;
 use App\Models\Alert;
+use App\Models\AlertDismissal;
 use App\Models\DiskLayoutAdvisory;
 use App\Models\Server;
 use App\Models\UserClassificationCorrection;
@@ -247,9 +248,18 @@ class ServerDiscoveryJob implements ShouldQueue
 
     private function resolveDriftAlerts(): void
     {
+        // A successful scan re-establishes the known-mount baseline, so the
+        // current NEW_MOUNTS coverage gap is resolved. Purge the dismissal too:
+        // dismissal acknowledges the current episode only — a future gap must be
+        // able to re-nag (this is what makes dismissal safe).
         Alert::query()
             ->where('server_id', $this->server->getKey())
             ->where('alert_type', AlertType::NEW_MOUNTS)
+            ->delete();
+
+        AlertDismissal::query()
+            ->where('server_id', $this->server->getKey())
+            ->where('dedup_key', sprintf('new_mounts:%d', $this->server->getKey()))
             ->delete();
     }
 
