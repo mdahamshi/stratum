@@ -123,7 +123,6 @@
   "293": "⚡migrate.blade.php",
   "294": "sparkline.blade.php",
   "296": "metrics/⚡index.blade.php",
-  "298": "alerts/⚡index.blade.php",
   "299": "stat-card.blade.php",
   "307": "docker-build-push.sh",
   "310": "lint.sh",
