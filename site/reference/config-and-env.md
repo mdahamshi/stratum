@@ -98,9 +98,10 @@ The thresholds are fixed, in-repo, version-controlled; most values are hardcoded
 | disk_usage | `dedup_hours` | `6` |
 | required_mount_gone | `dedup_hours` | `24` |
 | new_mounts | `dedup_hours` | `24` |
+| new_apps | `dedup_hours` | `24` |
 | unreachable | `dedup_hours` | `24` via `ALERTS_UNREACHABLE_DEDUP_HOURS` (default `24`) |
 
-Source: `config/alerts.php:12-121`. Effective per-nature threshold = global min + nature-specific threshold (`config/alerts.php:28-31`).
+Source: `config/alerts.php:12-135`. Effective per-nature threshold = global min + nature-specific threshold (`config/alerts.php:28-31`).
 
 ## config/deploy.php
 

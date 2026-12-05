@@ -8,6 +8,7 @@ enum AlertType: string
     case DISK_USAGE = 'disk_usage';
     case REQUIRED_MOUNT_GONE = 'required_mount_gone';
     case NEW_MOUNTS = 'new_mounts';
+    case NEW_APPS = 'new_apps';
     case BACKUP_FAILED = 'backup_failed';
     case RESTORE_FAILED = 'restore_failed';
     case VERIFICATION_FAILED = 'verification_failed';
@@ -21,6 +22,7 @@ enum AlertType: string
             self::DISK_USAGE => 'Disk Usage',
             self::REQUIRED_MOUNT_GONE => 'Required Mount Gone',
             self::NEW_MOUNTS => 'New Mounts',
+            self::NEW_APPS => 'New Apps',
             self::BACKUP_FAILED => 'Backup Failed',
             self::RESTORE_FAILED => 'Restore Failed',
             self::VERIFICATION_FAILED => 'Verification Failed',
@@ -36,6 +38,7 @@ enum AlertType: string
             self::DISK_USAGE => 'red',
             self::REQUIRED_MOUNT_GONE => 'red',
             self::NEW_MOUNTS => 'amber',
+            self::NEW_APPS => 'amber',
             self::BACKUP_FAILED => 'red',
             self::RESTORE_FAILED => 'red',
             self::VERIFICATION_FAILED => 'red',

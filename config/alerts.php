@@ -106,6 +106,20 @@ return [
     ],
 
     /*
+     * New apps drift alerts — fire when a server's remote container inventory
+     * contains a workload container that matches no known Application baseline.
+     */
+    'new_apps' => [
+
+        /*
+         * Deduplication window in hours. A second evaluation within this
+         * window for the same server produces no new alert.
+         * A daily nag while the coverage gap persists is deliberate — same coverage-gap semantic as new_mounts.
+         */
+        'dedup_hours' => 24,
+    ],
+
+    /*
      * Unreachable server alerts — fire when the hourly storage measurement
      * cannot reach the server. An unreachable server nags daily until it is
      * reachable again — silence would repeat the diagnosed 9-day invisibility.

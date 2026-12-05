@@ -1259,3 +1259,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-05 task-1238 AlertEvaluator: required_mount_gone skips stale items of archived (user-dismissed) applications
 - 2026-12-05 task-1239 Alerts page: per-row Delete action (makes 'alerts live until deleted' true)
 - 2026-12-05 task-1240 Alert dismissal: per-key silence for the coverage-gap family with purge-on-resolve and a shared dedup guard
+- 2026-12-05 task-1241 NEW_APPS alert: hourly drift check flags containers unknown to the Applications baseline

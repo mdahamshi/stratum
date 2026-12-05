@@ -1,6 +1,6 @@
 # Alerts
 
-Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` is version-controlled in repo, with no settings UI and no user-adjustable storage (`config/alerts.php:8-10`). Alerts are recorded on the `Alert` model, scoped to a server (`app/Models/Alert.php:24-47`), and typed by the `AlertType` enum (`app/Enums/AlertType.php:5-45`).
+Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` is version-controlled in repo, with no settings UI and no user-adjustable storage (`config/alerts.php:8-10`). Alerts are recorded on the `Alert` model, scoped to a server (`app/Models/Alert.php:24-47`), and typed by the `AlertType` enum (`app/Enums/AlertType.php:5-49`).
 
 ## Alert types
 
@@ -10,13 +10,14 @@ Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` 
 | `disk_usage` | Disk Usage | red | A mount point exceeds 85% used, with a named-cause breakdown of top contributors (`config/alerts.php:57-78`). |
 | `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). Items on Archived (dismissed) applications never alert (`app/Services/Alerts/AlertEvaluator.php:247-249`). |
 | `new_mounts` | New Mounts | amber | A server's remote Docker inventory holds mount sources — bind sources or volume names — absent from the server's known StorageItems; checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify and re-plan. |
+| `new_apps` | New Apps | amber | A workload container on the server matches no known Application baseline (including mountless apps like PairDrop that NEW_MOUNTS can never see); checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify. |
 | `server_unreachable` | Server Unreachable | red | The hourly storage measurement cannot reach the server (`app/Jobs/CollectStorageMeasurementsJob.php:111`). Deduplication: 24h (`config/alerts.php:119`) — a daily nag until the server is reachable again, then it clears automatically on a successful collect (`app/Jobs/CollectStorageMeasurementsJob.php:113-116`). |
 | `backup_failed` | Backup Failed | red | A backup run ends FAILED. |
 | `restore_failed` | Restore Failed | red | A restore run ends FAILED. |
 | `verification_failed` | Verification Failed | red | A verified restore test fails. |
 | `restore_completed` | Restore Completed | teal | A restore run completes. |
 
-Labels and badge colors come from `AlertType::label()` / `AlertType::badgeColor()` (`app/Enums/AlertType.php:17-45`).
+Labels and badge colors come from `AlertType::label()` / `AlertType::badgeColor()` (`app/Enums/AlertType.php:18-49`).
 
 ## Volume growth thresholds
 
@@ -46,14 +47,18 @@ Items on an archived (dismissed) application never alert (`app/Services/Alerts/A
 
 ## New mounts
 
-A successful scan deletes any open `NEW_MOUNTS` alert for the server and purges its dismissal so a future coverage gap can re-nag (`app/Jobs/ServerDiscoveryJob.php:256-274`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"`) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
+A successful scan deletes any open `NEW_MOUNTS` alert for the server and purges its dismissal so a future coverage gap can re-nag (`app/Jobs/ServerDiscoveryJob.php:249-267`). The server page shows a count-only banner with a **Re-scan** button (`data-test="new-mounts-banner"`) that re-runs discovery and classification; full path detail lives on the alerts page. Cross-reference the [drift-check section](./servers-and-discovery.md#new-mounts-drift-check) of `site/using/servers-and-discovery.md` for additional context on the hourly re-check cadence and how mounts are diffed against the known baseline.
+
+## New apps
+
+The hourly drift check also flags workload containers that match no known Application baseline as `NEW_APPS` (same dedup window as `new_mounts`, `config/alerts.php:112-120`). This catches mountless apps (for example PairDrop, whose `docker inspect` shows `Mounts: []`) that `NEW_MOUNTS` can never see. Matching reuses `ApplicationIdentityMatcher` unchanged (its oneoff skip, six-rung ladder, and `whereNull('archived_at')` filter), so a container that matches an archived application — the re-deploy-after-dismiss case — counts as new. A successful scan clears the `NEW_APPS` alert and purges its dismissal alongside `NEW_MOUNTS` (`app/Jobs/ServerDiscoveryJob.php:249-267`). Fix: re-scan to classify.
 
 ## Dismissal
 
-Coverage-gap alerts can be dismissed per key so the same gap does not re-create rows on every 24h dedup expiry. Dismissal is **per (server, dedup key)** and applies to the **coverage-gap family only**: `REQUIRED_MOUNT_GONE` and `NEW_MOUNTS` (and `NEW_APPS` once it exists). The alerts page offers **Dismiss** (`data-test="alert-dismiss"`) with a confirmation modal; accepting it upserts an `alert_dismissals` row for the alert's server and dedup key (`app/Models/AlertDismissal.php`, `app/Services/Alerts/AlertDedup.php::silenced()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`).
+Coverage-gap alerts can be dismissed per key so the same gap does not re-create rows on every 24h dedup expiry. Dismissal is **per (server, dedup key)** and applies to the **coverage-gap family only**: `REQUIRED_MOUNT_GONE`, `NEW_MOUNTS`, and `NEW_APPS`. The alerts page offers **Dismiss** (`data-test="alert-dismiss"`) with a confirmation modal; accepting it upserts an `alert_dismissals` row for the alert's server and dedup key (`app/Models/AlertDismissal.php`, `app/Services/Alerts/AlertDedup.php::silenced()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`).
 
-- **Purge-on-resolve (what makes dismissal safe).** Dismissal acknowledges the current episode only. When the gap resolves, Stratum deletes the dismissal so a future gap re-nags: an un-stale transition (a mount reappears, `stale_since` becomes null) purges the `required_mount_gone:{id}` dismissal (`app/Services/StorageDiscoveryService.php:586-596`), and a successful scan purges the `new_mounts:{server_id}` dismissal (`app/Jobs/ServerDiscoveryJob.php:256-274`).
-- **SERVER_UNREACHABLE is not dismissible.** The action rejects it with a danger toast (`resources/views/pages/alerts/⚡index.blade.php:141-147`). An unreachable server must keep nagging daily until reachable — silencing it would repeat the diagnosed 9-day invisibility (see `config/alerts.php:108-118`); it self-clears on recovery (`app/Jobs/CollectStorageMeasurementsJob.php:116-119`).
+- **Purge-on-resolve (what makes dismissal safe).** Dismissal acknowledges the current episode only. When the gap resolves, Stratum deletes the dismissal so a future gap re-nags: an un-stale transition (a mount reappears, `stale_since` becomes null) purges the `required_mount_gone:{id}` dismissal (`app/Services/StorageDiscoveryService.php:586-596`), and a successful scan purges the `new_mounts:{server_id}` and `new_apps:{server_id}` dismissals (`app/Jobs/ServerDiscoveryJob.php:249-267`).
+- **SERVER_UNREACHABLE is not dismissible.** The action rejects it with a danger toast (`resources/views/pages/alerts/⚡index.blade.php:141-147`). An unreachable server must keep nagging daily until reachable — silencing it would repeat the diagnosed 9-day invisibility (see `config/alerts.php:122-134`); it self-clears on recovery (`app/Jobs/CollectStorageMeasurementsJob.php:116-119`).
 - **Volume growth and disk usage are delete-only.** They are episodic thresholds with no clean resolve event, and their 6h dedup windows make recurrence less painful (`app/Services/Alerts/AlertDedup.php:10-18`).
 - Dismissed rows stay visible on the alerts page, muted with a **Dismissed** badge (`data-test="alert-dismissed"`), and remain deletable. Dismissal is notification management (no audit entry); coverage decisions go through exclusion and stay audited.
 
@@ -97,12 +102,13 @@ Opening the bell dropdown reveals the 5 most recent alerts across the user's ser
 
 | Alert type | Badge color |
 |-----------|-------------|
-| Volume Growth | amber (`AlertType.php:35`) |
-| Disk Usage | red (`AlertType.php:36`) |
-| Required Mount Gone | red (`AlertType.php:37`) |
-| New Mounts | amber (`AlertType.php:38`) |
-| Backup Failed | red (`AlertType.php:39`) |
-| Restore Failed | red (`AlertType.php:40`) |
-| Verification Failed | red (`AlertType.php:41`) |
-| Restore Completed | teal (`AlertType.php:42`) |
-| Server Unreachable | red (`AlertType.php:43`) |
+| Volume Growth | amber (`AlertType.php:37`) |
+| Disk Usage | red (`AlertType.php:38`) |
+| Required Mount Gone | red (`AlertType.php:39`) |
+| New Mounts | amber (`AlertType.php:40`) |
+| New Apps | amber (`AlertType.php:41`) |
+| Backup Failed | red (`AlertType.php:42`) |
+| Restore Failed | red (`AlertType.php:43`) |
+| Verification Failed | red (`AlertType.php:44`) |
+| Restore Completed | teal (`AlertType.php:45`) |
+| Server Unreachable | red (`AlertType.php:46`) |

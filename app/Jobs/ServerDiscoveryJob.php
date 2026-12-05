@@ -248,18 +248,21 @@ class ServerDiscoveryJob implements ShouldQueue
 
     private function resolveDriftAlerts(): void
     {
-        // A successful scan re-establishes the known-mount baseline, so the
-        // current NEW_MOUNTS coverage gap is resolved. Purge the dismissal too:
-        // dismissal acknowledges the current episode only — a future gap must be
-        // able to re-nag (this is what makes dismissal safe).
+        // A successful scan re-establishes the known-mount/app baseline, so the
+        // current NEW_MOUNTS/NEW_APPS coverage gaps are resolved. Purge the
+        // dismissals too: dismissal acknowledges the current episode only — a
+        // future gap must be able to re-nag (this is what makes dismissal safe).
         Alert::query()
             ->where('server_id', $this->server->getKey())
-            ->where('alert_type', AlertType::NEW_MOUNTS)
+            ->whereIn('alert_type', [AlertType::NEW_MOUNTS, AlertType::NEW_APPS])
             ->delete();
 
         AlertDismissal::query()
             ->where('server_id', $this->server->getKey())
-            ->where('dedup_key', sprintf('new_mounts:%d', $this->server->getKey()))
+            ->whereIn('dedup_key', [
+                sprintf('new_mounts:%d', $this->server->getKey()),
+                sprintf('new_apps:%d', $this->server->getKey()),
+            ])
             ->delete();
     }
 

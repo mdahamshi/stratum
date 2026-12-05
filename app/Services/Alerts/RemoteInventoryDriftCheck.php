@@ -7,6 +7,7 @@ use App\Enums\AlertType;
 use App\Models\Alert;
 use App\Models\Server;
 use App\Models\StorageItem;
+use App\Services\StorageDiscovery\ApplicationIdentityMatcher;
 use App\Services\StorageDiscovery\ContainerMountParser;
 use App\Support\ShellQuote;
 use App\Support\StratumOwnedContainer;
@@ -20,8 +21,9 @@ class RemoteInventoryDriftCheck
     /**
      * Compare a server's remote container inventory against its known mount
      * sources and create the NEW_MOUNTS coverage-gap alert when drift exists.
+     * Also flags workload containers that match no known Application as NEW_APPS.
      *
-     * Returns the drift count (0 when none).
+     * Returns the mount-drift count (0 when none).
      */
     public function check(Server $server): int
     {
@@ -93,6 +95,56 @@ class RemoteInventoryDriftCheck
         $drift = array_values(array_unique($drift));
         sort($drift);
 
+        $newApps = [];
+
+        foreach ($nonOwned as $container) {
+            $mountCount = count($container['mounts']);
+
+            // Mount-bearing unknown containers are already surfaced by NEW_MOUNTS.
+            // NEW_APPS targets mountless apps (e.g. PairDrop) that NEW_MOUNTS can never see.
+            if ($mountCount > 0) {
+                continue;
+            }
+
+            $match = ApplicationIdentityMatcher::match(
+                $server,
+                $container['labels'],
+                $container['container_name'],
+                $container['image'],
+                $container['mounts'],
+            );
+
+            // Ambiguous candidates count as known (discovery resolves them).
+            if ($match['application'] === null && $match['candidates']->isEmpty()) {
+                $newApps[] = $container['container_name'];
+            }
+        }
+
+        $newApps = array_values(array_unique($newApps));
+        sort($newApps);
+
+        if ($newApps !== []) {
+            $appCount = count($newApps);
+            $appDedupKey = sprintf('new_apps:%d', $server->getKey());
+            $appHours = (int) config('alerts.new_apps.dedup_hours', 24);
+
+            $appSilenced = app(AlertDedup::class)->silenced($server, $appDedupKey, $appHours);
+
+            if (! $appSilenced) {
+                Alert::create([
+                    'server_id' => $server->id,
+                    'alert_type' => AlertType::NEW_APPS,
+                    'storage_item_id' => null,
+                    'message' => sprintf('%d new app(s) detected — re-scan to classify.', $appCount),
+                    'context' => [
+                        'apps' => array_slice($newApps, 0, 5),
+                        'total' => $appCount,
+                    ],
+                    'dedup_key' => $appDedupKey,
+                ]);
+            }
+        }
+
         if ($drift === []) {
             return 0;
         }
@@ -121,6 +173,8 @@ class RemoteInventoryDriftCheck
             ]);
         }
 
+        // Return the mounts-drift count (not apps) so existing callers/tests
+        // keep their int contract. New-app alerting is a side effect here.
         return $count;
     }
 }
