@@ -923,3 +923,69 @@ describe('Required mount gone alert excludes excluded applications', function ()
             ->and($alerts->first()->storage_item_id)->toBe($staleItem->id);
     });
 });
+
+describe('Required mount gone alert excludes archived applications', function (): void {
+    it('produces no REQUIRED_MOUNT_GONE alert for a stale PERSISTENT item on an archived application', function (): void {
+        $archivedApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'dismissed',
+            'slug' => 'dismissed',
+            'compose_project' => null,
+            'compose_working_dir' => null,
+            'archived_at' => now(),
+        ]);
+
+        $archivedItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $archivedApp->id,
+            'name' => 'Dismissed data',
+            'mount_path' => '/dismissed',
+            'host_path' => '/var/lib/docker/volumes/dismissed/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $archivedItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
+    it('still produces an alert for a stale PERSISTENT item on a non-archived application', function (): void {
+        $activeApp = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'postgres',
+            'slug' => 'postgres',
+            'compose_project' => null,
+            'compose_working_dir' => null,
+            'archived_at' => null,
+        ]);
+
+        $staleItem = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $activeApp->id,
+            'name' => 'PostgreSQL data',
+            'mount_path' => '/var/lib/postgresql/data',
+            'host_path' => '/var/lib/docker/volumes/pg_data/_data',
+            'size_bytes' => 10 * (1024 ** 3),
+            'is_stale' => true,
+            'stale_since' => Carbon::now()->subDays(2),
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $staleItem->id,
+            'data_nature' => DataNature::PERSISTENT,
+        ]);
+
+        $alerts = $this->evaluator->evaluateRequiredMountGone($this->server);
+
+        expect($alerts)->toHaveCount(1);
+    });
+});

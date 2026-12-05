@@ -216,6 +216,11 @@ class AlertEvaluator
      * data_nature is PERSISTENT or REGENERATABLE — the natures that default to backed up
      * (REQUIRED/REVIEW policies). DERIVED / NOT_BACKABLE / UNRESOLVED never alert.
      *
+     * Items on an archived application never alert: archived means user-dismissed and out of
+     * alert scope, and because a re-deployed container matches no archived application it
+     * re-enters coverage as a fresh application — dismissal is per-app-lifetime, never a
+     * permanent exclusion.
+     *
      * @return Collection<int, Alert>
      */
     public function evaluateRequiredMountGone(Server $server): Collection
@@ -236,6 +241,10 @@ class AlertEvaluator
 
         foreach ($items as $item) {
             if ($item->application !== null && $exclusionSet->excludes($item->application)) {
+                continue;
+            }
+
+            if ($item->application !== null && $item->application->archived_at !== null) {
                 continue;
             }
 

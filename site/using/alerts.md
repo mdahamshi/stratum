@@ -8,7 +8,7 @@ Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` 
 |------|-------|-------|------------|
 | `volume_growth` | Volume Growth | amber | A classified storage item grows more than the threshold within the 24h window (`config/alerts.php:18-51`). |
 | `disk_usage` | Disk Usage | red | A mount point exceeds 85% used, with a named-cause breakdown of top contributors (`config/alerts.php:57-78`). |
-| `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). |
+| `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). Items on Archived (dismissed) applications never alert (`app/Services/Alerts/AlertEvaluator.php:247-249`). |
 | `new_mounts` | New Mounts | amber | A server's remote Docker inventory holds mount sources — bind sources or volume names — absent from the server's known StorageItems; checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify and re-plan. |
 | `server_unreachable` | Server Unreachable | red | The hourly storage measurement cannot reach the server (`app/Jobs/CollectStorageMeasurementsJob.php:111`). Deduplication: 24h (`config/alerts.php:119`) — a daily nag until the server is reachable again, then it clears automatically on a successful collect (`app/Jobs/CollectStorageMeasurementsJob.php:113-116`). |
 | `backup_failed` | Backup Failed | red | A backup run ends FAILED. |
@@ -41,6 +41,8 @@ Fires when a mount point exceeds `used_pct_threshold` = 85% (`config/alerts.php:
 ## Required mount gone
 
 Fires when a classified storage item that should be backed up (PERSISTENT or REGENERATABLE) goes stale (`config/alerts.php:81-83`). Deduplication: 24h — a daily nag while the coverage gap persists is deliberate (`config/alerts.php:89-91`).
+
+Items on an archived (dismissed) application never alert (`app/Services/Alerts/AlertEvaluator.php:247-249`); a re-deployed container matches no archived application (`app/Services/StorageDiscovery/ApplicationIdentityMatcher.php:55-58`) and re-enters coverage as a fresh application, so dismissal is per-app-lifetime, never a permanent exclusion.
 
 ## New mounts
 
