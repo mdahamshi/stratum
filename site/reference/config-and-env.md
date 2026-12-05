@@ -80,7 +80,7 @@ Source: `config/ssh.php:20`. Seconds; seeds phpseclib's connection handshake and
 
 ## config/alerts.php
 
-All values are hardcoded PHP — no env vars (fixed, in-repo, version-controlled thresholds):
+The thresholds are fixed, in-repo, version-controlled; most values are hardcoded PHP, and one key (`unreachable.dedup_hours`) reads the env var `ALERTS_UNREACHABLE_DEDUP_HOURS` with default `24` — an operator override with no `.env.example` entry:
 
 | Section | Key | Value |
 |---|---|---|
@@ -97,8 +97,10 @@ All values are hardcoded PHP — no env vars (fixed, in-repo, version-controlled
 | disk_usage | `window_hours` | `24` |
 | disk_usage | `dedup_hours` | `6` |
 | required_mount_gone | `dedup_hours` | `24` |
+| new_mounts | `dedup_hours` | `24` |
+| unreachable | `dedup_hours` | `24` via `ALERTS_UNREACHABLE_DEDUP_HOURS` (default `24`) |
 
-Source: `config/alerts.php:18-92`. Effective per-nature threshold = global min + nature-specific threshold (`config/alerts.php:28-31`).
+Source: `config/alerts.php:12-121`. Effective per-nature threshold = global min + nature-specific threshold (`config/alerts.php:28-31`).
 
 ## config/deploy.php
 
@@ -179,7 +181,7 @@ Source: `config/app.php:16-125`. `version` falls through `APP_VERSION` → `SOUR
 
 `.env.example` (125 lines) declares, among others: `APP_NAME`, `APP_VERSION`, `APP_ENV`, `APP_KEY`, `APP_DEBUG`, `APP_URL`, `APP_PORT`, `APP_LOCALE`, `APP_FALLBACK_LOCALE`, `APP_FAKER_LOCALE`, `APP_MAINTENANCE_DRIVER`, `APP_MAINTENANCE_STORE` (commented), `BCRYPT_ROUNDS`, `LOG_CHANNEL`, `LOG_STACK`, `LOG_DEPRECATIONS_CHANNEL`, `LOG_LEVEL`, `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `SESSION_DRIVER`, `SESSION_LIFETIME`, `SESSION_ENCRYPT`, `SESSION_PATH`, `SESSION_DOMAIN`, `BROADCAST_CONNECTION`, `FILESYSTEM_DISK`, `QUEUE_CONNECTION`, `CACHE_STORE`, `CACHE_PREFIX` (commented), `MEMCACHED_HOST`, `REDIS_CLIENT`, `REDIS_HOST`, `REDIS_PASSWORD`, `REDIS_PORT`, `MAIL_MAILER`, `MAIL_SCHEME`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_USE_PATH_STYLE_ENDPOINT`, `HORIZON_NAME`, `HORIZON_DOMAIN`, `HORIZON_PATH`, `HORIZON_PREFIX`, `SSH_TIMEOUT`, `BACKUP_RESTIC_IMAGE`, `RESTORE_BROWSE_RUNTIME`, `RESTORE_BROWSE_TIMEOUT_SECONDS`, `RESTORE_BROWSE_POLL_INTERVAL_MS`, `RESTORE_BROWSE_CACHE_DIR`, `GHCR_REPO`, `STRATUM_TAG`, plus three commented `SERVICE_*` Coolify vars (`.env.example:112-115`).
 
-Keys in `config/` that appear in `.env.example`: `BACKUP_RESTIC_IMAGE`, `RESTORE_BROWSE_*`, `SSH_TIMEOUT`, `QUEUE_CONNECTION`, `HORIZON_*`, `APP_*` (subset). Config keys without any `.env.example` entry (default-only in `config/`): all of `config/backup.php` except `restic_image`, all of `config/restore.php` except the `browse_*` trio + cache dir, all of `config/verification.php`, `config/stratum.php`, `config/alerts.php`, all of `config/deploy.php`, most of `config/queue.php`, and `config/app.php`'s `timezone`, `cipher`, `previous_keys`.
+Keys in `config/` that appear in `.env.example`: `BACKUP_RESTIC_IMAGE`, `RESTORE_BROWSE_*`, `SSH_TIMEOUT`, `QUEUE_CONNECTION`, `HORIZON_*`, `APP_*` (subset). Config keys without any `.env.example` entry (default-only in `config/`): all of `config/backup.php` except `restic_image`, all of `config/restore.php` except the `browse_*` trio + cache dir, all of `config/verification.php`, `config/stratum.php`, all of `config/alerts.php` except the env-backed `unreachable.dedup_hours` — it reads `ALERTS_UNREACHABLE_DEDUP_HOURS` via `env()` with no `.env.example` entry, all of `config/deploy.php`, most of `config/queue.php`, and `config/app.php`'s `timezone`, `cipher`, `previous_keys`.
 
 Source: `.env.example:1-125` read line-by-line at the time of writing; each config key/env pair above was verified against `config/` directly.
 

@@ -1255,3 +1255,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-03 task-1234 Sync site docs with the restore-verification behavior changes (soak clause, :23 re-cite, config table row + source re-pin)
 - 2026-12-03 task-1235 Caps reconcile covers every resource in exactly one form + clampCpu falls back on unparseable input
 - 2026-12-03 task-1236 Verification detail shows skipped orphaned volumes (mirror the dropped_env_files results-blob pattern)
+- 2026-12-05 task-1237 Sync config-and-env.md's config/alerts.php claims with the live file (false no-env-vars sentence, two missing dedup rows, stale Source cite, stale default-only taxonomy)
