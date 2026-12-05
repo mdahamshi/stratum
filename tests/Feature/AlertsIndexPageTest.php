@@ -389,3 +389,63 @@ test('an out-of-range page shows the fallback row and never the empty state', fu
         ->assertSee('No alerts to show')
         ->assertDontSee('You have no alerts yet');
 });
+
+test('deleting an alert removes the row from the page', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $alert = Alert::factory()->create([
+        'server_id' => $server->id,
+        'message' => 'Delete me',
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::alerts.index')
+        ->call('deleteAlert', $alert->id)
+        ->assertHasNoErrors()
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success')
+        ->assertDontSee('Delete me');
+
+    $this->assertDatabaseMissing('alerts', ['id' => $alert->id]);
+});
+
+test('a user cannot delete an alert on another user\'s server', function (): void {
+    $owner = User::factory()->create();
+    $other = User::factory()->create();
+
+    $server = Server::factory()->create(['user_id' => $owner->id]);
+    $alert = Alert::factory()->create(['server_id' => $server->id]);
+
+    $this->actingAs($other);
+
+    Livewire::test('pages::alerts.index')
+        ->call('deleteAlert', $alert->id)
+        ->assertForbidden();
+
+    $this->assertDatabaseHas('alerts', ['id' => $alert->id]);
+});
+
+test('the delete confirmation modal opens and confirms deletion', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $alert = Alert::factory()->create([
+        'server_id' => $server->id,
+        'message' => 'Confirm me',
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::alerts.index')
+        ->call('confirmDeleteAlert', $alert->id)
+        ->assertSet('confirmingDeleteAlertId', $alert->id)
+        ->assertSee('Delete this alert?');
+
+    $component->call('deleteAlert', $alert->id)
+        ->assertHasNoErrors()
+        ->assertSet('confirmingDeleteAlertId', null)
+        ->assertDontSee('Confirm me');
+
+    $this->assertDatabaseMissing('alerts', ['id' => $alert->id]);
+});

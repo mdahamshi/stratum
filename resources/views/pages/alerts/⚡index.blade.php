@@ -2,6 +2,7 @@
 
 use App\Models\Alert;
 use App\Support\ByteSize;
+use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -10,6 +11,11 @@ use Livewire\WithPagination;
 
 new #[Title('Alerts')] class extends Component {
     use WithPagination;
+
+    /**
+     * The alert id whose delete-confirmation modal is currently open, or null.
+     */
+    public ?int $confirmingDeleteAlertId = null;
 
     public function mount(): void
     {
@@ -47,6 +53,39 @@ new #[Title('Alerts')] class extends Component {
     public function hasAlerts(): bool
     {
         return $this->alerts->total() > 0;
+    }
+
+    /**
+     * Open (or toggle closed) the delete-confirmation modal for an alert row.
+     */
+    public function confirmDeleteAlert(int $alertId): void
+    {
+        $this->confirmingDeleteAlertId = $this->confirmingDeleteAlertId === $alertId ? null : $alertId;
+    }
+
+    /**
+     * Delete one alert belonging to the authenticated user.
+     *
+     * Authorization runs through the alert's owning-server update policy
+     * (AlertPolicy delegates to the server owner), so a user can only remove
+     * alerts on servers they own.
+     *
+     * Deliberately no audit entry: deleting an alert is cosmetic cleanup of a
+     * display record, not a domain or coverage decision. Coverage decisions go
+     * through exclusion and stay audited (audit action `backup_exclusion.exclude`).
+     */
+    public function deleteAlert(int $alertId): void
+    {
+        $alert = Alert::findOrFail($alertId);
+        $this->authorize('update', $alert);
+
+        $alert->delete();
+
+        unset($this->alerts, $this->hasAlerts);
+
+        $this->confirmingDeleteAlertId = null;
+
+        Flux::toast(variant: 'success', text: __('Alert deleted.'));
     }
 
     /**
@@ -135,6 +174,7 @@ new #[Title('Alerts')] class extends Component {
                     <flux:table.column>{{ __('Server') }}</flux:table.column>
                     <flux:table.column>{{ __('Message') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Time') }}</flux:table.column>
+                    <flux:table.column align="end"><span class="sr-only">{{ __('Actions') }}</span></flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -164,10 +204,15 @@ new #[Title('Alerts')] class extends Component {
                             <flux:table.cell align="end" class="whitespace-nowrap">
                                 {{ $alert->created_at->diffForHumans() }}
                             </flux:table.cell>
+                            <flux:table.cell align="end" class="whitespace-nowrap">
+                                <x-row-action danger icon="trash" wire:click="confirmDeleteAlert({{ $alert->id }})" data-test="alert-delete">
+                                    {{ __('Delete') }}
+                                </x-row-action>
+                            </flux:table.cell>
                         </flux:table.row>
                     @empty
                         <flux:table.row>
-                            <flux:table.cell colspan="4">{{ __('No alerts to show') }}</flux:table.cell>
+                            <flux:table.cell colspan="5">{{ __('No alerts to show') }}</flux:table.cell>
                         </flux:table.row>
                     @endforelse
                 </flux:table.rows>
@@ -188,4 +233,31 @@ new #[Title('Alerts')] class extends Component {
             </flux:text>
         </div>
     @endif
+
+    <flux:modal name="confirm-delete-alert" class="max-w-lg" wire:model="confirmingDeleteAlertId" @close="$set('confirmingDeleteAlertId', null)">
+        @php
+            $deleteAlert = $this->confirmingDeleteAlertId ? \App\Models\Alert::find($this->confirmingDeleteAlertId) : null;
+        @endphp
+        @if ($deleteAlert)
+            <div class="space-y-6">
+                <div>
+                    <flux:heading size="lg">{{ __('Delete this alert?') }}</flux:heading>
+
+                    <flux:subheading class="mt-2">
+                        {{ __('You are about to delete') }} <strong>{{ $deleteAlert->message }}</strong>.
+                    </flux:subheading>
+                </div>
+
+                <div class="flex justify-end space-x-2 rtl:space-x-reverse">
+                    <flux:modal.close>
+                        <flux:button variant="filled" data-test="alert-delete-cancel">{{ __('Cancel') }}</flux:button>
+                    </flux:modal.close>
+
+                    <flux:button wire:click="deleteAlert({{ $deleteAlert->id }})" variant="danger" data-test="alert-delete-confirm">
+                        {{ __('Delete') }}
+                    </flux:button>
+                </div>
+            </div>
+        @endif
+    </flux:modal>
 </section>
