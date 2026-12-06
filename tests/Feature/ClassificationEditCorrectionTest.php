@@ -506,3 +506,39 @@ test('removeCorrection on a row with no correction throws ValidationException', 
     $component->call('removeCorrection', $classification->id)
         ->assertHasErrors();
 });
+
+test('resolveUnknown on a stale item writes the correction and appends an EXPLICIT row for that stale item (fold-in)', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $item = StorageItem::factory()->forApplication($application, 'data_volume', '/opt/app/data')
+        ->create([
+            'server_id' => $server->id,
+            'is_stale' => true,
+        ]);
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->call('resolveUnknown', $classification->id, 'persistent')
+        ->assertDispatched('toast-show');
+
+    $correction = UserClassificationCorrection::query()->where('user_id', $user->id)->first();
+
+    expect($correction)->not->toBeNull()
+        ->and($correction->path_signature)->toBe('custom-app:/opt/app/data')
+        ->and($correction->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($correction->original_tier)->toBe(Tier::UNKNOWN);
+
+    $fresh = Classification::where('storage_item_id', $item->id)->latest('id')->first();
+
+    expect($fresh)->not->toBeNull()
+        ->and($fresh->tier)->toBe(Tier::EXPLICIT)
+        ->and($fresh->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($fresh->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown');
+});

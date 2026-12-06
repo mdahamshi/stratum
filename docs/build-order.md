@@ -1270,3 +1270,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1249 Stack sticky-column action-button groups vertically on mobile
 - 2026-12-06 task-1250 Top-bar breadcrumbs shrink and ellipsize on narrow viewports instead of overflowing the page
 - 2026-12-06 task-1251 Global classifications page counts corrected-but-stale paths as unresolved (signature built from the classification's lazily-loaded storageItem)
+- 2026-12-06 task-1252 User corrections fold into classification rows for stale items (runner waives the stale skip when a correction exists for the path)

@@ -260,3 +260,63 @@ test('a personal correction on a path with no curated rule keeps excludes null',
     expect($latest)->not->toBeNull()
         ->and($latest->excludes)->toBeNull();
 });
+
+test('run classifies a stale item when a user correction exists for its path signature but still skips stale items without a correction', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $correctedApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'custom-app',
+        'metadata' => ['labels' => []],
+    ]);
+    $correctedStaleItem = StorageItem::factory()->forApplication($correctedApp, 'stale_data', '/opt/app/data')
+        ->create([
+            'server_id' => $server->id,
+            'is_stale' => true,
+        ]);
+
+    $uncorrectedStaleItem = StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => null,
+        'mount_path' => '/gone/uncorrected',
+        'is_stale' => true,
+    ]);
+
+    $jellyfin = Application::factory()->create([
+        'server_id' => $server->id,
+        'slug' => 'jellyfin',
+        'metadata' => ['labels' => []],
+    ]);
+    $nonStaleItem = StorageItem::factory()->forApplication($jellyfin, 'jellyfin_config', '/config')
+        ->create(['server_id' => $server->id]);
+
+    UserClassificationCorrection::factory()->create([
+        'user_id' => $user->id,
+        'path_signature' => 'custom-app:/opt/app/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => null,
+    ]);
+
+    $count = app(ClassificationRunner::class)->run($server);
+
+    expect($count)->toBe(2)
+        ->and(Classification::count())->toBe(2);
+
+    $corrected = Classification::where('storage_item_id', $correctedStaleItem->id)->first();
+
+    expect($corrected)->not->toBeNull()
+        ->and($corrected->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($corrected->tier)->toBe(Tier::EXPLICIT)
+        ->and($corrected->confidence)->toBe(100)
+        ->and($corrected->reason)->toBe('EXPLICIT via personal correction: persistent, originally unknown');
+
+    expect(Classification::where('storage_item_id', $uncorrectedStaleItem->id)->count())->toBe(0);
+
+    $nonStale = Classification::where('storage_item_id', $nonStaleItem->id)->first();
+
+    expect($nonStale)->not->toBeNull()
+        ->and($nonStale->data_nature)->toBe(DataNature::PERSISTENT)
+        ->and($nonStale->tier)->toBe(Tier::CONFIDENT);
+});
