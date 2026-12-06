@@ -2067,7 +2067,7 @@ test('an item-less application with a pending proposal is listed and its prompt 
         ->and($proposal->fresh()->resolved_at)->not()->toBeNull();
 });
 
-test('applications without a pending proposal and without non-stale items remain hidden; StaleApp renders only in the stale group', function (): void {
+test('applications without a pending proposal and without non-stale items are not in the main applications list; mountless apps appear only in the no-mounts subsection and StaleApp renders only in the stale group', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
 
@@ -2092,14 +2092,25 @@ test('applications without a pending proposal and without non-stale items remain
         'resolved_at' => now(),
     ]);
 
-    $html = $this->actingAs($user)
+    $response = $this->actingAs($user)
         ->get(route('servers.show', $server))
         ->assertOk()
         ->assertSee('Applications')
         ->assertSee('VisibleApp')
-        ->assertDontSee('InvisibleApp')
-        ->assertDontSee('RejectedProposalApp')
-        ->getContent();
+        ->assertSee('data-test="no-mounts-section"', false)
+        ->assertSee('InvisibleApp')
+        ->assertSee('RejectedProposalApp');
+
+    $html = $response->getContent();
+    $tableSection = explode('data-test="no-mounts-section"', $html)[0];
+    $mountlessSection = explode('data-test="no-mounts-section"', $html)[1] ?? '';
+
+    // Mountless apps are only in the no-mounts subsection, not the main applications table.
+    expect($tableSection)->toContain('data-test="applications-table"');
+    expect($tableSection)->not->toContain('InvisibleApp');
+    expect($tableSection)->not->toContain('RejectedProposalApp');
+    expect($mountlessSection)->toContain('InvisibleApp');
+    expect($mountlessSection)->toContain('RejectedProposalApp');
 
     // StaleApp appears exactly once and ONLY inside a tr carrying data-test="stale-item"
     // — no tr WITHOUT data-test="stale-item" contains the string.
@@ -3512,4 +3523,46 @@ test('test_new_mounts_banner_re_scan_button_keeps_the_interactive_brand_idiom', 
 
     $blade = file_get_contents(resource_path('views/pages/servers/⚡show.blade.php'));
     expect($blade)->toContain('wire:click="reScan" variant="primary" loading="reScan" data-test="new-mounts-banner-rescan"');
+});
+
+test('a mountless non-archived application renders in the no-mounts subsection and not in the main applications list', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $mounted = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($mounted, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $mountless = Application::factory()->create(['server_id' => $server->id, 'name' => 'PairDrop']);
+
+    $response = $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk();
+
+    $response->assertSee('data-test="no-mounts-section"', false);
+    $response->assertSee('No mounts (1)');
+    $response->assertSee("data-test=\"no-mount-app-{$mountless->id}\"", false);
+    $response->assertSee('PairDrop');
+    $response->assertSee('No mounts — nothing to back up; the app\'s compose definition rides every backup.');
+
+    $html = $response->getContent();
+    $tableSection = explode('data-test="no-mounts-section"', $html)[0];
+
+    expect($tableSection)->toContain('data-test="applications-table"');
+    expect($tableSection)->toContain('Jellyfin');
+    expect($tableSection)->not->toContain('PairDrop');
+});
+
+test('an application with storage items does not appear in the no-mounts subsection and the subsection is absent when no mountless apps exist', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+
+    $app = Application::factory()->create(['server_id' => $server->id, 'name' => 'Jellyfin']);
+    StorageItem::factory()->forApplication($app, 'jellyfin_config', '/config')->create(['server_id' => $server->id, 'is_stale' => false]);
+
+    $this->actingAs($user)
+        ->get(route('servers.show', $server))
+        ->assertOk()
+        ->assertSee('Jellyfin')
+        ->assertDontSee('data-test="no-mounts-section"', false)
+        ->assertDontSee('data-test="no-mount-app-', false);
 });
