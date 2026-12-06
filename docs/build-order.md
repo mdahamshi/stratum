@@ -1262,3 +1262,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-05 task-1241 NEW_APPS alert: hourly drift check flags containers unknown to the Applications baseline
 - 2026-12-06 task-1242 Alerts page: NEW_APPS joins the dismiss button's type list (docs claim it, blade omits it)
 - 2026-12-06 task-1243 Recompute every drifted file:line anchor in site/using/alerts.md against live code (anchors only)
+- 2026-12-06 task-1244 Sticky action columns: classifications Actions and plan skip-toggle always visible on scroll

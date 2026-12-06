@@ -159,7 +159,7 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
     $user = User::factory()->create();
     $this->actingAs($user);
 
-    Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Alpha Server']);
 
     UserClassificationCorrection::factory()->create(['user_id' => $user->id]);
 
@@ -169,4 +169,18 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
     assertScrollRegion($html, 'Resolution log', 'min-w-[64rem]');
 
     expect(substr_count($html, 'overflow-x-auto'))->toBeGreaterThanOrEqual(2);
+
+    // The trailing Actions cell pins to the right edge so the row's action stays
+    // reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//td[@data-test="last-classified-'.$server->id.'"]/following-sibling::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });

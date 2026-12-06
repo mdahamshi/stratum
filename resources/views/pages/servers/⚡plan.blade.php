@@ -1116,6 +1116,7 @@ new #[Title('Backup plan')] class extends Component {
                     <flux:table.column>{{ __('Policy') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                     <flux:table.column>{{ __('Reason') }}</flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -1149,16 +1150,6 @@ new #[Title('Backup plan')] class extends Component {
                                     @if ($item->policy === Policy::REVIEW)
                                         <flux:icon.arrow-path variant="mini" class="size-4 text-amber-500" data-test="review-row-{{ $item->id }}" />
                                     @endif
-                                    @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true) && !$isExclusionSkip)
-                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
-                                            {{ __('Skip') }}
-                                        </x-row-action>
-                                    @endif
-                                    @if ($item->storageItem?->plan_skip)
-                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}">
-                                            {{ __('Unskip') }}
-                                        </x-row-action>
-                                    @endif
                                 </div>
                             </flux:table.cell>
                             <flux:table.cell align="end">
@@ -1184,6 +1175,20 @@ new #[Title('Backup plan')] class extends Component {
                                     </flux:badge>
                                 @endif
                             </flux:table.cell>
+                            <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
+                                <div class="flex items-center justify-end gap-2">
+                                    @if (in_array($item->policy, [Policy::REQUIRED, Policy::REVIEW, Policy::ASK], true) && !$isExclusionSkip)
+                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="skip-item-{{ $item->id }}">
+                                            {{ __('Skip') }}
+                                        </x-row-action>
+                                    @endif
+                                    @if ($item->storageItem?->plan_skip)
+                                        <x-row-action wire:click="togglePlanItemSkip({{ $item->id }})" data-test="unskip-item-{{ $item->id }}">
+                                            {{ __('Unskip') }}
+                                        </x-row-action>
+                                    @endif
+                                </div>
+                            </flux:table.cell>
                         </flux:table.row>
                     @endforeach
 
@@ -1206,6 +1211,7 @@ new #[Title('Backup plan')] class extends Component {
                                 <flux:table.cell>
                                     <x-stale-badge />
                                 </flux:table.cell>
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy"></flux:table.cell>
                             </flux:table.row>
                         @endforeach
                     @endif

@@ -120,6 +120,15 @@ test('the plan items table renders as a horizontally scrollable region', functio
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
 
     assertScrollRegion($html, 'Plan items', 'min-w-[48rem]');
+
+    // The trailing Actions cell pins to the right edge so the skip/unskip
+    // decision stays reachable while the table scrolls horizontally.
+    $actionsCell = planDetailPageXPath($html)
+        ->query('//table[@data-flux-table]//tr[@data-flux-row]/td[last()]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('plan page renders the stale group under a Stale heading while the built plan excludes stale mounts', function (): void {

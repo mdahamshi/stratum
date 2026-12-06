@@ -192,7 +192,7 @@ new #[Title('Classification Results')] class extends Component {
                     <flux:table.column>{{ __('Classified') }}</flux:table.column>
                     <flux:table.column>{{ __('Unresolved') }}</flux:table.column>
                     <flux:table.column>{{ __('Last classified') }}</flux:table.column>
-                    <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -227,7 +227,7 @@ new #[Title('Classification Results')] class extends Component {
                                     —
                                 @endif
                             </flux:table.cell>
-                            <flux:table.cell align="end">
+                            <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                 <flux:link :href="route('servers.classifications', $server)" wire:navigate variant="ghost">
                                     {{ __('View') }}
                                 </flux:link>
