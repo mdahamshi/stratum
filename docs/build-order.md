@@ -1273,3 +1273,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1252 User corrections fold into classification rows for stale items (runner waives the stale skip when a correction exists for the path)
 - 2026-12-06 task-1253 Amend the phase-2 build-order entry: the runner's stale skip gained the correction-keyed exception (umbrella-review S1)
 - 2026-12-06 master: README dashboard + Recovery Score screenshots wired (user-directed; assets fetched from pve.l into site/public/screenshots/)
+- 2026-12-06 master: docs.yml gains PHP 8.5 + composer install — the curated-rules generator requires the root autoload (enum-typed config); first-run GitHub fix for the Build docs step
