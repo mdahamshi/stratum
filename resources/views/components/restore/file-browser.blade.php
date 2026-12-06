@@ -105,7 +105,7 @@
                         <flux:table.column>{{ __('Type') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                         <flux:table.column class="w-32">{{ __('Modified') }}</flux:table.column>
-                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                        <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -145,7 +145,7 @@
                                     {{ $this->formatMtime($entry['mtime']) }}
                                 </flux:table.cell>
 
-                                <flux:table.cell align="end">
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                     @if ($entry['type'] === 'dir')
                                         <flux:button variant="ghost" size="xs" wire:click="browseDirectory(@js($entry['path']))" icon="arrow-right" aria-label="{{ __('Open :name', ['name' => $entry['name']]) }}" />
                                     @endif

@@ -632,3 +632,21 @@ it('keeps every listing column reachable with a mobile min width and wrapping na
         ->assertSee('w-32', escape: false)
         ->assertSee('break-all', escape: false);
 });
+
+it('pins the trailing Actions cell to the right edge so row actions stay reachable', function (): void {
+    $executed = [];
+    $component = browseComponent($this->server, $this->backup, $executed, [
+        'ls_logs' => fileBrowserFileBrowserLsFixture(),
+    ]);
+
+    $component->call('browseDirectory', '/data');
+
+    // The trailing Actions cell pins to the right edge so the row's action stays
+    // reachable while the table scrolls horizontally.
+    $actionsCell = tableDom($component->html())
+        ->query('(//*[@data-test="browse-listing-pane"]//tr[@data-flux-row])[1]/td[last()]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
+});
