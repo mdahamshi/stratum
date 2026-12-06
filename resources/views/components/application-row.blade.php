@@ -91,7 +91,7 @@
         @endif
     </flux:table.cell>
 
-    <flux:table.cell>
+    <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
         @if (!$isEditing)
             @if (!$isStacked)
                 {{-- Standalone applications have exclude/include actions --}}

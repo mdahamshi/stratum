@@ -183,12 +183,27 @@ test('the policy only allows the owning user to view, update and delete a key', 
 
 test('the ssh keys table renders as a horizontally scrollable region', function (): void {
     $user = User::factory()->create();
+    $key = UserSshKey::factory()->create(['user_id' => $user->id]);
 
     $this->actingAs($user);
 
     $html = $this->get(route('ssh-keys.index'))->getContent();
 
     assertScrollRegion($html, 'SSH keys', 'min-w-[48rem]');
+
+    // The trailing Actions cell pins to the right edge so View/Revoke stay
+    // reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="view-public-'.$key->id.'"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('the generate form wraps on mobile', function (): void {

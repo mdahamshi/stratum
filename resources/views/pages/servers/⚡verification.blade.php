@@ -630,7 +630,7 @@ new #[Title('Verification')] class extends Component {
                         <flux:table.column align="end">{{ __('RTO') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Started') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Completed') }}</flux:table.column>
-                        <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
+                        <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Details') }}</flux:table.column>
                     </flux:table.columns>
 
                     @foreach ($this->runs as $run)
@@ -662,7 +662,7 @@ new #[Title('Verification')] class extends Component {
                                 <flux:table.cell align="end">
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
-                                <flux:table.cell align="end">
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                     <div class="flex items-center justify-end gap-2">
                                         @if (in_array($run->status, [\App\Enums\VerificationRunStatus::QUEUED, \App\Enums\VerificationRunStatus::RUNNING], true))
                                             {{-- `.stop` so the cancel click is the only handler that fires: without it

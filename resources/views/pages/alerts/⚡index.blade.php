@@ -231,7 +231,7 @@ new #[Title('Alerts')] class extends Component {
                     <flux:table.column>{{ __('Server') }}</flux:table.column>
                     <flux:table.column>{{ __('Message') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Time') }}</flux:table.column>
-                    <flux:table.column align="end"><span class="sr-only">{{ __('Actions') }}</span></flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy"><span class="sr-only">{{ __('Actions') }}</span></flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -268,7 +268,7 @@ new #[Title('Alerts')] class extends Component {
                             <flux:table.cell align="end" class="whitespace-nowrap">
                                 {{ $alert->created_at->diffForHumans() }}
                             </flux:table.cell>
-                            <flux:table.cell align="end" class="whitespace-nowrap">
+                            <flux:table.cell align="end" sticky class="whitespace-nowrap bg-white dark:bg-midnight-navy">
                                 <div class="flex items-center justify-end gap-1">
                                     @unless ($alert->is_dismissed)
                                         @if (in_array($alert->alert_type, [\App\Enums\AlertType::REQUIRED_MOUNT_GONE, \App\Enums\AlertType::NEW_MOUNTS, \App\Enums\AlertType::NEW_APPS], true) && $alert->dedup_key)

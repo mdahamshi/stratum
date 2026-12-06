@@ -1296,6 +1296,20 @@ test('the disk-layout and storage tables render as horizontally scrollable regio
     $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
 
     assertScrollRegion($html, 'Disk layout', 'min-w-[48rem]');
+
+    // The storage table's trailing Type cell carries the stale-row dismiss
+    // action (and pins the column), so it must stay reachable while scrolling.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $storageCell = (new DOMXPath($dom))
+        ->query('(//*[@aria-label="Storage items"]//tr[@data-flux-row])[1]/td[last()]')
+        ->item(0);
+
+    expect($storageCell)->not->toBeNull()
+        ->and($storageCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('strips the compose project prefix from the storage volume name', function (): void {
@@ -1526,6 +1540,20 @@ test('applications table is horizontally scrollable on mobile', function (): voi
     $html = Livewire::test('pages::servers.show', ['server' => $server])->html();
 
     assertScrollRegion($html, 'Applications', 'min-w-[40rem]');
+
+    // The trailing Actions cell pins to the right edge so the per-app
+    // include/exclude and edit actions stay reachable while scrolling.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="application-exclude-backups"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('edit input is full-width on small screens with wrapping buttons', function (): void {

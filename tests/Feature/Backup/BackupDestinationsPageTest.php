@@ -2402,7 +2402,7 @@ it('renders the destinations and run-history tables as horizontally scrollable r
     $server = Server::factory()->create(['user_id' => $user->id]);
     $repository = backup_repository_for($server, $destination);
 
-    Backup::factory()->create([
+    $backup = Backup::factory()->create([
         'repository_id' => $repository->id,
         'status' => BackupStatus::COMPLETED,
     ]);
@@ -2414,6 +2414,29 @@ it('renders the destinations and run-history tables as horizontally scrollable r
         ->call('setActiveTab', 'history')
         ->html();
     assertScrollRegion($historyHtml, 'Backup run history', 'min-w-[68rem]');
+
+    // Both tables' trailing Actions cells pin to the right edge so their
+    // per-row actions stay reachable while the tables scroll horizontally.
+    $loadXPath = function (string $html): DOMXPath {
+        $dom = new DOMDocument;
+        libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+        libxml_clear_errors();
+
+        return new DOMXPath($dom);
+    };
+
+    $destinationCell = $loadXPath($destinationsHtml)
+        ->query('//*[@data-test="edit-destination-'.$destination->id.'"]/ancestor::td[1]')
+        ->item(0);
+    expect($destinationCell)->not->toBeNull()
+        ->and($destinationCell->getAttribute('class'))->toContain('last:sticky');
+
+    $historyCell = $loadXPath($historyHtml)
+        ->query('//*[@data-test="delete-run-'.$backup->id.'"]/ancestor::td[1]')
+        ->item(0);
+    expect($historyCell)->not->toBeNull()
+        ->and($historyCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 it('repository identity partial and modal paths render break-all', function (): void {

@@ -1308,7 +1308,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:table.column>{{ __('Bucket') }}</flux:table.column>
                         <flux:table.column>{{ __('Region') }}</flux:table.column>
                         <flux:table.column>{{ __('Repositories') }}</flux:table.column>
-                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                        <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -1341,7 +1341,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                 <flux:table.cell>
                                     <span data-test="destination-repositories-{{ $destination->id }}">{{ $destination->repositories()->count() }}</span>
                                 </flux:table.cell>
-                                <flux:table.cell align="end">
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                     <div class="flex items-center gap-2 justify-end">
                                         <x-row-action icon="pencil-square" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
                                             {{ __('Edit') }}
@@ -1536,7 +1536,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:table.column>{{ __('Last backup') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
                         <flux:table.column>{{ __('Retention') }}</flux:table.column>
-                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                        <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -1585,7 +1585,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                 <flux:table.cell>
                                     {{ $repository->keep_daily }} {{ __('daily') }} / {{ $repository->keep_weekly }} {{ __('weekly') }} / {{ $repository->keep_monthly }} {{ __('monthly') }}
                                 </flux:table.cell>
-                                <flux:table.cell align="end">
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                     <div class="flex items-center gap-2 justify-end">
                                         <x-row-action icon="check-circle" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
                                             {{ __('Test') }}
@@ -1782,7 +1782,7 @@ new #[Title('Backup Destinations')] class extends Component {
                         <flux:table.column>{{ __('Completed') }}</flux:table.column>
                         <flux:table.column>{{ __('Snapshot ID') }}</flux:table.column>
                         <flux:table.column align="end">{{ __('Details') }}</flux:table.column>
-                        <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                        <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     @foreach ($this->backupHistory as $backup)
@@ -1840,7 +1840,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                         {{ __('Details') }}
                                     </x-row-action>
                                 </flux:table.cell>
-                                <flux:table.cell align="end">
+                                <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                     @php
                                         $isQueued = $backup->status === \App\Enums\BackupStatus::QUEUED;
                                         $isInFlight = $isQueued || $backup->status === \App\Enums\BackupStatus::RUNNING;

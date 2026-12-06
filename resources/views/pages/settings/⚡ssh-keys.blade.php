@@ -235,7 +235,7 @@ new #[Title('SSH Keys')] class extends Component {
                     <flux:table.column>{{ __('Fingerprint') }}</flux:table.column>
                     <flux:table.column>{{ __('Status') }}</flux:table.column>
                     <flux:table.column>{{ __('Created') }}</flux:table.column>
-                    <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -251,7 +251,7 @@ new #[Title('SSH Keys')] class extends Component {
                                 @endif
                             </flux:table.cell>
                             <flux:table.cell>{{ $key->created_at?->diffForHumans() }}</flux:table.cell>
-                            <flux:table.cell align="end">
+                            <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                 <div class="flex justify-end gap-1">
                                     <x-row-action icon="eye" wire:click="viewPublic({{ $key->id }})" data-test="view-public-{{ $key->id }}">
                                         {{ __('View public') }}

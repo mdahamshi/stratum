@@ -1785,7 +1785,7 @@ new #[Title('Migrate')] class extends Component {
                                 <flux:table.column>{{ __('Backup') }}</flux:table.column>
                                 <flux:table.column>{{ __('Target path') }}</flux:table.column>
                                 <flux:table.column align="end">{{ __('Size on host') }}</flux:table.column>
-                                <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                                <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                             </flux:table.columns>
                             <flux:table.rows>
                                 @foreach ($this->listableRestoreTrees as $restoreTree)
@@ -1804,7 +1804,7 @@ new #[Title('Migrate')] class extends Component {
                                                 {{ \App\Support\ByteSize::from($this->restoreTreeSizes[$restoreTree->id])->toNullableHuman() }}
                                             @endif
                                         </flux:table.cell>
-                                        <flux:table.cell align="end">
+                                        <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                             @if ($restoreTree->hasSucceededDeploymentWithTrueFlag())
                                                 {{-- True-flag deployment: unconditionally blocked, no force affordance --}}
                                                 <span class="text-xs text-zinc-500 dark:text-zinc-400" title="{{ __('a deployed stack may still use this tree') }}" data-test="free-space-blocked-{{ $restoreTree->id }}">

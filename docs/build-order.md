@@ -1263,3 +1263,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1242 Alerts page: NEW_APPS joins the dismiss button's type list (docs claim it, blade omits it)
 - 2026-12-06 task-1243 Recompute every drifted file:line anchor in site/using/alerts.md against live code (anchors only)
 - 2026-12-06 task-1244 Sticky action columns: classifications Actions and plan skip-toggle always visible on scroll
+- 2026-12-06 task-1245 Roll the sticky action-column idiom across the remaining action-bearing scroll tables

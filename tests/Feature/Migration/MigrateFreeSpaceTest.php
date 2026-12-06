@@ -67,6 +67,21 @@ test('listing renders completed restore trees with host sizes', function (): voi
         ->assertSee("#{$backup->id}")
         ->assertSee('/var/tmp/stratum/restores/1/1')
         ->assertSee('1 KB');
+
+    // The trailing Actions cell pins to the right edge so the delete action
+    // stays reachable while the restore-trees table scrolls horizontally.
+    $html = $component->html();
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="free-space-delete-'.$restore->id.'"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('selecting a target probes sizes once and re-renders do not probe', function (): void {

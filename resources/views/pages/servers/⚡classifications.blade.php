@@ -804,7 +804,7 @@ new #[Title('Classification results')] class extends Component {
                             <flux:table.column>{{ __('Tier') }}</flux:table.column>
                             <flux:table.column align="end">{{ __('Confidence') }}</flux:table.column>
                             <flux:table.column>{{ __('Reason') }}</flux:table.column>
-                            <flux:table.column>{{ __('Resolution') }}</flux:table.column>
+                            <flux:table.column sticky class="bg-white dark:bg-midnight-navy">{{ __('Resolution') }}</flux:table.column>
                         </flux:table.columns>
 
                         <flux:table.rows>
@@ -846,7 +846,7 @@ new #[Title('Classification results')] class extends Component {
                                             {{ $classification->reason }}
                                         </span>
                                     </flux:table.cell>
-                                    <flux:table.cell>
+                                    <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
                                         @if ($classification->tier === Tier::LIKELY && !$isResolved)
                                             <div class="flex items-center gap-2">
                                                 <flux:button size="xs" variant="outline" wire:click="confirmLikely({{ $classification->id }})" loading="confirmLikely" data-test="confirm-likely">

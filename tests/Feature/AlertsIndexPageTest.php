@@ -317,6 +317,20 @@ test('the alerts table renders as a horizontally scrollable region', function ()
     $html = $this->get(route('alerts.index'))->getContent();
 
     assertScrollRegion($html, 'Alerts', 'min-w-[48rem]');
+
+    // The trailing Actions cell pins to the right edge so Dismiss/Delete stay
+    // reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="alert-delete"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('alerts are paginated', function (): void {

@@ -183,4 +183,12 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
 
     expect($actionsCell)->not->toBeNull()
         ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
+
+    // The Resolution log's trailing Promote cell pins to the right edge too.
+    $promoteCell = (new DOMXPath($dom))
+        ->query('(//*[@aria-label="Resolution log"]//tr[@data-flux-row])[1]/td[last()]')
+        ->item(0);
+
+    expect($promoteCell)->not->toBeNull()
+        ->and($promoteCell->getAttribute('class'))->toContain('last:sticky');
 });

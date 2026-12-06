@@ -808,7 +808,7 @@ it('shows health_check and disk_space for passed run when present', function ():
 it('renders the verification history table as a horizontally scrollable region', function (): void {
     $f = makeVerificationPageServer();
 
-    VerificationRun::factory()->create([
+    $run = VerificationRun::factory()->create([
         'server_id' => $f['server']->id,
         'kind' => VerificationRunKind::RESTORE_TEST,
         'status' => VerificationRunStatus::PASSED,
@@ -821,6 +821,20 @@ it('renders the verification history table as a horizontally scrollable region',
     $html = Livewire::test('pages::servers.verification', ['server' => $f['server']])->html();
 
     assertScrollRegion($html, 'Verification history', 'min-w-[48rem]');
+
+    // The trailing Details cell pins to the right edge so the build action
+    // stays reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="toggle-run-details-'.$run->id.'"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 it('restore-safety card header stacks on mobile', function (): void {

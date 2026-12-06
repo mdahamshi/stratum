@@ -83,13 +83,27 @@ test('the servers list shows a proxmox badge for a proxmox guest', function (): 
 
 test('the servers table renders as a horizontally scrollable region', function (): void {
     $user = User::factory()->create();
-    Server::factory()->create(['user_id' => $user->id]);
+    $server = Server::factory()->create(['user_id' => $user->id]);
 
     $this->actingAs($user);
 
     $html = Livewire::test('pages::servers.index')->html();
 
     assertScrollRegion($html, 'Servers', 'min-w-[48rem]');
+
+    // The trailing Actions cell pins to the right edge so View stays reachable
+    // while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="view-server-'.$server->id.'"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('the servers list renders the view row action with row-action class', function (): void {

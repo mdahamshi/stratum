@@ -269,7 +269,7 @@ new #[Title('Classification Results')] class extends Component {
                         <flux:table.column>{{ __('Host OS') }}</flux:table.column>
                         <flux:table.column>{{ __('Application') }}</flux:table.column>
                         <flux:table.column>{{ __('Created') }}</flux:table.column>
-                        <flux:table.column>{{ __('Promote') }}</flux:table.column>
+                        <flux:table.column sticky class="bg-white dark:bg-midnight-navy">{{ __('Promote') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -299,7 +299,7 @@ new #[Title('Classification Results')] class extends Component {
                                 <flux:table.cell>
                                     {{ $correction->created_at->diffForHumans() }}
                                 </flux:table.cell>
-                                <flux:table.cell>
+                                <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
                                     @php
                                         $snippet = $this->promoteSnippet[$correction->id] ?? null;
                                     @endphp

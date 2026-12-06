@@ -1685,7 +1685,7 @@ new #[Title('Server')] class extends Component
                     <flux:table.columns>
                         <flux:table.column>{{ __('Name') }}</flux:table.column>
                         <flux:table.column>{{ __('Container / image') }}</flux:table.column>
-                        <flux:table.column class="w-48">{{ __('Actions') }}</flux:table.column>
+                        <flux:table.column class="w-48 bg-white dark:bg-midnight-navy" sticky>{{ __('Actions') }}</flux:table.column>
                     </flux:table.columns>
 
                     <flux:table.rows>
@@ -1819,7 +1819,7 @@ new #[Title('Server')] class extends Component
                     <flux:table.column>{{ __('Mount path') }}</flux:table.column>
                     <flux:table.column>{{ __('Name') }}</flux:table.column>
                     <flux:table.column align="end">{{ __('Size') }}</flux:table.column>
-                    <flux:table.column>{{ __('Type') }}</flux:table.column>
+                    <flux:table.column sticky class="bg-white dark:bg-midnight-navy">{{ __('Type') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -1831,7 +1831,7 @@ new #[Title('Server')] class extends Component
                             <flux:table.cell align="end">
                                 <x-storage-size :item="$item" />
                             </flux:table.cell>
-                            <flux:table.cell>
+                            <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
                                 <x-storage-type :item="$item" />
                             </flux:table.cell>
                         </flux:table.row>
@@ -1858,7 +1858,7 @@ new #[Title('Server')] class extends Component
                                 <flux:table.cell align="end">
                                     <x-storage-size :item="$item" />
                                 </flux:table.cell>
-                                <flux:table.cell>
+                                <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
                                     <div class="flex flex-col gap-1">
                                         <x-storage-type :item="$item" />
                                         <x-stale-badge />

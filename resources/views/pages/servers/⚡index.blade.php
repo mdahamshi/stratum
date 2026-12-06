@@ -69,7 +69,7 @@ new #[Title('Servers')] class extends Component {
                     <flux:table.column>{{ __('Hostname') }}</flux:table.column>
                     <flux:table.column>{{ __('Environment') }}</flux:table.column>
                     <flux:table.column>{{ __('Last probed') }}</flux:table.column>
-                    <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -103,7 +103,7 @@ new #[Title('Servers')] class extends Component {
                                 @endif
                             </flux:table.cell>
 
-                            <flux:table.cell align="end">
+                            <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
                                 <div class="flex items-center justify-end gap-2">
                                     <x-row-action icon="eye" :href="route('servers.show', $server)" wire:navigate data-test="view-server-{{ $server->id }}">
                                         {{ __('View') }}

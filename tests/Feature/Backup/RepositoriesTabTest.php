@@ -1194,4 +1194,18 @@ it('renders repository row actions with row-action and row-action-danger classes
 
     assertElementHasClass($html, 'test-repository-'.$this->repository->id, 'row-action');
     assertElementHasClass($html, 'delete-repository-'.$this->repository->id, 'row-action-danger');
+
+    // The trailing Actions cell pins to the right edge so the repository
+    // actions stay reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="test-repository-'.$this->repository->id.'"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });

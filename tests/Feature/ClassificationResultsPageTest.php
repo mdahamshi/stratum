@@ -563,6 +563,20 @@ test('the classifications table renders as a horizontally scrollable region', fu
     $html = Livewire::test('pages::servers.classifications', ['server' => $server])->html();
 
     assertScrollRegion($html, 'Classifications', 'min-w-[56rem]');
+
+    // The trailing Resolution cell pins to the right edge so the classify
+    // actions stay reachable while the table scrolls horizontally.
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    $actionsCell = (new DOMXPath($dom))
+        ->query('//*[@data-test="confident-disagree"]/ancestor::td[1]')
+        ->item(0);
+
+    expect($actionsCell)->not->toBeNull()
+        ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
 test('bulk resolve modal is responsive on mobile and its unresolved list is a labelled scroll region', function (): void {

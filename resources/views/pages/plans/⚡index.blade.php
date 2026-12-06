@@ -180,7 +180,7 @@ new #[Title('Backup Plans')] class extends Component {
                     <flux:table.column>{{ __('Unknown') }}</flux:table.column>
                     <flux:table.column>{{ __('Schedule') }}</flux:table.column>
                     <flux:table.column>{{ __('Last run') }}</flux:table.column>
-                    <flux:table.column align="end">{{ __('Actions') }}</flux:table.column>
+                    <flux:table.column align="end" sticky class="bg-white dark:bg-midnight-navy">{{ __('Actions') }}</flux:table.column>
                 </flux:table.columns>
 
                 <flux:table.rows>
@@ -307,7 +307,7 @@ new #[Title('Backup Plans')] class extends Component {
                                 @endif
                             </flux:table.cell>
 
-                            <flux:table.cell align="end" data-test="plan-actions-{{ $server->id }}">
+                            <flux:table.cell align="end" data-test="plan-actions-{{ $server->id }}" sticky class="bg-white dark:bg-midnight-navy">
                                 <flux:link :href="route('servers.plan', $server)" wire:navigate variant="ghost">
                                     {{ __('View') }}
                                 </flux:link>
