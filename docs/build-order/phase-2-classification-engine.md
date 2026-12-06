@@ -329,4 +329,5 @@ conventions (Flux, badge colors, list/detail layout patterns) rather than improv
       + `tests/Feature/ClassificationsReclassifyTest.php` (5 — button render, real row
       persists + renders, end-to-end UNKNOWN→resolved re-match, zero-items info toast,
       cross-user 403). No engine/matcher/migration/model changes.
+      — **amended 2026-12-06 (task-1252):** the stale skip now EXCEPTS items whose path signature has a user correction; the correction folds in via the engine's step-2 matcher; the runner masks is_stale in-memory around the engine call and the StorageItem is never persisted; the live contract home is .ai/rules/classification.md.
 
