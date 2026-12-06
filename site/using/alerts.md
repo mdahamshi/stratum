@@ -8,10 +8,10 @@ Storvanta's v1 alerts are **curated, fixed thresholds** — `config/alerts.php` 
 |------|-------|-------|------------|
 | `volume_growth` | Volume Growth | amber | A classified storage item grows more than the threshold within the 24h window (`config/alerts.php:18-51`). |
 | `disk_usage` | Disk Usage | red | A mount point exceeds 85% used, with a named-cause breakdown of top contributors (`config/alerts.php:57-78`). |
-| `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). Items on Archived (dismissed) applications never alert (`app/Services/Alerts/AlertEvaluator.php:247-249`). |
+| `required_mount_gone` | Required Mount Gone | red | A PERSISTENT or REGENERATABLE storage item that should be backed up goes stale (`config/alerts.php:83-92`). Items on Archived (dismissed) applications never alert (`app/Services/Alerts/AlertEvaluator.php:245-247`). |
 | `new_mounts` | New Mounts | amber | A server's remote Docker inventory holds mount sources — bind sources or volume names — absent from the server's known StorageItems; checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify and re-plan. |
 | `new_apps` | New Apps | amber | A workload container on the server matches no known Application baseline (including mountless apps like PairDrop that NEW_MOUNTS can never see); checked hourly alongside the storage measurements. Deduplication: 24h — a daily nag while the coverage gap persists is deliberate. Fix: re-scan to classify. |
-| `server_unreachable` | Server Unreachable | red | The hourly storage measurement cannot reach the server (`app/Jobs/CollectStorageMeasurementsJob.php:111`). Deduplication: 24h (`config/alerts.php:119`) — a daily nag until the server is reachable again, then it clears automatically on a successful collect (`app/Jobs/CollectStorageMeasurementsJob.php:113-116`). |
+| `server_unreachable` | Server Unreachable | red | The hourly storage measurement cannot reach the server (`app/Jobs/CollectStorageMeasurementsJob.php:112`). Deduplication: 24h (`config/alerts.php:133`) — a daily nag until the server is reachable again, then it clears automatically on a successful collect (`app/Jobs/CollectStorageMeasurementsJob.php:114-117`). |
 | `backup_failed` | Backup Failed | red | A backup run ends FAILED. |
 | `restore_failed` | Restore Failed | red | A restore run ends FAILED. |
 | `verification_failed` | Verification Failed | red | A verified restore test fails. |
@@ -43,7 +43,7 @@ Fires when a mount point exceeds `used_pct_threshold` = 85% (`config/alerts.php:
 
 Fires when a classified storage item that should be backed up (PERSISTENT or REGENERATABLE) goes stale (`config/alerts.php:81-83`). Deduplication: 24h — a daily nag while the coverage gap persists is deliberate (`config/alerts.php:89-91`).
 
-Items on an archived (dismissed) application never alert (`app/Services/Alerts/AlertEvaluator.php:247-249`); a re-deployed container matches no archived application (`app/Services/StorageDiscovery/ApplicationIdentityMatcher.php:55-58`) and re-enters coverage as a fresh application, so dismissal is per-app-lifetime, never a permanent exclusion.
+Items on an archived (dismissed) application never alert (`app/Services/Alerts/AlertEvaluator.php:245-247`); a re-deployed container matches no archived application (`app/Services/StorageDiscovery/ApplicationIdentityMatcher.php:55-58`) and re-enters coverage as a fresh application, so dismissal is per-app-lifetime, never a permanent exclusion.
 
 ## New mounts
 
@@ -55,10 +55,10 @@ The hourly drift check also flags workload containers that match no known Applic
 
 ## Dismissal
 
-Coverage-gap alerts can be dismissed per key so the same gap does not re-create rows on every 24h dedup expiry. Dismissal is **per (server, dedup key)** and applies to the **coverage-gap family only**: `REQUIRED_MOUNT_GONE`, `NEW_MOUNTS`, and `NEW_APPS`. The alerts page offers **Dismiss** (`data-test="alert-dismiss"`) with a confirmation modal; accepting it upserts an `alert_dismissals` row for the alert's server and dedup key (`app/Models/AlertDismissal.php`, `app/Services/Alerts/AlertDedup.php::silenced()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`).
+Coverage-gap alerts can be dismissed per key so the same gap does not re-create rows on every 24h dedup expiry. Dismissal is **per (server, dedup key)** and applies to the **coverage-gap family only**: `REQUIRED_MOUNT_GONE`, `NEW_MOUNTS`, and `NEW_APPS`. The alerts page offers **Dismiss** (`data-test="alert-dismiss"`) with a confirmation modal; accepting it upserts an `alert_dismissals` row for the alert's server and dedup key (`app/Models/AlertDismissal.php`, `app/Services/Alerts/AlertDedup.php::silenced()`, `resources/views/pages/alerts/⚡index.blade.php:123-146`).
 
-- **Purge-on-resolve (what makes dismissal safe).** Dismissal acknowledges the current episode only. When the gap resolves, Stratum deletes the dismissal so a future gap re-nags: an un-stale transition (a mount reappears, `stale_since` becomes null) purges the `required_mount_gone:{id}` dismissal (`app/Services/StorageDiscoveryService.php:586-596`), and a successful scan purges the `new_mounts:{server_id}` and `new_apps:{server_id}` dismissals (`app/Jobs/ServerDiscoveryJob.php:249-267`).
-- **SERVER_UNREACHABLE is not dismissible.** The action rejects it with a danger toast (`resources/views/pages/alerts/⚡index.blade.php:141-147`). An unreachable server must keep nagging daily until reachable — silencing it would repeat the diagnosed 9-day invisibility (see `config/alerts.php:122-134`); it self-clears on recovery (`app/Jobs/CollectStorageMeasurementsJob.php:116-119`).
+- **Purge-on-resolve (what makes dismissal safe).** Dismissal acknowledges the current episode only. When the gap resolves, Stratum deletes the dismissal so a future gap re-nags: an un-stale transition (a mount reappears, `stale_since` becomes null) purges the `required_mount_gone:{id}` dismissal (`app/Services/StorageDiscoveryService.php:576-586`), and a successful scan purges the `new_mounts:{server_id}` and `new_apps:{server_id}` dismissals (`app/Jobs/ServerDiscoveryJob.php:249-267`).
+- **SERVER_UNREACHABLE is not dismissible.** The action rejects it with a danger toast (`resources/views/pages/alerts/⚡index.blade.php:128-134`). An unreachable server must keep nagging daily until reachable — silencing it would repeat the diagnosed 9-day invisibility (see `config/alerts.php:122-134`); it self-clears on recovery (`app/Jobs/CollectStorageMeasurementsJob.php:114-117`).
 - **Volume growth and disk usage are delete-only.** They are episodic thresholds with no clean resolve event, and their 6h dedup windows make recurrence less painful (`app/Services/Alerts/AlertDedup.php:10-18`).
 - Dismissed rows stay visible on the alerts page, muted with a **Dismissed** badge (`data-test="alert-dismissed"`), and remain deletable. Dismissal is notification management (no audit entry); coverage decisions go through exclusion and stay audited.
 
@@ -68,7 +68,7 @@ Coverage-gap alerts can be dismissed per key so the same gap does not re-create 
 
 ## The alerts page
 
-The Alerts page (`resources/views/pages/alerts/⚡index.blade.php`) renders one flat, paginated table of every alert on the authenticated user's servers — there is no time window, so an alert created more than 7 days ago is still listed (`resources/views/pages/alerts/⚡index.blade.php:40-64`). Rows are ordered newest first (`resources/views/pages/alerts/⚡index.blade.php:60-61`), 25 per page (`resources/views/pages/alerts/⚡index.blade.php:62`), with pagination controls rendered under the table when there are more pages. Each row carries a Type badge, a Server column naming the owning server (linking to the server page), the alert message with its named-cause detail line, and a relative timestamp. Each row also carries a per-row **Dismiss** button (`data-test="alert-dismiss"`) for coverage-gap alerts that opens a confirmation modal and silences that alert's dedup key (`dismissAlert()`, `resources/views/pages/alerts/⚡index.blade.php:127-159`), and a per-row **Delete** button (`data-test="alert-delete"`; `resources/views/pages/alerts/⚡index.blade.php:95-108`) that opens a confirmation modal and removes just that alert. Dismissed rows stay visible but are muted and carry a **Dismissed** badge (`data-test="alert-dismissed"`); they remain deletable (`resources/views/pages/alerts/⚡index.blade.php:240-290`).
+The Alerts page (`resources/views/pages/alerts/⚡index.blade.php`) renders one flat, paginated table of every alert on the authenticated user's servers — there is no time window, so an alert created more than 7 days ago is still listed (`resources/views/pages/alerts/⚡index.blade.php:45-57`). Rows are ordered newest first (`resources/views/pages/alerts/⚡index.blade.php:54-55`), 25 per page (`resources/views/pages/alerts/⚡index.blade.php:56`), with pagination controls rendered under the table when there are more pages. Each row carries a Type badge, a Server column naming the owning server (linking to the server page), the alert message with its named-cause detail line, and a relative timestamp. Each row also carries a per-row **Dismiss** button (`data-test="alert-dismiss"`) for coverage-gap alerts that opens a confirmation modal and silences that alert's dedup key (`dismissAlert()`, `resources/views/pages/alerts/⚡index.blade.php:123-146`), and a per-row **Delete** button (`data-test="alert-delete"`; `resources/views/pages/alerts/⚡index.blade.php:280-282`) that opens a confirmation modal and removes just that alert. Dismissed rows stay visible but are muted and carry a **Dismissed** badge (`data-test="alert-dismissed"`); they remain deletable (`resources/views/pages/alerts/⚡index.blade.php:239-290`).
 
 ## What's not in v1
 
@@ -82,11 +82,11 @@ No settings UI, no user-adjustable thresholds, no notification-channel configura
 
 ## Top-bar bell
 
-Storvanta's top bar embeds `<livewire:alerts.bell-indicator />` (`resources/views/components/top-bar.blade.php:21`), rendered by `BellIndicator::render()` (`app/Livewire/Alerts/BellIndicator.php:89`). The bell displays an amber badge bearing the count of unseen alerts across all the user's servers. The count is computed by `unseenCount()` (`app/Livewire/Alerts/BellIndicator.php:21`), scoped to the user's servers, and covers **every alert type** with **no time window** — an alert created more than 7 days ago still counts (`tests/Feature/Alerts/BellBadgeTest.php:23-33`). Alerts live until deleted; they are not aged out by a sliding window.
+Storvanta's top bar embeds `<livewire:alerts.bell-indicator />` (`resources/views/components/top-bar.blade.php:21`), rendered by `BellIndicator::render()` (`app/Livewire/Alerts/BellIndicator.php:109`). The bell displays an amber badge bearing the count of unseen alerts across all the user's servers. The count is computed by `unseenCount()` (`app/Livewire/Alerts/BellIndicator.php:32`), scoped to the user's servers, and covers **every alert type** with **no time window** — an alert created more than 7 days ago still counts (`tests/Feature/Alerts/BellBadgeTest.php:23-33`). Alerts live until deleted; they are not aged out by a sliding window.
 
-The amber badge is rendered in the heredoc of `render()` (`app/Livewire/Alerts/BellIndicator.php:93-97`) and reads:
+The amber badge is rendered in the heredoc of `render()` (`app/Livewire/Alerts/BellIndicator.php:111-153`) and reads:
 
-- The exact unseen count when 9 or fewer (`BellIndicator.php:97`): `1`, `2`, …, `9`
+- The exact unseen count when 9 or fewer (`BellIndicator.php:117`): `1`, `2`, …, `9`
 - `9+` when there are 10 or more (`BellBadgeTest.php:61-71`)
 
 The badge clears under either of two conditions:
@@ -94,11 +94,11 @@ The badge clears under either of two conditions:
 - The user opens the bell dropdown — `updatedOpen` (`BellIndicator.php:90`) flips true to mark alerts seen, which sets `alerts_seen_at` to the current timestamp on the user model.
 - The user visits the Alerts page (`tests/Feature/Alerts/BellBadgeTest.php:73-83` — `route('alerts.index')` triggers the mount hook that saves `alerts_seen_at`).
 
-Dismissed coverage-gap alerts never re-badge the bell: `unseenCount()` excludes alerts whose `(server_id, dedup_key)` has a dismissal row (`app/Livewire/Alerts/BellIndicator.php:41-49`). After the badge clears, it does not re-appear until a new (non-dismissed) alert appears on one of the user's servers.
+Dismissed coverage-gap alerts never re-badge the bell: `unseenCount()` excludes alerts whose `(server_id, dedup_key)` has a dismissal row (`app/Livewire/Alerts/BellIndicator.php:46-51`). After the badge clears, it does not re-appear until a new (non-dismissed) alert appears on one of the user's servers.
 
 ### Dropdown
 
-Opening the bell dropdown reveals the 5 most recent alerts across the user's servers, ordered newest first (`BellIndicator.php:47` — `recentAlerts()`). Each alert row is a link to its server page (`BellIndicator.php:103` — `route('servers.show', $alert->server)`), and there is a "View all alerts" link targeting `alerts.index` (`BellIndicator.php:128`; `BellDropdownTest.php:65-72`).
+Opening the bell dropdown reveals the 5 most recent alerts across the user's servers, ordered newest first (`BellIndicator.php:80-81` — `recentAlerts()`). Each alert row is a link to its server page (`BellIndicator.php:122` — `route('servers.show', $alert->server)`), and there is a "View all alerts" link targeting `alerts.index` (`BellIndicator.php:147-149`; `BellDropdownTest.php:65-72`).
 
 | Alert type | Badge color |
 |-----------|-------------|
