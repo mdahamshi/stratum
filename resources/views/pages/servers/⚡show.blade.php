@@ -408,7 +408,10 @@ new #[Title('Server')] class extends Component
     #[Computed]
     public function applicationsWithoutIdentityKey(): Collection
     {
-        return $this->applications->filter(fn (Application $app): bool => $app->identity_key === null)->values();
+        return $this->applications
+            ->filter(fn (Application $app): bool => $app->identity_key === null)
+            ->sortBy('id')
+            ->values();
     }
 
     /**

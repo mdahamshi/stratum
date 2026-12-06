@@ -70,6 +70,7 @@ class BackupPlanBuilder
             $items = $server->storageItems()
                 ->with(['application'])
                 ->where('is_stale', false)
+                ->orderBy('id')
                 ->get();
 
             // Shared-mount early step inputs (backup-model.md §1). Loaded once

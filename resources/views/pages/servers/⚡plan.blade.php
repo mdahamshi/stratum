@@ -625,7 +625,7 @@ new #[Title('Backup plan')] class extends Component {
     @else
         @php
             $blockingItems = app(PlanFinalization::class)->blockingItems($plan);
-            $reviewItems = $plan->items->where('policy', Policy::REVIEW);
+            $reviewItems = $plan->items->where('policy', Policy::REVIEW)->sortBy('id')->values();
             $diff = $this->planDiff();
             $skippedDbDumps = $this->skippedDbDumps();
             $lastRunFailure = $this->lastRunFailure();

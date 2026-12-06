@@ -126,6 +126,36 @@ test('REVIEW callout caps at 5 with +N more', function (): void {
         ->assertSee('+2 more');
 });
 
+test('REVIEW callout lists the first 5 by ascending id when creation order differs', function (): void {
+    $jellyfin = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'jellyfin',
+        'name' => 'Jellyfin',
+    ]);
+
+    // Reverse creation order: /review/path7 gets the lowest id, /review/path1 the highest.
+    for ($i = 7; $i >= 1; $i--) {
+        $item = StorageItem::factory()->forApplication($jellyfin, "jellyfin_review_$i", "/review/path$i")
+            ->create(['server_id' => $this->server->id, 'size_bytes' => 1073741824]);
+
+        Classification::factory()->state(fn (array $attributes) => [
+            'data_nature' => DataNature::REGENERATABLE,
+            'tier' => Tier::CONFIDENT,
+            'confidence' => 95,
+            'reason' => "CONFIDENT via curated rule: jellyfin:/review/path$i",
+        ])->create(['storage_item_id' => $item->id]);
+    }
+
+    app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('data-test="review-items"', false)
+        ->assertSee('/review/path7, /review/path6, /review/path5, /review/path4, /review/path3')
+        ->assertSee('+2 more');
+});
+
 test('Table rows: REVIEW marker present, ASK row distinct', function (): void {
     $jellyfin = Application::factory()->create([
         'server_id' => $this->server->id,
