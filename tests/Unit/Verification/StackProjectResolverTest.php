@@ -2,9 +2,10 @@
 
 use App\Models\Application;
 use App\Services\Verification\StackProjectResolver;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-uses(TestCase::class);
+uses(TestCase::class, RefreshDatabase::class);
 
 it('wins with the first non-empty application compose_project and compose_working_dir', function (): void {
     $applications = collect([
