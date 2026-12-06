@@ -5,7 +5,7 @@
         $crumbs = \App\Support\Breadcrumbs::resolve(request()->route());
     @endphp
 
-    <flux:breadcrumbs>
+    <flux:breadcrumbs class="min-w-0 [&>*]:min-w-0 [&>*>a]:min-w-0 [&>*>a]:truncate [&>*>div]:min-w-0 [&>*>div]:truncate">
         @foreach ($crumbs as $crumb)
             @if ($crumb->url)
                 <flux:breadcrumbs.item :href="$crumb->url" wire:navigate>{{ $crumb->label }}</flux:breadcrumbs.item>

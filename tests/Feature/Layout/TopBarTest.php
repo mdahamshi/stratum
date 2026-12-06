@@ -36,6 +36,19 @@ test('servers show renders Servers link and server name as aria-current crumb', 
     $response->assertSee('aria-current="page"', false);
 });
 
+test('breadcrumbs shrink and ellipsize on narrow viewports', function () {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $this->actingAs($user);
+
+    $response = $this->get(route('servers.show', $server));
+
+    $response->assertOk();
+    $response->assertSee('min-w-0 [&>*]:min-w-0', false);
+    $response->assertSee('[&>*>a]:truncate', false);
+    $response->assertSee('[&>*>div]:truncate', false);
+});
+
 test('top bar carries user menu button and logout button', function () {
     $user = User::factory()->create();
     $this->actingAs($user);
