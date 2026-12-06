@@ -60,8 +60,13 @@ new #[Title('Classification Results')] class extends Component {
         $resolution = $this->classificationResolution;
         $counts = [];
         foreach ($this->servers as $server) {
-            $count = $server->storageItems->map(fn($item) => $resolution->latestFor($item))->filter(fn($c) => $c !== null && $c->tier === Tier::UNKNOWN && $c->data_nature === DataNature::UNRESOLVED)->filter(fn($c) => !$this->correctedNatures->has(PathSignatureBuilder::forItem($c->storageItem)))->count();
-            $counts[$server->id] = $count;
+            $counts[$server->id] = $server->storageItems
+                ->filter(function (StorageItem $item) use ($resolution): bool {
+                    $classification = $resolution->latestFor($item);
+
+                    return $classification !== null && $classification->tier === Tier::UNKNOWN && $classification->data_nature === DataNature::UNRESOLVED && !$this->correctedNatures->has(PathSignatureBuilder::forItem($item));
+                })
+                ->count();
         }
 
         return $counts;

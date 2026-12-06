@@ -187,3 +187,40 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
     expect($promoteCell)->not->toBeNull()
         ->and($promoteCell->getAttribute('class'))->toContain('last:sticky');
 });
+
+test('classifications index list counts an unresolved path with a user correction as resolved', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Apps Server']);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'babble']);
+    $item = StorageItem::factory()->forApplication($application, 'babble_data', '/opt/app/data')
+        ->create(['server_id' => $server->id]);
+
+    $classification = Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    // The correction is written with the app-slug signature that
+    // PathSignatureBuilder::forItem resolves from the LOADED storage item.
+    UserClassificationCorrection::create([
+        'user_id' => $user->id,
+        'path_signature' => 'babble:/opt/app/data',
+        'data_nature' => DataNature::PERSISTENT,
+        'original_tier' => Tier::UNKNOWN,
+        'source_classification_resolution_id' => $classification->id,
+    ]);
+
+    $this->actingAs($user);
+
+    $component = Livewire::test('pages::classifications.index');
+    $html = $component->html();
+
+    // The per-server counter must treat the corrected path as resolved, exactly
+    // like the server page's own counter.
+    $countCell = tableDom($html)
+        ->query('//*[@data-test="unresolved-count-'.$server->id.'"]')
+        ->item(0);
+
+    expect($countCell)->not->toBeNull()
+        ->and(trim($countCell->textContent))->toBe('0');
+
+    // The link only renders when the count is greater than zero.
+    $component->assertDontSeeHtml('data-test="unresolved-link-'.$server->id.'"', false);
+});
