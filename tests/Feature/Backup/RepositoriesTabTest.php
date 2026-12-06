@@ -65,6 +65,14 @@ it('renders a repository row with server, path, status, and retention', function
         ->assertSee('7 daily / 4 weekly / 12 monthly');
 });
 
+it('repository row action group uses stacked-on-mobile layout', function (): void {
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::backups.destinations')
+        ->call('setActiveTab', 'repositories')
+        ->assertSee('flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2', false);
+});
+
 it('renders the horizontal scroll wrapper and the mono path', function (): void {
     $this->actingAs($this->user);
 

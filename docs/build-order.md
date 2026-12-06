@@ -1267,3 +1267,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1246 Shared DOM assertion helper in tests/Pest.php; refactor the 13 inline sticky-assertion blocks
 - 2026-12-06 task-1247 Sticky idiom on the restore file browser's Actions column (the one table the roll-out missed)
 - 2026-12-06 task-1248 Server page: collapsed 'No mounts' subsection makes mountless known apps visible
+- 2026-12-06 task-1249 Stack sticky-column action-button groups vertically on mobile

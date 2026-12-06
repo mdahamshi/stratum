@@ -261,3 +261,17 @@ test('Disagree menu items are present for LIKELY rows and assert via data-test',
     $component->assertSeeHtml('data-test="likely-override-regeneratable"', false);
     $component->assertSeeHtml('data-test="likely-override-derived"', false);
 });
+
+test('likely row action group uses stacked-on-mobile layout', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'custom-app']);
+    $item = StorageItem::factory()->forApplication($application, 'cache_volume', '/data/cache')
+        ->create(['server_id' => $server->id]);
+    Classification::factory()->likely()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->assertSee('flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2', false);
+});

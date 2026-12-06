@@ -269,7 +269,7 @@ new #[Title('Alerts')] class extends Component {
                                 {{ $alert->created_at->diffForHumans() }}
                             </flux:table.cell>
                             <flux:table.cell align="end" sticky class="whitespace-nowrap bg-white dark:bg-midnight-navy">
-                                <div class="flex items-center justify-end gap-1">
+                                <div class="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end">
                                     @unless ($alert->is_dismissed)
                                         @if (in_array($alert->alert_type, [\App\Enums\AlertType::REQUIRED_MOUNT_GONE, \App\Enums\AlertType::NEW_MOUNTS, \App\Enums\AlertType::NEW_APPS], true) && $alert->dedup_key)
                                             <x-row-action icon="bell-slash" wire:click="confirmDismissAlert({{ $alert->id }})" data-test="alert-dismiss">

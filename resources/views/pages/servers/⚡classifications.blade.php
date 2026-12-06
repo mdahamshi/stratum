@@ -848,7 +848,7 @@ new #[Title('Classification results')] class extends Component {
                                     </flux:table.cell>
                                     <flux:table.cell sticky class="bg-white dark:bg-midnight-navy">
                                         @if ($classification->tier === Tier::LIKELY && !$isResolved)
-                                            <div class="flex items-center gap-2">
+                                            <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                                                 <flux:button size="xs" variant="outline" wire:click="confirmLikely({{ $classification->id }})" loading="confirmLikely" data-test="confirm-likely">
                                                     {{ __('Confirm as :nature', ['nature' => $classification->data_nature->label()]) }}
                                                 </flux:button>
@@ -877,7 +877,7 @@ new #[Title('Classification results')] class extends Component {
                                                 $showsConfirmed = $userNature !== null && $userNature === $heuristicNature;
                                             @endphp
                                             @if (!$isEditing)
-                                                <div class="flex items-center gap-2">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                                                     <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="{{ $showsConfirmed ? 'confirmed-likely' : 'resolved-likely' }}">
                                                         {{ $showsConfirmed ? __('Confirmed') : __('Resolved') }}:
                                                         {{ $userNature?->label() }}
@@ -890,7 +890,7 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:button>
                                                 </div>
                                             @else
-                                                <div class="flex flex-wrap items-center gap-1" data-test="edit-likely-actions">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center" data-test="edit-likely-actions">
                                                     <flux:button size="xs" variant="outline" wire:click="overrideLikely({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="overrideLikely" data-test="likely-override-persistent">
                                                         {{ __('Mark as persistent') }}
                                                     </flux:button>
@@ -906,7 +906,7 @@ new #[Title('Classification results')] class extends Component {
                                                 </div>
                                             @endif
                                         @elseif ($classification->tier === Tier::UNKNOWN && !$isResolved)
-                                            <div class="flex flex-wrap items-center gap-1" data-test="unknown-resolution-actions">
+                                            <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center" data-test="unknown-resolution-actions">
                                                 <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="resolveUnknown" data-test="mark-persistent">
                                                     {{ __('Mark as persistent') }}
                                                 </flux:button>
@@ -919,7 +919,7 @@ new #[Title('Classification results')] class extends Component {
                                             </div>
                                         @elseif ($classification->tier === Tier::UNKNOWN && $isResolved)
                                             @if (!$isEditing)
-                                                <div class="flex items-center gap-2">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                                                     <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="resolved-correction">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
@@ -932,7 +932,7 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:button>
                                                 </div>
                                             @else
-                                                <div class="flex flex-wrap items-center gap-1" data-test="edit-unknown-actions">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center" data-test="edit-unknown-actions">
                                                     <flux:button size="xs" variant="outline" wire:click="resolveUnknown({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="resolveUnknown" data-test="mark-persistent">
                                                         {{ __('Mark as persistent') }}
                                                     </flux:button>
@@ -967,7 +967,7 @@ new #[Title('Classification results')] class extends Component {
                                             </flux:dropdown>
                                         @elseif ($classification->tier === Tier::CONFIDENT && $isResolved)
                                             @if (!$isEditing)
-                                                <div class="flex items-center gap-2">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                                                     <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="confident-resolved">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
@@ -980,7 +980,7 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:button>
                                                 </div>
                                             @else
-                                                <div class="flex flex-wrap items-center gap-1" data-test="edit-confident-actions">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center" data-test="edit-confident-actions">
                                                     <flux:button size="xs" variant="outline" wire:click="overrideConfident({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="overrideConfident" data-test="confident-override-persistent">
                                                         {{ __('Mark as persistent') }}
                                                     </flux:button>
@@ -997,7 +997,7 @@ new #[Title('Classification results')] class extends Component {
                                             @endif
                                         @elseif ($classification->tier === Tier::EXPLICIT && $isResolved && str_starts_with((string) $classification->reason, 'EXPLICIT via personal correction:'))
                                             @if (!$isEditing)
-                                                <div class="flex items-center gap-2">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
                                                     <flux:badge class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium {{ \App\Support\BadgeColors::classFor('teal') }} bg-transparent" data-test="resolved-explicit">
                                                         {{ __('Resolved') }}:
                                                         {{ $this->correctedNatures[$signature]?->label() }}
@@ -1010,7 +1010,7 @@ new #[Title('Classification results')] class extends Component {
                                                     </flux:button>
                                                 </div>
                                             @else
-                                                <div class="flex flex-wrap items-center gap-1" data-test="edit-explicit-actions">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center" data-test="edit-explicit-actions">
                                                     <flux:button size="xs" variant="outline" wire:click="editCorrection({{ $classification->id }}, '{{ \App\Enums\DataNature::PERSISTENT->value }}')" loading="editCorrection" data-test="mark-persistent">
                                                         {{ __('Mark as persistent') }}
                                                     </flux:button>

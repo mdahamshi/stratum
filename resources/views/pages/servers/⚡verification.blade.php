@@ -663,7 +663,7 @@ new #[Title('Verification')] class extends Component {
                                     {{ $run->completed_at?->diffForHumans() ?? '—' }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
-                                    <div class="flex items-center justify-end gap-2">
+                                    <div class="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                                         @if (in_array($run->status, [\App\Enums\VerificationRunStatus::QUEUED, \App\Enums\VerificationRunStatus::RUNNING], true))
                                             {{-- `.stop` so the cancel click is the only handler that fires: without it
                                                   the click would also bubble to the row-level wire:click above and

@@ -21,6 +21,20 @@ uses(RefreshDatabase::class);
  * new EXPLICIT classification (DB assert via UserClassificationCorrection +
  * new Classification row), and Cancel leaves everything untouched.
  */
+test('unknown resolution action group uses stacked-on-mobile layout', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $application = Application::factory()->create(['server_id' => $server->id, 'slug' => 'my-app']);
+    $item = StorageItem::factory()->forApplication($application, 'data_volume', '/data')
+        ->create(['server_id' => $server->id]);
+    Classification::factory()->unresolved()->create(['storage_item_id' => $item->id]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::servers.classifications', ['server' => $server])
+        ->assertSee('flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center', false);
+});
+
 test('editing a confirmed LIKELY row opens the picker and updating changes the correction and re-classifies', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);

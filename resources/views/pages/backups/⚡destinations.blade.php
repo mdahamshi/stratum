@@ -1342,7 +1342,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     <span data-test="destination-repositories-{{ $destination->id }}">{{ $destination->repositories()->count() }}</span>
                                 </flux:table.cell>
                                 <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
-                                    <div class="flex items-center gap-2 justify-end">
+                                    <div class="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                                         <x-row-action icon="pencil-square" wire:click="edit({{ $destination->id }})" data-test="edit-destination-{{ $destination->id }}">
                                             {{ __('Edit') }}
                                         </x-row-action>
@@ -1586,7 +1586,7 @@ new #[Title('Backup Destinations')] class extends Component {
                                     {{ $repository->keep_daily }} {{ __('daily') }} / {{ $repository->keep_weekly }} {{ __('weekly') }} / {{ $repository->keep_monthly }} {{ __('monthly') }}
                                 </flux:table.cell>
                                 <flux:table.cell align="end" sticky class="bg-white dark:bg-midnight-navy">
-                                    <div class="flex items-center gap-2 justify-end">
+                                    <div class="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2">
                                         <x-row-action icon="check-circle" wire:click="testRepository({{ $repository->id }})" data-test="test-repository-{{ $repository->id }}">
                                             {{ __('Test') }}
                                         </x-row-action>

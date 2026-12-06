@@ -819,6 +819,21 @@ it('renders the verification history table as a horizontally scrollable region',
         ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 });
 
+it('verification run action group uses stacked-on-mobile layout', function (): void {
+    $f = makeVerificationPageServer();
+
+    VerificationRun::factory()->create([
+        'server_id' => $f['server']->id,
+        'kind' => VerificationRunKind::RESTORE_TEST,
+        'status' => VerificationRunStatus::QUEUED,
+    ]);
+
+    $this->actingAs($f['user']);
+
+    Livewire::test('pages::servers.verification', ['server' => $f['server']])
+        ->assertSee('flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2', false);
+});
+
 it('restore-safety card header stacks on mobile', function (): void {
     $f = makeVerificationPageServer();
 

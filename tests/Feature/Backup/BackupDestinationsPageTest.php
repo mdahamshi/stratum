@@ -35,6 +35,15 @@ it('renders the destinations page with empty state', function (): void {
         ->assertSee('Add your first destination');
 });
 
+it('destination row action group uses stacked-on-mobile layout', function (): void {
+    $user = User::factory()->create();
+    BackupDestination::factory()->create(['user_id' => $user->id, 'name' => 'My Dest']);
+    $this->actingAs($user);
+
+    Livewire::test('pages::backups.destinations')
+        ->assertSee('flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2', false);
+});
+
 it('creates a destination with correct fields', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);

@@ -81,6 +81,20 @@ test('renders skip-item button with row-action class for a REQUIRED item', funct
     assertElementHasClass($html, 'skip-item-'.$planItem->id, 'row-action');
 });
 
+test('plan item action group uses stacked-on-mobile layout', function (): void {
+    $app = Application::factory()->create(['server_id' => $this->server->id, 'name' => 'App']);
+    $item = StorageItem::factory()->forApplication($app, 'data', '/data')
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 1000]);
+    Classification::factory()->persistent()->create(['storage_item_id' => $item->id]);
+
+    app(BackupPlanBuilder::class)->build($this->server);
+
+    $this->actingAs($this->user);
+
+    Livewire::test('pages::servers.plan', ['server' => $this->server])
+        ->assertSee('flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:justify-end sm:gap-2', false);
+});
+
 test('exclusion-SKIP item shows excluded badge and no manual Skip action', function (): void {
     // Create an application with a compose project (stack)
     $app = Application::factory()->create([
