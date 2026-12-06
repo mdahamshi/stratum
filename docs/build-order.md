@@ -1264,3 +1264,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1243 Recompute every drifted file:line anchor in site/using/alerts.md against live code (anchors only)
 - 2026-12-06 task-1244 Sticky action columns: classifications Actions and plan skip-toggle always visible on scroll
 - 2026-12-06 task-1245 Roll the sticky action-column idiom across the remaining action-bearing scroll tables
+- 2026-12-06 task-1246 Shared DOM assertion helper in tests/Pest.php; refactor the 13 inline sticky-assertion blocks

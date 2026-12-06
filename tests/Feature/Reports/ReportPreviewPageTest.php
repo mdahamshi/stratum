@@ -361,13 +361,8 @@ describe('Report Preview Page', function (): void {
                 $html = $component->html();
 
                 // Parse the HTML to verify structure
-                $dom = new DOMDocument;
-                libxml_use_internal_errors(true);
-                $dom->loadHTML($html);
-                libxml_clear_errors();
-
                 // Find the storage section by its heading
-                $xpath = new DOMXPath($dom);
+                $xpath = tableDom($html);
                 $storageHeading = $xpath->query('//h2[@id="storage-heading"]')->item(0);
                 expect($storageHeading)->not->toBeNull();
 
@@ -831,12 +826,7 @@ describe('Report Preview Page', function (): void {
                 ->test('pages::servers.report', ['server' => $this->server, 'report' => $report])
                 ->html();
 
-            $dom = new DOMDocument;
-            libxml_use_internal_errors(true);
-            $dom->loadHTML($html);
-            libxml_clear_errors();
-
-            $xpath = new DOMXPath($dom);
+            $xpath = tableDom($html);
             $ids = [];
             foreach ($xpath->query('//section[@aria-labelledby]/@aria-labelledby') as $attribute) {
                 $ids[] = $attribute->nodeValue;

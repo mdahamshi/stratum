@@ -66,9 +66,7 @@ test('top bar and main content share a content-area wrapper excluding the sideba
 
     $html = $response->getContent();
 
-    $doc = new DOMDocument;
-    @$doc->loadHTML($html);
-    $xpath = new DOMXPath($doc);
+    $xpath = tableDom($html);
 
     $topBars = $xpath->query('//*[@data-test="top-bar"]');
     expect($topBars->length)->toBeGreaterThan(0);
@@ -128,9 +126,7 @@ test('every named page route renders exactly one breadcrumbs container', functio
 
         $html = $response->getContent();
 
-        $doc = new DOMDocument;
-        @$doc->loadHTML($html);
-        $xpath = new DOMXPath($doc);
+        $xpath = tableDom($html);
 
         $breadcrumbs = $xpath->query('//*[@data-flux-breadcrumbs]');
         expect($breadcrumbs->length)->toBe(1, "route {$case['name']}");

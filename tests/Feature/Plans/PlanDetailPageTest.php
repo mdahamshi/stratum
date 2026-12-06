@@ -10,19 +10,6 @@ use App\Services\BackupPlanBuilder;
 use App\Services\PlanFinalization;
 use Livewire\Livewire;
 
-/**
- * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
- */
-function planDetailPageXPath(string $html): DOMXPath
-{
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    return new DOMXPath($dom);
-}
-
 beforeEach(function (): void {
     $this->user = User::factory()->create();
     $this->server = Server::factory()->create(['user_id' => $this->user->id]);
@@ -123,7 +110,7 @@ test('the plan items table renders as a horizontally scrollable region', functio
 
     // The trailing Actions cell pins to the right edge so the skip/unskip
     // decision stays reachable while the table scrolls horizontally.
-    $actionsCell = planDetailPageXPath($html)
+    $actionsCell = tableDom($html)
         ->query('//table[@data-flux-table]//tr[@data-flux-row]/td[last()]')
         ->item(0);
 
@@ -163,7 +150,7 @@ test('plan page renders the stale group under a Stale heading while the built pl
     $this->actingAs($this->user);
 
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
-    $xpath = planDetailPageXPath($html);
+    $xpath = tableDom($html);
 
     $heading = $xpath->query('//*[@data-test="stale-heading"]')->item(0);
     expect($heading)->not()->toBeNull();
@@ -232,7 +219,7 @@ test('plan page stale group hides an archived application item but keeps a non-a
     $this->actingAs($this->user);
 
     $html = Livewire::test('pages::servers.plan', ['server' => $this->server])->html();
-    $xpath = planDetailPageXPath($html);
+    $xpath = tableDom($html);
 
     $staleRows = $xpath->query('//tr[@data-test="stale-item"]');
     // Only the active app's stale item should appear (archived app's stale item is filtered out)

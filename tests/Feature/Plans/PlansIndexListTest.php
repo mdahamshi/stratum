@@ -301,12 +301,7 @@ it('renders the plans table as a horizontally scrollable region', function (): v
 
     // The trailing Actions cell pins to the right edge so the View link stays
     // reachable while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//td[@data-test="plan-actions-'.$this->server->id.'"]')
         ->item(0);
 

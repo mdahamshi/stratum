@@ -577,11 +577,7 @@ it('keeps the expanded backup-details row as the immediate next tr sibling of it
 
     $html = $component->html();
 
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-    $xpath = new DOMXPath($dom);
+    $xpath = tableDom($html);
 
     $backupRow = null;
     foreach ($xpath->query('//tr') as $candidate) {

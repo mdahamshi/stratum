@@ -320,12 +320,7 @@ test('the alerts table renders as a horizontally scrollable region', function ()
 
     // The trailing Actions cell pins to the right edge so Dismiss/Delete stay
     // reachable while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="alert-delete"]/ancestor::td[1]')
         ->item(0);
 

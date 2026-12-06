@@ -30,19 +30,6 @@ use Livewire\Livewire;
 uses()->group('verification');
 
 /**
- * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
- */
-function serverVerificationPageXPath(string $html): DOMXPath
-{
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    return new DOMXPath($dom);
-}
-
-/**
  * Serialize an element's opening tag only.
  */
 function serverVerificationPageOpeningTag(DOMElement $element): string
@@ -457,7 +444,7 @@ it('deep link via run query renders highlighted row', function (): void {
     $response->assertOk()
         ->assertSeeHtml('data-test="run-highlight-'.$run->id.'"');
 
-    $xpath = serverVerificationPageXPath($response->getContent());
+    $xpath = tableDom($response->getContent());
     $highlight = $xpath->query('//*[@data-test="run-highlight-'.$run->id.'"]')->item(0);
     expect($highlight)->not->toBeNull();
     $openingTag = serverVerificationPageOpeningTag($highlight);
@@ -824,12 +811,7 @@ it('renders the verification history table as a horizontally scrollable region',
 
     // The trailing Details cell pins to the right edge so the build action
     // stays reachable while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="toggle-run-details-'.$run->id.'"]/ancestor::td[1]')
         ->item(0);
 
@@ -1096,7 +1078,7 @@ it('keeps the expanded run-details row as the immediate next tr sibling of its r
 
     $html = $component->html();
 
-    $xpath = serverVerificationPageXPath($html);
+    $xpath = tableDom($html);
 
     $runRow = null;
     foreach ($xpath->query('//tr') as $candidate) {

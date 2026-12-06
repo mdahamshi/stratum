@@ -1560,6 +1560,25 @@ function assertScrollRegion(string $html, string $label, string $minWidth): void
 }
 
 /**
+ * Parse rendered HTML into an XPath handle for DOM-level assertions.
+ *
+ * The `<?xml encoding="utf-8" ?>` prefix forces libxml to decode the markup as
+ * UTF-8; without it, non-ASCII content (names, em dashes) is decoded as
+ * ISO-8859-1, so text assertions mangle or miss. Internal errors are silenced
+ * because Livewire markup is not strict HTML, and the error buffer is cleared
+ * afterwards so a malformed fragment cannot leak warnings into a later parse.
+ */
+function tableDom(string $html): DOMXPath
+{
+    $dom = new DOMDocument;
+    libxml_use_internal_errors(true);
+    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+    libxml_clear_errors();
+
+    return new DOMXPath($dom);
+}
+
+/**
  * Assert that the opening element carrying `data-test="<dataTest>"`
  * (button or anchor) in $html contains $class.
  */

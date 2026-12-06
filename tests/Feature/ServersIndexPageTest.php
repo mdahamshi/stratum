@@ -93,12 +93,7 @@ test('the servers table renders as a horizontally scrollable region', function (
 
     // The trailing Actions cell pins to the right edge so View stays reachable
     // while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="view-server-'.$server->id.'"]/ancestor::td[1]')
         ->item(0);
 

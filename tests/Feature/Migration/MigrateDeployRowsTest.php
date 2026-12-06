@@ -25,19 +25,6 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 /**
- * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
- */
-function migrateDeployRowsXPath(string $html): DOMXPath
-{
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    return new DOMXPath($dom);
-}
-
-/**
  * Serialize an element's opening tag only.
  */
 function migrateDeployRowsOpeningTag(DOMElement $element): string
@@ -1454,7 +1441,7 @@ test('in-progress deployment row root is a block element not p', function (): vo
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
 
     $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
     expect($row)->not->toBeNull('deployment row not found');
@@ -1513,7 +1500,7 @@ test('in-progress deployment row shows status only once', function (): void {
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
     expect($row)->not->toBeNull('deployment row not found');
 
@@ -1556,7 +1543,7 @@ test('in-progress deployment row live region contains project name', function ()
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
     expect($row)->not->toBeNull('deployment row not found');
 
@@ -1598,7 +1585,7 @@ test('pending deployment row root is block element and live region contains proj
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
     expect($row)->not->toBeNull('deployment row not found');
 
@@ -1643,7 +1630,7 @@ test('in-flight row root has no label or badgeLabel attribute', function (): voi
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $row = $xpath->query('//*[@data-test="deployment-row"]')->item(0);
     expect($row)->not->toBeNull('deployment row not found');
 
@@ -1687,7 +1674,7 @@ test('migration history header badge keeps restore status colour', function (): 
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $badge = $xpath->query(
         '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "Completed")]'
     )->item(0);
@@ -1720,7 +1707,7 @@ test('migration history header badge keeps restore status colour for canceled', 
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $badge = $xpath->query(
         '//*[@data-test="migration-history"]//*[@data-flux-badge and contains(normalize-space(.), "Canceled")]'
     )->item(0);
@@ -2171,7 +2158,7 @@ test('deployment deep link includes restore even when 10 newer migrations exist 
         ->assertSeeHtml('data-test="deployment-highlight-'.$deployment->id.'"')
         ->assertSee('web');
 
-    $xpath = migrateDeployRowsXPath($response->getContent());
+    $xpath = tableDom($response->getContent());
     $highlight = $xpath->query('//*[@data-test="deployment-highlight-'.$deployment->id.'"]')->item(0);
     expect($highlight)->not->toBeNull();
     $openingTag = migrateDeployRowsOpeningTag($highlight);
@@ -2293,7 +2280,7 @@ test('whole-run sentinel error of 400 chars renders in full with wrapping classe
     $tail = substr($error, -60);
     $component->assertSee($tail);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $found = false;
     foreach ($xpath->query('//p') as $p) {
         if (str_contains($p->textContent, $tail)) {
@@ -2345,7 +2332,7 @@ test('project deployment error of 250 chars renders in full with wrapping classe
     $tail = substr($error, -60);
     $component->assertSee($tail);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $found = false;
     foreach ($xpath->query('//p') as $p) {
         if (str_contains($p->textContent, $tail)) {
@@ -2386,7 +2373,7 @@ test('failed restore error of 300+ chars renders in full without truncate', func
     $tail = substr($error, -60);
     $component->assertSee($tail);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $found = false;
     foreach ($xpath->query('//p') as $p) {
         if (str_contains($p->textContent, $tail)) {
@@ -2420,7 +2407,7 @@ test('a page with no running migration renders the migration history container w
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s on non-running container');
@@ -2439,7 +2426,7 @@ test('after confirmMigration with successful dispatch and no running row contain
         ->set('deployAfterRestore', true)
         ->call('confirmMigration');
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeTrue('expected wire:poll.5s after confirmMigration');
@@ -2465,7 +2452,7 @@ test('a running migration row keeps wire:poll on the container', function (): vo
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeTrue('expected wire:poll.5s on running migration container');
@@ -2494,7 +2481,7 @@ test('a running migration row progress container has live region attributes', fu
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
 
     // The component root itself is the live region (role="status" aria-live="polite").
     // After the row restructure, data-test="migration-row-link" moved onto the anchor,
@@ -2530,7 +2517,7 @@ test('an in-flight migration row cancel button has no anchor ancestor and label 
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
 
     // Locate the Cancel button (rendered by x-row-action -> flux:button).
     $cancel = $xpath->query('//*[@data-test="cancel-migration-'.$restore->id.'"]')->item(0);
@@ -2596,7 +2583,7 @@ test('a migration terminal before the first tick does not poll', function (): vo
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s when migration is terminal before first tick');
@@ -2622,7 +2609,7 @@ test('a queued migration row keeps wire:poll on the container', function (): voi
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $container = $xpath->query('//*[@data-test="migration-history"]')->item(0);
     expect($container)->not->toBeNull('migration history container not found');
     expect($container->hasAttribute('wire:poll.5s'))->toBeTrue('expected wire:poll.5s on queued migration container');
@@ -2665,7 +2652,7 @@ test('completed row deployment block does not carry wire:poll while a migration 
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
     $block = $xpath->query('//div[@data-test="deployment-row"]/ancestor::div[contains(@class, "border-t")][1]')->item(0);
     expect($block)->not->toBeNull('completed row deployment block not found');
     expect($block->hasAttribute('wire:poll.5s'))->toBeFalse('did not expect wire:poll.5s on completed row deployment block while a migration runs');
@@ -2695,7 +2682,7 @@ test('running migration row in-flight content wrapper carries min-w-0 and path w
 
     $component = Livewire::test('pages::servers.migrate', ['server' => $this->source]);
 
-    $xpath = migrateDeployRowsXPath($component->html());
+    $xpath = tableDom($component->html());
 
     $region = $xpath->query('//*[@data-test="migration-history"]//*[@role="status" and @aria-live="polite"]')->item(0);
     expect($region)->not->toBeNull('in-flight live region not found');

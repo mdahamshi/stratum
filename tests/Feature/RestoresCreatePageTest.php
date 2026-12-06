@@ -28,19 +28,6 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 /**
- * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
- */
-function restoreCreatePageXPath(string $html): DOMXPath
-{
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    return new DOMXPath($dom);
-}
-
-/**
  * Serialize an element's opening tag only.
  */
 function restoreCreatePageOpeningTag(DOMElement $element): string
@@ -1796,7 +1783,7 @@ test('restore page history header and in-flight row markup is legal', function (
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id);
 
-    $xpath = restoreCreatePageXPath($component->html());
+    $xpath = tableDom($component->html());
 
     $history = $xpath->query('//*[@data-test="restore-history"]')->item(0);
     expect($history)->not->toBeNull('restore history not found');
@@ -1855,7 +1842,7 @@ test('RUNNING restore with progress renders ops-progress bar in row and sticky b
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id);
 
-    $xpath = restoreCreatePageXPath($component->html());
+    $xpath = tableDom($component->html());
 
     foreach (['restore-in-flight-bar', 'restore-history-row'] as $root) {
         $node = $xpath->query('//*[@data-test="'.$root.'"]')->item(0);
@@ -1913,7 +1900,7 @@ test('deep link via restore query selects server and renders highlighted row', f
     $response->assertOk()
         ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"');
 
-    $xpath = restoreCreatePageXPath($response->getContent());
+    $xpath = tableDom($response->getContent());
     $highlight = $xpath->query('//*[@data-test="restore-highlight-'.$restore->id.'"]')->item(0);
     expect($highlight)->not->toBeNull();
     $openingTag = restoreCreatePageOpeningTag($highlight);
@@ -1934,7 +1921,7 @@ test('deep link via restore query renders highlighted in-flight row for a runnin
     $response->assertOk()
         ->assertSeeHtml('data-test="restore-highlight-'.$restore->id.'"');
 
-    $xpath = restoreCreatePageXPath($response->getContent());
+    $xpath = tableDom($response->getContent());
     $highlight = $xpath->query('//*[@data-test="restore-highlight-'.$restore->id.'"]')->item(0);
     expect($highlight)->not->toBeNull();
     $openingTag = restoreCreatePageOpeningTag($highlight);
@@ -2029,7 +2016,7 @@ test('the snapshot-browser modal is capped to the viewport width', function (): 
         ->set('backupId', $this->backup->id)
         ->call('openBrowse');
 
-    $xpath = restoreCreatePageXPath($component->html());
+    $xpath = tableDom($component->html());
     $dialog = $xpath->query('//dialog[@data-modal="restore-browse"]')->item(0);
 
     expect($dialog)->not->toBeNull();
@@ -2238,7 +2225,7 @@ test('COMPLETED restore with restored compose directory renders download buttons
     $component->assertSee('data-test="download-compose"', escape: false)
         ->assertSee('data-test="download-env"', escape: false);
 
-    $xpath = restoreCreatePageXPath($component->html());
+    $xpath = tableDom($component->html());
 
     $composeButtons = $xpath->query('//*[@data-test="download-compose"]');
     expect($composeButtons->length)->toBeGreaterThan(0);

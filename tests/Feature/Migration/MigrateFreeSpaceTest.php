@@ -71,12 +71,7 @@ test('listing renders completed restore trees with host sizes', function (): voi
     // The trailing Actions cell pins to the right edge so the delete action
     // stays reachable while the restore-trees table scrolls horizontally.
     $html = $component->html();
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="free-space-delete-'.$restore->id.'"]/ancestor::td[1]')
         ->item(0);
 

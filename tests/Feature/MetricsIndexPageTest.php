@@ -360,12 +360,7 @@ test('backup size reduction shows 0% when stored equals baseline', function (): 
 
     // Scope the hero-percent assertion to the savings card so a bare '0%'
     // substring elsewhere on the page cannot satisfy it.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML($html);
-    libxml_clear_errors();
-
-    $xpath = new DOMXPath($dom);
+    $xpath = tableDom($html);
 
     $card = $xpath->query('//*[@data-test="backup-savings-card"]')->item(0);
     expect($card)->not->toBeNull('backup-savings card not found');
@@ -431,12 +426,7 @@ test('backup savings card renders first inside the metrics card grid', function 
 
     $html = $response->getContent();
 
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML($html);
-    libxml_clear_errors();
-
-    $xpath = new DOMXPath($dom);
+    $xpath = tableDom($html);
 
     $grid = $xpath->query('//*[@data-test="metrics-card-grid"]')->item(0);
     expect($grid)->not->toBeNull('metrics-card-grid not found');

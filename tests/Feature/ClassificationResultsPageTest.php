@@ -566,12 +566,7 @@ test('the classifications table renders as a horizontally scrollable region', fu
 
     // The trailing Resolution cell pins to the right edge so the classify
     // actions stay reachable while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="confident-disagree"]/ancestor::td[1]')
         ->item(0);
 

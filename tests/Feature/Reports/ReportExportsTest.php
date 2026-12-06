@@ -338,11 +338,7 @@ describe('ReportExporter', function (): void {
             $json = json_decode($this->exporter->json($report), true);
 
             // HTML export: savings card via DOM queries
-            $dom = new DOMDocument;
-            libxml_use_internal_errors(true);
-            $dom->loadHTML($html);
-            libxml_clear_errors();
-            $xpath = new DOMXPath($dom);
+            $xpath = tableDom($html);
 
             // Find the savings-card element
             $savingsCard = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " savings-card ")]')->item(0);
@@ -829,12 +825,7 @@ describe('Report Export Actions (Volt page)', function (): void {
 
             $html = $this->exporter->html($report);
 
-            $dom = new DOMDocument;
-            libxml_use_internal_errors(true);
-            $dom->loadHTML($html);
-            libxml_clear_errors();
-
-            $xpath = new DOMXPath($dom);
+            $xpath = tableDom($html);
             $ids = [];
             foreach ($xpath->query('//section[@aria-labelledby]/@aria-labelledby') as $attribute) {
                 $ids[] = $attribute->nodeValue;

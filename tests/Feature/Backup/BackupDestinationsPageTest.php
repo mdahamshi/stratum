@@ -2417,22 +2417,13 @@ it('renders the destinations and run-history tables as horizontally scrollable r
 
     // Both tables' trailing Actions cells pin to the right edge so their
     // per-row actions stay reachable while the tables scroll horizontally.
-    $loadXPath = function (string $html): DOMXPath {
-        $dom = new DOMDocument;
-        libxml_use_internal_errors(true);
-        $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-        libxml_clear_errors();
-
-        return new DOMXPath($dom);
-    };
-
-    $destinationCell = $loadXPath($destinationsHtml)
+    $destinationCell = tableDom($destinationsHtml)
         ->query('//*[@data-test="edit-destination-'.$destination->id.'"]/ancestor::td[1]')
         ->item(0);
     expect($destinationCell)->not->toBeNull()
         ->and($destinationCell->getAttribute('class'))->toContain('last:sticky');
 
-    $historyCell = $loadXPath($historyHtml)
+    $historyCell = tableDom($historyHtml)
         ->query('//*[@data-test="delete-run-'.$backup->id.'"]/ancestor::td[1]')
         ->item(0);
     expect($historyCell)->not->toBeNull()
@@ -2517,11 +2508,7 @@ it('renders the backup id as the first run-history column', function (): void {
         ->call('setActiveTab', 'history')
         ->html();
 
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-    $xpath = new DOMXPath($dom);
+    $xpath = tableDom($html);
 
     expect(trim($xpath->query('//table//thead//th[1]')->item(0)?->textContent))->toBe('Backup ID');
     expect(trim($xpath->query('//table//tbody//tr[1]/td[1]')->item(0)?->textContent))->toBe('#'.$backup->id);

@@ -35,19 +35,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
-/**
- * Parse rendered Livewire HTML into an XPath handle for DOM-level assertions.
- */
-function serversShowStorageRowsXPath(string $html): DOMXPath
-{
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    return new DOMXPath($dom);
-}
-
 test('the server detail page renders host facts and storage items', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id, 'name' => 'Web Host', 'hostname' => 'web.example.com']);
@@ -483,7 +470,7 @@ test('the stale group renders for a single stale item', function (): void {
 
     $this->actingAs($user);
 
-    $xpath = serversShowStorageRowsXPath(
+    $xpath = tableDom(
         Livewire::test('pages::servers.show', ['server' => $server])->html()
     );
 
@@ -522,7 +509,7 @@ test('a stale mount with is_not_backable=true still renders in the stale group',
 
     $this->actingAs($user);
 
-    $xpath = serversShowStorageRowsXPath(
+    $xpath = tableDom(
         Livewire::test('pages::servers.show', ['server' => $server])->html()
     );
 
@@ -578,7 +565,7 @@ test('stale items render after every non-stale storage row in the server show ta
 
     $this->actingAs($user);
 
-    $xpath = serversShowStorageRowsXPath(
+    $xpath = tableDom(
         Livewire::test('pages::servers.show', ['server' => $server])->html()
     );
 
@@ -706,7 +693,7 @@ test('stale storage rows render the classification data_nature and tier labels w
     expect($html)->toContain('Persistent / Explicit');
 
     // The classification line in the stale-item row carries the mono provenance treatment.
-    $xpath = serversShowStorageRowsXPath($html);
+    $xpath = tableDom($html);
     $classificationDivs = $xpath->query('//tr[@data-test="stale-item"]//div[normalize-space(.)="Persistent / Explicit"]');
     expect($classificationDivs->length)->toBe(1);
     expect($classificationDivs->item(0)?->getAttribute('class'))->toContain('font-mono');
@@ -1299,12 +1286,7 @@ test('the disk-layout and storage tables render as horizontally scrollable regio
 
     // The storage table's trailing Type cell carries the stale-row dismiss
     // action (and pins the column), so it must stay reachable while scrolling.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $storageCell = (new DOMXPath($dom))
+    $storageCell = tableDom($html)
         ->query('(//*[@aria-label="Storage items"]//tr[@data-flux-row])[1]/td[last()]')
         ->item(0);
 
@@ -1543,12 +1525,7 @@ test('applications table is horizontally scrollable on mobile', function (): voi
 
     // The trailing Actions cell pins to the right edge so the per-app
     // include/exclude and edit actions stay reachable while scrolling.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//*[@data-test="application-exclude-backups"]/ancestor::td[1]')
         ->item(0);
 
@@ -2126,7 +2103,7 @@ test('applications without a pending proposal and without non-stale items remain
 
     // StaleApp appears exactly once and ONLY inside a tr carrying data-test="stale-item"
     // — no tr WITHOUT data-test="stale-item" contains the string.
-    $xpath = serversShowStorageRowsXPath($html);
+    $xpath = tableDom($html);
 
     // Count rows containing "StaleApp"
     $staleAppRows = $xpath->query('//tr[contains(., "StaleApp")]');

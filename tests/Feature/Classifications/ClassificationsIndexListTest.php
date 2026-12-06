@@ -172,12 +172,7 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
 
     // The trailing Actions cell pins to the right edge so the row's action stays
     // reachable while the table scrolls horizontally.
-    $dom = new DOMDocument;
-    libxml_use_internal_errors(true);
-    $dom->loadHTML('<?xml encoding="utf-8" ?>'.$html);
-    libxml_clear_errors();
-
-    $actionsCell = (new DOMXPath($dom))
+    $actionsCell = tableDom($html)
         ->query('//td[@data-test="last-classified-'.$server->id.'"]/following-sibling::td[1]')
         ->item(0);
 
@@ -185,7 +180,7 @@ it('renders the servers and resolution log tables as horizontally scrollable', f
         ->and($actionsCell->getAttribute('class'))->toContain('last:sticky');
 
     // The Resolution log's trailing Promote cell pins to the right edge too.
-    $promoteCell = (new DOMXPath($dom))
+    $promoteCell = tableDom($html)
         ->query('(//*[@aria-label="Resolution log"]//tr[@data-flux-row])[1]/td[last()]')
         ->item(0);
 
