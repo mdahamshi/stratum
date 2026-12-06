@@ -271,7 +271,7 @@ new #[Title('Alerts')] class extends Component {
                             <flux:table.cell align="end" class="whitespace-nowrap">
                                 <div class="flex items-center justify-end gap-1">
                                     @unless ($alert->is_dismissed)
-                                        @if (in_array($alert->alert_type, [\App\Enums\AlertType::REQUIRED_MOUNT_GONE, \App\Enums\AlertType::NEW_MOUNTS], true) && $alert->dedup_key)
+                                        @if (in_array($alert->alert_type, [\App\Enums\AlertType::REQUIRED_MOUNT_GONE, \App\Enums\AlertType::NEW_MOUNTS, \App\Enums\AlertType::NEW_APPS], true) && $alert->dedup_key)
                                             <x-row-action icon="bell-slash" wire:click="confirmDismissAlert({{ $alert->id }})" data-test="alert-dismiss">
                                                 {{ __('Dismiss') }}
                                             </x-row-action>

@@ -479,6 +479,50 @@ test('dismissing a SERVER_UNREACHABLE alert is rejected with no dismissal row', 
     expect(Alert::query()->find($alert->id))->not->toBeNull();
 });
 
+test('a NEW_APPS alert row is dismissible and creates a dismissal row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $alert = Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::NEW_APPS,
+        'message' => 'New apps detected: pairdrop',
+        'dedup_key' => "new_apps:{$server->id}",
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::alerts.index')
+        ->assertSee('data-test="alert-dismiss"', false)
+        ->call('dismissAlert', $alert->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'success');
+
+    expect(AlertDismissal::query()
+        ->where('server_id', $server->id)
+        ->where('dedup_key', "new_apps:{$server->id}")
+        ->exists())->toBeTrue();
+    expect(Alert::query()->find($alert->id))->not->toBeNull();
+});
+
+test('a SERVER_UNREACHABLE alert row renders no Dismiss button and creates no dismissal row', function (): void {
+    $user = User::factory()->create();
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $alert = Alert::factory()->create([
+        'server_id' => $server->id,
+        'alert_type' => AlertType::SERVER_UNREACHABLE,
+        'message' => 'Server unreachable — storage measurement failed',
+        'dedup_key' => "server_unreachable:{$server->id}",
+    ]);
+
+    $this->actingAs($user);
+
+    Livewire::test('pages::alerts.index')
+        ->assertDontSee('data-test="alert-dismiss"', false)
+        ->call('dismissAlert', $alert->id)
+        ->assertDispatched('toast-show', fn ($name, $params): bool => ($params['dataset']['variant'] ?? null) === 'danger');
+
+    expect(AlertDismissal::query()->count())->toBe(0);
+});
+
 test('an un-stale transition purges the dismissal and a scan purges the new_mounts dismissal', function (): void {
     $user = User::factory()->create();
     $server = Server::factory()->create(['user_id' => $user->id]);
@@ -554,7 +598,7 @@ test('the page renders a muted Dismissed badge and BellIndicator unseenCount exc
         'server_id' => $server->id,
         'alert_type' => AlertType::REQUIRED_MOUNT_GONE,
         'message' => 'Active coverage gap alert',
-        'dedup_key' => "required_mount_gone:999",
+        'dedup_key' => 'required_mount_gone:999',
         'created_at' => now()->subMinute(),
     ]);
 
