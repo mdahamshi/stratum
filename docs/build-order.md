@@ -1276,3 +1276,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 master: docs.yml gains PHP 8.5 + composer install — the curated-rules generator requires the root autoload (enum-typed config); first-run GitHub fix for the Build docs step
 - 2026-12-06 master: StackProjectResolverTest gains the file-level RefreshDatabase idiom — its factory chain persisted a users row on make() without migrations (4-process CI scheduling exposed it; reproduced and verified locally at the CI shape)
 - 2026-12-06 task-1254 Deterministic order for positional list surfaces: review callout, identity-key callout, audit sweep, contract pin
+- 2026-12-07 task-1255 Landing page: home-layout site/index.md with hero, six feature cards, and traceable body sections
