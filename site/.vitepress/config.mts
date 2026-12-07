@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitepress'
+import { defineConfig, type HeadConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
 const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
@@ -9,7 +9,8 @@ export default withMermaid(
   defineConfig({
     lang: 'en-US',
     title: 'Storvanta',
-    description: 'Storage-aware backup and recovery documentation',
+    description: 'Intelligent, storage-aware backups for Docker and Proxmox VM/LXC disks. See what can be safely excluded, reduce backup overhead, and verify that your recovery process works.',
+    sitemap: { hostname: 'https://storvanta.app' },
     appearance: 'dark',
     head: [
       ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
@@ -38,13 +39,31 @@ export default withMermaid(
         pageData.description ||
         siteConfig.site.description
 
-      pageData.frontmatter = pageData.frontmatter || {}
-      pageData.frontmatter.head = [
-        ...(pageData.frontmatter.head || []),
+      const head: HeadConfig[] = [
         ['meta', { property: 'og:url', content: ogUrl }],
+        ['link', { rel: 'canonical', href: ogUrl }],
         ['meta', { property: 'og:title', content: ogTitle }],
         ['meta', { property: 'og:description', content: ogDescription }]
       ]
+
+      if (relativePath === 'index.md') {
+        head.push([
+          'script',
+          { type: 'application/ld+json' },
+          JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'SoftwareApplication',
+            name: 'Storvanta',
+            url: 'https://storvanta.app/',
+            description: siteConfig.site.description,
+            applicationCategory: 'UtilitiesApplication',
+            operatingSystem: 'Self-hosted (Docker)'
+          })
+        ])
+      }
+
+      pageData.frontmatter = pageData.frontmatter || {}
+      pageData.frontmatter.head = [...(pageData.frontmatter.head || []), ...head]
 
       return pageData
     },

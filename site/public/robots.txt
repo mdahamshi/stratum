@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://storvanta.app/sitemap.xml
