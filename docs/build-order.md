@@ -1278,3 +1278,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-06 task-1254 Deterministic order for positional list surfaces: review callout, identity-key callout, audit sweep, contract pin
 - 2026-12-07 task-1255 Landing page: home-layout site/index.md with hero, six feature cards, and traceable body sections
 - 2026-12-07 task-1256 Docs nav: Home, Docs, Recovery Score + GitHub social link; hero-image sizing verified against the built CSS
+- 2026-12-07 task-1257 SEO: site description, sitemap, canonical links, robots.txt, and index-only SoftwareApplication JSON-LD
