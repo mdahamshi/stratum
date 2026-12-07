@@ -4,14 +4,14 @@
 
 <img src="site/public/logo.svg" width="360">
 
-**Verified recovery, smaller backups — both from one classification.**
+**Verified recovery, not a smaller backup.**
 
 </div>
 
 **Storvanta** is the product; **Stratum** is its code name — what you'll see in the repo slug, env vars (STRATUM_TAG), and container/image names.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
-[![Docs](https://img.shields.io/badge/docs-storvanta.app-blue)](https://storvanta.app)
+[![Docs](https://img.shields.io/badge/storvanta.app-blue)](https://storvanta.app)
 [![CI](https://github.com/mdahamshi/stratum/actions/workflows/ci.yml/badge.svg)](https://github.com/mdahamshi/stratum/actions/workflows/ci.yml)
 
 ## What is Storvanta

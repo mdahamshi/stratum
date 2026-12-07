@@ -1280,3 +1280,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-07 task-1256 Docs nav: Home, Docs, Recovery Score + GitHub social link; hero-image sizing verified against the built CSS
 - 2026-12-07 task-1257 SEO: site description, sitemap, canonical links, robots.txt, and index-only SoftwareApplication JSON-LD
 - 2026-12-07 task-1258 Apex-domain cutover: CNAME, docsOrigin, README/CONTRIBUTING links, in-app blade links, and their two tests
+- 2026-12-07 task-1259 README top block: hero tagline alignment and badge label
