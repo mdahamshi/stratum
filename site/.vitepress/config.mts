@@ -50,9 +50,11 @@ export default withMermaid(
     },
     themeConfig: {
       logo: '/logo.svg',
+      socialLink: { icon: 'github', link: 'https://github.com/mdahamshi/stratum' },
       nav: [
         { text: 'Home', link: '/' },
-        { text: 'Start Here', link: '/start/what-is-storvanta' }
+        { text: 'Docs', link: '/start/what-is-storvanta' },
+        { text: 'Recovery Score', link: '/trust/recovery-score' }
       ],
       sidebar: [
         {
