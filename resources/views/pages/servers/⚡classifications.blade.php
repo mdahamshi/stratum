@@ -787,7 +787,7 @@ new #[Title('Classification results')] class extends Component {
                 @elseif ($this->storageItems->isEmpty())
                     <flux:callout variant="info" icon="information-circle">
                         {{ __('This server has no storage items to classify. Storvanta classifies Docker container and compose data — a host with no containers has nothing to classify. Host folders and shared mounts are backed up at the host that owns them.') }}
-                        <a href="https://docs.storvanta.app/using/what-gets-backed-up" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('What gets backed up') }}</a>
+                        <a href="https://storvanta.app/using/what-gets-backed-up" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300">{{ __('What gets backed up') }}</a>
                     </flux:callout>
                 @else
                     <flux:callout variant="info" icon="information-circle">
