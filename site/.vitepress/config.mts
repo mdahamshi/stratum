@@ -3,7 +3,7 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 
 const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
 
-const docsOrigin = 'https://docs.storvanta.app'
+const docsOrigin = 'https://storvanta.app'
 
 export default withMermaid(
   defineConfig({

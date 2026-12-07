@@ -31,4 +31,4 @@ site/ pages carry file:line evidence; update the affected page in the same chang
 
 ## Questions
 
-Usage questions: https://docs.storvanta.app
+Usage questions: https://storvanta.app

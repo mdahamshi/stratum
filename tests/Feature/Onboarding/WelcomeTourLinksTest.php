@@ -16,8 +16,8 @@ it('renders five welcome tour slides whose Learn more links resolve to live docs
         expect(str_contains($source, $heading))->toBeTrue("missing slide heading: {$heading}");
     }
 
-    // (b) every docs.storvanta.app URL maps to an existing site/<path>.md file
-    preg_match_all('/https:\/\/docs\.storvanta\.app(\/[^\s"\'<>)]+)/', $source, $matches);
+    // (b) every storvanta.app URL maps to an existing site/<path>.md file
+    preg_match_all('/https:\/\/storvanta\.app(\/[^\s"\'<>)]+)/', $source, $matches);
     $urls = $matches[1] ?? [];
 
     expect(count($urls))->toBe(5);

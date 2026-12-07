@@ -14,7 +14,7 @@ test('server with zero storage items shows the scope boundary callout and docs l
 
     Livewire::test('pages::servers.classifications', ['server' => $server])
         ->assertSee('no storage items to classify')
-        ->assertSee('https://docs.storvanta.app/using/what-gets-backed-up')
+        ->assertSee('https://storvanta.app/using/what-gets-backed-up')
         ->assertSee('dark:text-blue-400');
 });
 
