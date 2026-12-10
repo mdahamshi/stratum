@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\RestoreTestSubjectKind;
+use App\Enums\Tier;
 use App\Models\Application;
 use App\Models\Classification;
 use App\Models\ComposeStack;
@@ -647,4 +648,63 @@ it('returns empty from select() fallback when only an owned row exists', functio
     $result = (new RestoreTestSubjectSelector)->select($this->server);
 
     expect($result)->toHaveCount(0);
+});
+
+it('select() resolves the newest classification row when multiple rows exist (append-only history)', function (): void {
+    // persistentApp has no image so it can ONLY be selected via a PERSISTENT classification match
+    // (the fallback requires a non-null image). otherApp is the image-bearing fallback candidate.
+    $persistentApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => null]);
+    $otherApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-o']);
+
+    $item = StorageItem::factory()->forApplication($persistentApp, 'pdata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    // Older row first (lower id): DERIVED — would exclude the app if wrongly picked.
+    Classification::factory()->derived()->create(['storage_item_id' => $item->id]);
+
+    // Fresh (newest, higher id) row: PERSISTENT / EXPLICIT — the real current resolution.
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'Reclassified as persistent',
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->select($this->server);
+
+    // If the newest (PERSISTENT) row is picked, persistentApp is selected by classification.
+    // If the older (DERIVED) row is wrongly picked, no PERSISTENT match exists and the selector
+    // falls back to otherApp (the only image-bearing app).
+    expect($result->pluck('id')->all())->toBe([$persistentApp->id]);
+});
+
+it('selectUnits() resolves the newest classification row when multiple rows exist (append-only history)', function (): void {
+    // persistentApp has no image so it can ONLY be selected via a PERSISTENT classification match
+    // (the fallback requires a non-null image). otherApp is the image-bearing fallback candidate.
+    $persistentApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => null, 'compose_project' => null]);
+    $otherApp = Application::factory()->create(['server_id' => $this->server->id, 'image' => 'img-o', 'compose_project' => null]);
+
+    $item = StorageItem::factory()->forApplication($persistentApp, 'pdata', '/data')
+        ->asDockerVolume()
+        ->create(['server_id' => $this->server->id, 'size_bytes' => 100]);
+
+    // Older row first (lower id): DERIVED — would exclude the app if wrongly picked.
+    Classification::factory()->derived()->create(['storage_item_id' => $item->id]);
+
+    // Fresh (newest, higher id) row: PERSISTENT / EXPLICIT — the real current resolution.
+    Classification::factory()->persistent()->create([
+        'storage_item_id' => $item->id,
+        'tier' => Tier::EXPLICIT,
+        'confidence' => 100,
+        'reason' => 'Reclassified as persistent',
+    ]);
+
+    $result = (new RestoreTestSubjectSelector)->selectUnits($this->server);
+
+    // If the newest (PERSISTENT) row is picked, persistentApp is selected by classification.
+    // If the older (DERIVED) row is wrongly picked, no PERSISTENT match exists and the selector
+    // falls back to otherApp (the only image-bearing app).
+    expect($result)->toHaveCount(1);
+    expect($result->first()->applications->pluck('id')->all())->toBe([$persistentApp->id]);
 });

@@ -45,7 +45,7 @@ class RestoreTestSubjectSelector
         $largestSize = [];
 
         foreach ($storageItems as $item) {
-            $latestClassification = $item->classifications->first();
+            $latestClassification = $item->classifications->sortByDesc('id')->first();
 
             if ($latestClassification === null) {
                 continue;
@@ -127,7 +127,7 @@ class RestoreTestSubjectSelector
         $largestSize = [];
 
         foreach ($storageItems as $item) {
-            $latestClassification = $item->classifications->first();
+            $latestClassification = $item->classifications->sortByDesc('id')->first();
 
             if ($latestClassification === null) {
                 continue;

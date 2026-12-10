@@ -47,7 +47,7 @@ final class UnverifiableSubjectDetector
         $excluded = [];
 
         foreach ($items as $item) {
-            $classification = $item->classifications->first();
+            $classification = $item->classifications->sortByDesc('id')->first();
 
             if ($classification === null || $classification->data_nature !== DataNature::PERSISTENT) {
                 continue;
