@@ -1285,3 +1285,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-10 task-1261 Refresh composer.lock's content-hash after the license-field flip
 - 2026-12-10 task-1262 Deterministic classification picks for restore-test subject selection: newest-row pin on append-only history
 - 2026-12-10 task-1263 Backup: compose staging base-mkdir failure fails the run instead of recording all projects failed
+- 2026-12-10 task-1264 Backup: staging boundary prep failure fails the run before any host container launches

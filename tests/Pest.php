@@ -1178,6 +1178,8 @@ function cannedBackupExecutor(
         'image_inspect' => '',
         // docker rm -f (cleanup)
         'docker_rm' => new CommandResult(0, ''),
+        // RootTree root-container boundary commands (prepare/move/remove) — a prepare failure fails the run
+        'root_tree_prepare' => new CommandResult(0, ''),
         // restic cat config (probe) — docker launch succeeds; exit code comes from poll
         'restic_cat_config' => new CommandResult(0, 'probe-container-id'),
         // restic init — docker launch succeeds; exit code comes from poll
@@ -1241,7 +1243,7 @@ JSON,
             }
 
             if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
+                return $config['root_tree_prepare'];
             }
 
             // docker ps -q

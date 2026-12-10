@@ -204,7 +204,17 @@ it('stamps the repository initialized after a successful init', function (): voi
     $result = new CommandResult(1, '', '');
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')->andReturn($result);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use ($result): CommandResult {
+        if ($command === 'id -u' || $command === 'id -g') {
+            return new CommandResult(0, "1000\n");
+        }
+
+        if (str_contains($command, '--entrypoint sh')) {
+            return new CommandResult(0, '');
+        }
+
+        return $result;
+    });
     $executor->shouldReceive('disconnect')->andReturnNull();
 
     $wrapper = Mockery::mock(ResticWrapper::class);
@@ -321,7 +331,17 @@ it('stamps the repository with an error when initIfNeeded throws', function (): 
     $result = new CommandResult(1, '', '');
 
     $executor = Mockery::mock(ServerExecutor::class);
-    $executor->shouldReceive('execute')->andReturn($result);
+    $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use ($result): CommandResult {
+        if ($command === 'id -u' || $command === 'id -g') {
+            return new CommandResult(0, "1000\n");
+        }
+
+        if (str_contains($command, '--entrypoint sh')) {
+            return new CommandResult(0, '');
+        }
+
+        return $result;
+    });
     $executor->shouldReceive('disconnect')->andReturnNull();
 
     $wrapper = Mockery::mock(ResticWrapper::class);

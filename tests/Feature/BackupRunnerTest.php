@@ -484,6 +484,41 @@ JSON,
         ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-restic-'))->count())->toBe(0);
 });
 
+it('staging boundary prep failure fails the run before any host container launches', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525,"total_uncompressed_size":767,"compression_ratio":1.460952380952381,"compression_progress":100,"compression_space_saving":31.551499348109513,"total_blob_count":3,"snapshots_count":1}',
+        'root_tree_prepare' => new CommandResult(1, '', 'docker: Error response from daemon'),
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
+
+    $runner = makeBackupRunner($executor);
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('Failed to prepare the staging boundary');
+    }
+
+    $backup = Backup::where('server_id', $server->id)->latest()->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest['error'])->toContain('Failed to prepare the staging boundary')
+        ->and($backup->manifest['error'])->toContain('/'.$server->id.'/'.$backup->id);
+    expect(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker ps -q'))->count())->toBe(0)
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-dump-'))->count())->toBe(0);
+});
+
 it('compose-labelled postgres container yields manifest db_dumps entry with real container_name, service, and compose_project', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();
@@ -869,6 +904,18 @@ it('dump poll timeout is reported distinctly, not as an exit-code failure', func
                 return new CommandResult(0, "pg_dump: still working...\n");
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1050,6 +1097,18 @@ it('max run timeout: kills container and marks FAILED', function (): void {
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1216,6 +1275,18 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1366,6 +1437,18 @@ JSON,
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1425,6 +1508,18 @@ JSON,
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1559,6 +1654,18 @@ JSON,
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1575,7 +1682,8 @@ JSON,
     $password = $repository->repository_password;
     foreach ($executed as $command) {
         // Only check restic commands (they contain 'restic/restic')
-        if (str_contains($command, 'restic/restic') && ! str_contains($command, '--entrypoint rm')) {
+        // (--entrypoint rm/sh excluded: the RootTree boundary container reuses the restic image for mkdir/chown and carries no repository env by design)
+        if (str_contains($command, 'restic/restic') && ! str_contains($command, '--entrypoint rm') && ! str_contains($command, '--entrypoint sh')) {
             // The password should appear in docker -e flag (env var), not in restic subcommand
             expect($command)->toContain('-e RESTIC_PASSWORD='); // passed via docker env
             // But never as restic --password argument
@@ -1653,6 +1761,18 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1840,6 +1960,18 @@ JSON,
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -2117,6 +2249,18 @@ it('successful probe (exit 0) skips init entirely', function (): void {
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -2196,6 +2340,18 @@ it('failed probe (non-zero) triggers init', function (): void {
             }
 
             if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -2287,6 +2443,18 @@ it('failed init throws immediately with captured error', function (): void {
             }
 
             if (str_contains($command, 'docker rm -f')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -3218,6 +3386,18 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -3411,6 +3591,18 @@ JSON
                 return new CommandResult(0, '');
             }
             if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/compose')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -3623,6 +3815,18 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -3742,6 +3946,18 @@ JSON,
             }
             // staging dir cleanup
             if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
+                return new CommandResult(0, '');
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -4196,6 +4412,18 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4402,6 +4630,18 @@ JSON
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4580,6 +4820,18 @@ it('snapshotPaths: locked repository error throws on first attempt (no retry)', 
                 return $config['snapshots_cleanup'];
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4674,6 +4926,18 @@ it('snapshotPaths: flag rejection error retries without --summary and succeeds',
                 return $config['snapshots_cleanup'];
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4752,6 +5016,18 @@ it('snapshotPaths: bad snapshot id error throws on first attempt (no retry)', fu
             // docker rm -f snapshots container
             if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
                 return $config['snapshots_cleanup'];
+            }
+
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");

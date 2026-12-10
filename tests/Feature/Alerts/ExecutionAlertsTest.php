@@ -342,6 +342,18 @@ function cannedExecutionAlertBackupExecutor(Server $server, array &$executed): S
                 return new CommandResult(0, '');
             }
 
+            if ($command === 'id -u') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if ($command === 'id -g') {
+                return new CommandResult(0, "1000\n");
+            }
+
+            if (str_contains($command, '--entrypoint sh')) {
+                return new CommandResult(0, '');
+            }
+
             throw new RuntimeException("Unexpected command: {$command}");
         });
 

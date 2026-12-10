@@ -216,7 +216,20 @@ class BackupRunner
             // non-recursive chown) via a root container — never chown recursively.
             // The guard above fires first: no host container launches before the plan
             // boundary check.
-            $this->rootTree->prepare($server, dirname($stagingDir));
+            // The prepare result is checked: a failure here is otherwise invisible
+            // until the compose mkdir fails deep in the run, leaving a silently-broken
+            // staging manifest (run-117). Failing here follows the same safe-by-default
+            // philosophy as D4's all-dumps-failed mapping; nothing launches before this
+            // guard.
+            if (! $this->rootTree->prepare($server, dirname($stagingDir))) {
+                throw new \RuntimeException(sprintf(
+                    'Failed to prepare the staging boundary %s on the target host (root-container mkdir -p + chown failed); refusing to run a backup whose dumps and compose staging could be silently broken. Fix the host\'s staging tree ownership (sudo rm -rf %s or sudo chown -R %s %s) and retry.',
+                    dirname($stagingDir),
+                    config('backup.staging_dir'),
+                    $server->ssh_user,
+                    config('backup.staging_dir'),
+                ));
+            }
 
             // Capture image references and refresh runtime envs (best-effort, never throws)
             $captureResult = $this->refreshCapturedRuntimeEnvs($server);
