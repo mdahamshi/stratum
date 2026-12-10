@@ -1,7 +1,7 @@
 # Graph Report - stratum  (2026-12-10)
 
 ## Corpus Check
-- 1105 files · ~856,903 words
+- 1105 files · ~856,851 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 33 file(s) not represented in the graph (top: (none) 22, .shell 3, .ico 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `1726a8e9`
+- Built from commit: `b972c8ec`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1691,7 +1691,7 @@ Nodes (8): Classification & backup policy, Deliberately deferred (non-features),
 
 ### Community 437 - ".foreman-report.md"
 Cohesion: 0.40
-Nodes (4): Red-first, Relapse mechanism, Summary, Verification (this round)
+Nodes (4): Red-first, Summary, Task 1261 — Refresh composer.lock content-hash after the license-field flip, Verification
 
 ### Community 438 - "Routing and Controller Best Practices"
 Cohesion: 0.33
