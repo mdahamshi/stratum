@@ -117,21 +117,13 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
-                return new CommandResult(0, '');
-            }
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -886,6 +878,11 @@ it('dump poll timeout is reported distinctly, not as an exit-code failure', func
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -902,18 +899,6 @@ it('dump poll timeout is reported distinctly, not as an exit-code failure', func
             }
             if (str_contains($command, 'docker logs') && str_contains($command, 'stratum-dump-')) {
                 return new CommandResult(0, "pg_dump: still working...\n");
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -1052,6 +1037,11 @@ it('max run timeout: kills container and marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -1094,18 +1084,6 @@ it('max run timeout: kills container and marks FAILED', function (): void {
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1177,6 +1155,11 @@ it('adopts the QUEUED row handed off by the dispatch site: RUNNING in flight, no
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$inFlightStatus, $queued): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -1272,18 +1255,6 @@ JSON
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1411,6 +1382,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -1434,18 +1410,6 @@ JSON,
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1488,6 +1452,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -1508,18 +1477,6 @@ JSON,
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1570,6 +1527,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -1654,18 +1616,6 @@ JSON,
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -1717,6 +1667,11 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -1761,18 +1716,6 @@ it('unparseable restic JSON manifest: marks FAILED', function (): void {
                 return new CommandResult(0, '');
             }
             if (str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1826,6 +1769,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -1963,18 +1911,6 @@ JSON,
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -2022,21 +1958,13 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed, &$backupPhase, &$resticPoll, &$forgetPoll, &$snapshotsPoll): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
-                return new CommandResult(0, '');
-            }
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -2225,6 +2153,11 @@ it('successful probe (exit 0) skips init entirely', function (): void {
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -2246,18 +2179,6 @@ it('successful probe (exit 0) skips init entirely', function (): void {
             }
 
             if (str_contains($command, 'docker rm -f')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -2305,6 +2226,11 @@ it('failed probe (non-zero) triggers init', function (): void {
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -2340,18 +2266,6 @@ it('failed probe (non-zero) triggers init', function (): void {
             }
 
             if (str_contains($command, 'docker rm -f')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -2408,6 +2322,11 @@ it('failed init throws immediately with captured error', function (): void {
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -2443,18 +2362,6 @@ it('failed init throws immediately with captured error', function (): void {
             }
 
             if (str_contains($command, 'docker rm -f')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -3217,6 +3124,11 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -3386,18 +3298,6 @@ JSON
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -3461,6 +3361,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -3594,18 +3499,6 @@ JSON
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -3661,6 +3554,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -3815,18 +3713,6 @@ JSON
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -3875,6 +3761,11 @@ JSON,
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -3946,18 +3837,6 @@ JSON,
             }
             // staging dir cleanup
             if ((str_contains($command, 'rm -rf') || str_contains($command, '--entrypoint rm')) && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -4243,6 +4122,11 @@ it('backup run completes successfully even when refresh docker ps fails', functi
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -4412,18 +4296,6 @@ JSON
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4462,6 +4334,11 @@ it('backup run completes successfully even when refresh docker inspect fails', f
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command) use (&$executed, &$psCalls, &$inspectCalls): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
@@ -4630,18 +4507,6 @@ JSON
                 return new CommandResult(0, '');
             }
 
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
-            }
-
             throw new RuntimeException("Unexpected command: {$command}");
         });
 
@@ -4789,6 +4654,11 @@ it('snapshotPaths: locked repository error throws on first attempt (no retry)', 
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -4818,18 +4688,6 @@ it('snapshotPaths: locked repository error throws on first attempt (no retry)', 
             // docker rm -f snapshots container
             if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
                 return $config['snapshots_cleanup'];
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -4887,6 +4745,11 @@ it('snapshotPaths: flag rejection error retries without --summary and succeeds',
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -4924,18 +4787,6 @@ it('snapshotPaths: flag rejection error retries without --summary and succeeds',
             // docker rm -f snapshots container
             if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
                 return $config['snapshots_cleanup'];
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -4987,6 +4838,11 @@ it('snapshotPaths: bad snapshot id error throws on first attempt (no retry)', fu
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
                 return new CommandResult(0, '');
@@ -5016,18 +4872,6 @@ it('snapshotPaths: bad snapshot id error throws on first attempt (no retry)', fu
             // docker rm -f snapshots container
             if (str_contains($command, 'docker rm -f stratum-restic-snap-')) {
                 return $config['snapshots_cleanup'];
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");
@@ -5098,21 +4942,13 @@ JSON,
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
-                return new CommandResult(0, '');
-            }
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -6001,21 +5837,13 @@ it('inspect failure writes empty images array, failed capture status, and backup
         ->andReturnUsing(function ($srv, $command) use (&$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             // chmod 0600 on the dump file (engine locks it down right after the dump)
             if (isDumpChmodCommand($command)) {
-                return new CommandResult(0, '');
-            }
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 

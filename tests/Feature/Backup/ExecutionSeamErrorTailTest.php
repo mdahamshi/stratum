@@ -51,6 +51,11 @@ function executionSeamBackupExecutor(array &$executed, array $overrides = []): S
         ->andReturnUsing(function ($srv, $command) use (&$executed, $inspect, $dumpStderr, $integrityStderr): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             if ($command === 'docker ps -q') {
                 return new CommandResult(0, "a1b2c3d4e5f6\n");
             }
@@ -90,18 +95,6 @@ function executionSeamBackupExecutor(array &$executed, array $overrides = []): S
 
             // dumps staging dir mkdir (pre-create before dump containers)
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/dumps')) {
-                return new CommandResult(0, '');
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 

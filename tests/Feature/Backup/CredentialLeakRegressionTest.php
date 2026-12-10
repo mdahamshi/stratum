@@ -82,6 +82,11 @@ function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExec
         ->andReturnUsing(function ($srv, $command) use ($config, &$executed): CommandResult {
             $executed[] = $command;
 
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
+
             if (str_starts_with($command, 'docker ps -q')) {
                 return new CommandResult(0, $config['docker_ps']);
             }
@@ -113,18 +118,6 @@ function leakCanaryExecutor(array &$executed, array $overrides = []): ServerExec
                 throw $config['failure'] === 'closed'
                     ? new ConnectionException($message)
                     : new TimeoutException($message);
-            }
-
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             throw new RuntimeException("Unexpected command: {$command}");

@@ -1287,3 +1287,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-10 task-1263 Backup: compose staging base-mkdir failure fails the run instead of recording all projects failed
 - 2026-12-10 task-1264 Backup: staging boundary prep failure fails the run before any host container launches
 - 2026-12-10 task-1265 Verification: run-level no-verifiable-units message summarizes the units' actual reasons
+- 2026-12-10 task-1266 Test infra: one shared rootTreeExecutorArms helper replaces the inlined RootTree executor triple

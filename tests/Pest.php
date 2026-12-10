@@ -125,6 +125,26 @@ function isDumpChmodCommand(string $command): bool
 }
 
 /**
+ * Answers the RootTree commands canned test executors must handle: the
+ * `id -u` / `id -g` identity probes and the `--entrypoint sh` root-container
+ * boundary command. Returns null when the command is not a RootTree command,
+ * meaning the caller's own arms handle it. Callers record the command
+ * BEFORE calling this helper so command captures stay complete.
+ */
+function rootTreeExecutorArms(string $command, ?CommandResult $boundaryOverride = null): ?CommandResult
+{
+    if (in_array($command, ['id -u', 'id -g'], true)) {
+        return new CommandResult(0, "1000\n");
+    }
+
+    if (str_contains($command, '--entrypoint sh')) {
+        return $boundaryOverride ?? new CommandResult(0, '');
+    }
+
+    return null;
+}
+
+/**
  * Canned ServerExecutor covering the whole verified-restore-test command surface
  * (restic snapshots + restore containers, the scratch container lifecycle, the
  * free-space probe and the scratch-tree housekeeping).
@@ -210,6 +230,11 @@ function jobCannedRestoreTestExecutor(
     $executor->shouldReceive('execute')
         ->andReturnUsing(function ($srv, $command, $timeoutSeconds = null) use (&$executed, $snapshotLogs, &$healthInspects, $healthTimeout, $healthStartingTimeout, $freeBytes, $sweepListing, $scratchLaunchFailed, $scratchLaunchError, $scratchLaunchTimeout, $scratchLaunchConnectionFailure, $snapshotConnectionFailure, $imageMissing, $pullFailed, $pullError, $scratchLogs, &$healthCallCount, &$restorePollCount, &$snapPollCount): CommandResult {
             $executed[] = $command;
+
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
+            }
 
             // --- Restic snapshots container lifecycle ---
 
@@ -361,20 +386,6 @@ function jobCannedRestoreTestExecutor(
 
             // docker removal of a scratch tree (teardown or sweep)
             if (str_contains($command, '--entrypoint rm')) {
-                return new CommandResult(0, '');
-            }
-
-            // SSH user id probes used to chown the scratch top levels.
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            // Best-effort root-container preparation of the scratch target.
-            if (str_contains($command, 'docker run --rm') && str_contains($command, '--entrypoint sh')) {
                 return new CommandResult(0, '');
             }
 
@@ -1034,16 +1045,9 @@ function cannedRestoreExecutor(
             }
 
             // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
+            $rootTree = rootTreeExecutorArms($command);
+            if ($rootTree !== null) {
+                return $rootTree;
             }
 
             // restic cache dir creation before an ls probe
@@ -1059,19 +1063,6 @@ function cannedRestoreExecutor(
             // docker rm -f cleanup
             if (str_starts_with($command, 'docker rm -f')) {
                 return $config['docker_rm'];
-            }
-
-            // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return new CommandResult(0, '');
             }
 
             // df -Pk free-space probe (generous by default)
@@ -1234,16 +1225,9 @@ JSON,
             $executed[] = $command;
 
             // RootTree prepare (uid/gid probes + root-container boundary)
-            if ($command === 'id -u') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if ($command === 'id -g') {
-                return new CommandResult(0, "1000\n");
-            }
-
-            if (str_contains($command, '--entrypoint sh')) {
-                return $config['root_tree_prepare'];
+            $rootTree = rootTreeExecutorArms($command, $config['root_tree_prepare']);
+            if ($rootTree !== null) {
+                return $rootTree;
             }
 
             // docker ps -q

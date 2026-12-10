@@ -205,12 +205,9 @@ it('stamps the repository initialized after a successful init', function (): voi
 
     $executor = Mockery::mock(ServerExecutor::class);
     $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use ($result): CommandResult {
-        if ($command === 'id -u' || $command === 'id -g') {
-            return new CommandResult(0, "1000\n");
-        }
-
-        if (str_contains($command, '--entrypoint sh')) {
-            return new CommandResult(0, '');
+        $rootTree = rootTreeExecutorArms($command);
+        if ($rootTree !== null) {
+            return $rootTree;
         }
 
         return $result;
@@ -332,12 +329,9 @@ it('stamps the repository with an error when initIfNeeded throws', function (): 
 
     $executor = Mockery::mock(ServerExecutor::class);
     $executor->shouldReceive('execute')->andReturnUsing(function ($srv, $command) use ($result): CommandResult {
-        if ($command === 'id -u' || $command === 'id -g') {
-            return new CommandResult(0, "1000\n");
-        }
-
-        if (str_contains($command, '--entrypoint sh')) {
-            return new CommandResult(0, '');
+        $rootTree = rootTreeExecutorArms($command);
+        if ($rootTree !== null) {
+            return $rootTree;
         }
 
         return $result;
