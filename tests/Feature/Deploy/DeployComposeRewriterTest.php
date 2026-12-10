@@ -162,7 +162,9 @@ it('clamps a service deploy memory limit to the scratch cap and omits mem_limit'
     $parsed = Yaml::parse($result);
 
     expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['memory'])->toBe('1073741824')
-        ->and($parsed['services']['mealie'])->not->toHaveKey('mem_limit');
+        ->and((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('0.5')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('mem_limit')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('cpus');
 });
 
 it('keeps a service own smaller deploy limits under min semantics', function (): void {
@@ -209,7 +211,7 @@ it('clamps a top-level-only cpus declaration in place', function (): void {
         ->and($parsed['services']['mealie'])->not->toHaveKey('deploy');
 });
 
-it('caps the undeclared memory resource top-level when only deploy cpus is declared', function (): void {
+it('caps the undeclared memory resource inside the deploy block when only deploy cpus is declared', function (): void {
     $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          cpus: '4'\n";
     $rewriter = new DeployComposeRewriter('/srv/app', []);
     $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
@@ -221,7 +223,25 @@ it('caps the undeclared memory resource top-level when only deploy cpus is decla
     $parsed = Yaml::parse($result);
 
     expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('1')
-        ->and($parsed['services']['mealie']['mem_limit'])->toBe('512m');
+        ->and((string) $parsed['services']['mealie']['deploy']['resources']['limits']['memory'])->toBe('536870912')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('mem_limit');
+});
+
+it('caps the undeclared cpus resource inside the deploy block when only deploy memory is declared', function (): void {
+    $yaml = "services:\n  mealie:\n    image: nginx\n    deploy:\n      resources:\n        limits:\n          memory: '1000M'\n";
+    $rewriter = new DeployComposeRewriter('/srv/app', []);
+    $result = $rewriter->rewriteForVerification($yaml, '/path/docker-compose.yml', [
+        'bind_map' => [],
+        'images' => [],
+        'mem_limit' => '1048576000',
+        'cpus' => '1.0',
+    ]);
+    $parsed = Yaml::parse($result);
+
+    expect((string) $parsed['services']['mealie']['deploy']['resources']['limits']['memory'])->toBe('1048576000')
+        ->and((string) $parsed['services']['mealie']['deploy']['resources']['limits']['cpus'])->toBe('1.0')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('cpus')
+        ->and($parsed['services']['mealie'])->not->toHaveKey('mem_limit');
 });
 
 it('caps the undeclared cpus resource top-level when only top-level mem_limit is declared', function (): void {

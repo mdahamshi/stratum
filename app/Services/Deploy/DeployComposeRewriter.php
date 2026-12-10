@@ -210,9 +210,9 @@ class DeployComposeRewriter
             // Per-service caps reconciliation. The scratch cap is a host-protection
             // ceiling; the service's own declared limit is its intent. The effective
             // limit is min(own, cap), emitted in the form the service already
-            // declares so a service never carries both a top-level cap and a
-            // deploy.resources.limits entry (docker compose rejects distinct values
-            // on the cpus / deploy.resources.limits.cpus pair).
+            // declares. A service must never carry a top-level cap beside a
+            // deploy.resources.limits block (docker compose v5+ rejects the
+            // project when both forms are present, even for different resources).
             $current = &$data['services'][$name];
             $limits = self::serviceDeployLimits($current);
             $hasDeployCpus = array_key_exists('cpus', $limits);
@@ -233,7 +233,11 @@ class DeployComposeRewriter
                         $current['cpus'] = $clampedCpu;
                     }
                 } elseif ($cpus !== null) {
-                    $current['cpus'] = $cpus;
+                    if ($hasDeployMemory) {
+                        $current['deploy']['resources']['limits']['cpus'] = $cpus;
+                    } else {
+                        $current['cpus'] = $cpus;
+                    }
                 }
                 if ($hasDeployMemory && $memLimit !== null) {
                     $clampedMemory = self::clampMemory($limits['memory'], $memLimit);
@@ -247,7 +251,12 @@ class DeployComposeRewriter
                         $current['mem_limit'] = $clampedMemory;
                     }
                 } elseif ($memLimit !== null) {
-                    $current['mem_limit'] = $memLimit;
+                    if ($hasDeployCpus) {
+                        $capBytes = self::parseBytes($memLimit);
+                        $current['deploy']['resources']['limits']['memory'] = $capBytes !== false ? (string) $capBytes : $memLimit;
+                    } else {
+                        $current['mem_limit'] = $memLimit;
+                    }
                 }
             } else {
                 if ($memLimit !== null) {
