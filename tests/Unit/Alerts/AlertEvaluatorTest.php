@@ -55,14 +55,15 @@ describe('Roadmap mockup reproduction', function (): void {
         // Size history: 24 hours ago it was 0 GB, now 35 GB (exact GiB for verbatim match)
         // 35 GiB = 35 * 1024^3 = 37580963840 bytes
         $dayAgo = Carbon::now()->subHours(24);
+        // A 1-byte anchor is a live measurement; 0 is the absent-mount signature the fix now rejects.
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 0,
+            'size_bytes' => 1,
             'recorded_at' => $dayAgo,
         ]);
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 35 * (1024 ** 3),
+            'size_bytes' => 35 * (1024 ** 3) + 1,
             'recorded_at' => Carbon::now(),
         ]);
         $jellyfinCache->update(['size_bytes' => 35 * (1024 ** 3)]);
@@ -192,14 +193,15 @@ describe('Volume growth alert deduplication', function (): void {
         ]);
 
         $dayAgo = Carbon::now()->subHours(24);
+        // A 1-byte anchor is a live measurement; 0 is the absent-mount signature the fix now rejects.
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 0,
+            'size_bytes' => 1,
             'recorded_at' => $dayAgo,
         ]);
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 35 * (1024 ** 3),
+            'size_bytes' => 35 * (1024 ** 3) + 1,
             'recorded_at' => Carbon::now(),
         ]);
 
@@ -217,6 +219,54 @@ describe('Volume growth alert deduplication', function (): void {
 });
 
 describe('Volume growth edge cases', function (): void {
+    it('no volume growth alert when the window anchor is a zero-size sample', function (): void {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'name' => 'photos',
+            'slug' => 'photos',
+        ]);
+
+        $photos = StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'name' => 'Photos',
+            'mount_path' => '/photos',
+            'host_path' => '/mnt/photos',
+            'size_bytes' => 148_944_785_550,
+            'is_stale' => false,
+            'is_not_backable' => false,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $photos->id,
+            'data_nature' => DataNature::DERIVED,
+        ]);
+
+        $base = Carbon::now();
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $photos->id,
+            'size_bytes' => 148_695_916_098,
+            'recorded_at' => $base->copy()->subHours(26),
+        ]);
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $photos->id,
+            'size_bytes' => 0,
+            'recorded_at' => $base->copy()->subHours(24)->subMinute(),
+        ]);
+
+        StorageItemSizeSnapshot::factory()->create([
+            'storage_item_id' => $photos->id,
+            'size_bytes' => 148_944_785_550,
+            'recorded_at' => $base,
+        ]);
+
+        $alerts = $this->evaluator->evaluateVolumeGrowth($this->server);
+
+        expect($alerts)->toHaveCount(0);
+    });
+
     it('null growth (short history) creates no growth alert', function (): void {
         $app = Application::factory()->create([
             'server_id' => $this->server->id,
@@ -387,14 +437,15 @@ describe('Combined evaluate()', function (): void {
         ]);
 
         $dayAgo = Carbon::now()->subHours(24);
+        // A 1-byte anchor is a live measurement; 0 is the absent-mount signature the fix now rejects.
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 0,
+            'size_bytes' => 1,
             'recorded_at' => $dayAgo,
         ]);
         StorageItemSizeSnapshot::factory()->create([
             'storage_item_id' => $jellyfinCache->id,
-            'size_bytes' => 35 * (1024 ** 3),
+            'size_bytes' => 35 * (1024 ** 3) + 1,
             'recorded_at' => Carbon::now(),
         ]);
 

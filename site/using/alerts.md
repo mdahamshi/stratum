@@ -33,7 +33,7 @@ Two additive components (`config/alerts.php:20-44`):
 
 The effective threshold is the global minimum plus the data-nature-specific one. DERIVED's specific threshold is 0, so DERIVED growth fires at the global 1 GiB minimum; NOT_BACKABLE's specific threshold is 0 too, but that type never alerts at all.
 
-Window: 24h (`config/alerts.php:44`). Deduplication: 6h — a second evaluation within that window for the same storage item produces no new alert (`config/alerts.php:50`).
+Window: 24h (`config/alerts.php:44`). Deduplication: 6h — a second evaluation within that window for the same storage item produces no new alert (`config/alerts.php:50`). Growth is computed from the last snapshot at or before the 24h window start, and a 0-byte anchor is treated as cannot-know (an unmounted autofs/NFS mount can measure 0) so no alert fires (`app/Services/Measurements/StorageMeasurementStore.php:82-87`).
 
 ## Disk usage
 

@@ -259,3 +259,22 @@ it('pruning happens on record, keeping at most 30 days per subject', function ()
     $count = StorageItemSizeSnapshot::where('storage_item_id', $this->item->id)->count();
     expect($count)->toBe(1);
 });
+
+it('treats a zero-size window anchor as cannot-know and returns null', function () use ($store): void {
+    $base = Carbon::now();
+
+    Carbon::setTestNow($base->copy()->subHours(26));
+    $store->recordItemSize($this->item, 148_695_916_098);
+
+    Carbon::setTestNow($base->copy()->subHours(24)->subMinute());
+    $store->recordItemSize($this->item, 0);
+
+    Carbon::setTestNow($base);
+    $store->recordItemSize($this->item, 148_944_785_550);
+
+    Carbon::setTestNow();
+
+    $growth = $store->itemGrowthOver($this->item, 24);
+
+    expect($growth)->toBeNull();
+});

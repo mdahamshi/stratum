@@ -79,6 +79,13 @@ class StorageMeasurementStore
             return null;
         }
 
+        // A 0-byte anchor is an unresolved measurement, not empty data (du on an
+        // unmounted autofs/NFS stub returns 0). Callers treat null as cannot-know,
+        // never as zero, so we must not compute growth from a zero anchor.
+        if ($earliest->size_bytes === 0) {
+            return null;
+        }
+
         return $latest->size_bytes - $earliest->size_bytes;
     }
 
