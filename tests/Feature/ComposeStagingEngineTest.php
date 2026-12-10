@@ -1327,14 +1327,17 @@ it('staging mkdir failure: base-directory permission denied', function (): void 
     ]);
 
     $engine = new ComposeStagingEngine($executor);
-    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
 
-    expect($results)->toHaveCount(1)
-        ->and($results[0]['reason'])->toContain("mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied")
-        ->and($results[0]['reason'])->toContain('Failed to create base staging directory')
-        ->and($results[0]['reason'])->toContain('sudo chown -R')
-        ->and($results[0]['reason'])->toContain('stratum')
-        ->and($results[0]['reason'])->toContain('/var/tmp/stratum');
+    try {
+        $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain("mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied")
+            ->and($e->getMessage())->toContain('Failed to create base staging directory')
+            ->and($e->getMessage())->toContain('sudo chown -R')
+            ->and($e->getMessage())->toContain('stratum')
+            ->and($e->getMessage())->toContain('/var/tmp/stratum');
+    }
 });
 
 it('staging mkdir failure: per-project permission denied', function (): void {
@@ -1431,10 +1434,14 @@ it('staging mkdir failure: non-permission stderr', function (): void {
     ]);
 
     $engine = new ComposeStagingEngine($executor);
-    $results = $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
 
-    expect($results[0]['reason'])->toBe("Failed to create base staging directory: mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Read-only file system")
-        ->and($results[0]['reason'])->not->toContain('sudo chown -R');
+    try {
+        $engine->runStaging($server, $backup->id, '/var/tmp/stratum/1/1/compose');
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toBe("Failed to create base staging directory: mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Read-only file system")
+            ->and($e->getMessage())->not->toContain('sudo chown -R');
+    }
 });
 
 it('excludes archived applications from compose staging', function (): void {

@@ -447,6 +447,43 @@ JSON,
     expect(collect($executed)->filter(fn ($c) => str_contains($c, '--entrypoint rm') && str_contains($c, '/compose'))->count())->toBe(1);
 });
 
+it('compose staging base-dir failure fails the run after dumps, before restic', function (): void {
+    config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10, 'backup.stats_timeout_seconds' => 10]);
+    [$server, $destination, $plan] = createBackupTestFixtures();
+
+    $config = [
+        'docker_ps' => "a1b2c3d4e5f6\n",
+        'docker_inspect' => <<<'JSON'
+{"Id":"a1b2c3d4e5f6","Name":"/postgres","Config":{"Hostname":"postgres","Image":"postgres:16","Labels":{},"Env":["POSTGRES_USER=postgres","POSTGRES_DB=test","POSTGRES_PASSWORD=secret"]},"HostConfig":{"NetworkMode":"bridge"}}
+JSON,
+        'docker_snapshots_logs' => WireFixtures::resticSnapshotsLog('abc123', ['/mnt/data/test-app']),
+        'docker_restic_stats_logs' => '{"total_size":525,"total_uncompressed_size":767,"compression_ratio":1.460952380952381,"compression_progress":100,"compression_space_saving":31.551499348109513,"total_blob_count":3,"snapshots_count":1}',
+        'compose_mkdir' => new CommandResult(1, '', "mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied"),
+    ];
+
+    $executed = [];
+    [$executor] = cannedBackupExecutor($server, $executed, $config, true);
+
+    $runner = makeBackupRunner($executor);
+
+    try {
+        $runner->run($server, $destination, $plan);
+        $this->fail('Expected RuntimeException');
+    } catch (RuntimeException $e) {
+        expect($e->getMessage())->toContain('Failed to create base staging directory');
+    }
+
+    $backup = Backup::where('server_id', $server->id)
+        ->latest()
+        ->firstOrFail();
+
+    expect($backup->status)->toBe(BackupStatus::FAILED)
+        ->and($backup->manifest['error'])->toContain('Failed to create base staging directory')
+        ->and($backup->manifest['error'])->toContain("mkdir: cannot create directory '/var/tmp/stratum/1/1/compose': Permission denied")
+        ->and($backup->manifest['db_dumps'][0]['status'])->toBe('ok')
+        ->and(collect($executed)->filter(fn ($c) => str_starts_with($c, 'docker run -d --name stratum-restic-'))->count())->toBe(0);
+});
+
 it('compose-labelled postgres container yields manifest db_dumps entry with real container_name, service, and compose_project', function (): void {
     config(['backup.poll_interval_ms' => 10, 'backup.max_run_seconds' => 10]);
     [$server, $destination, $plan] = createBackupTestFixtures();

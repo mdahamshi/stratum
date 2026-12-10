@@ -1210,6 +1210,8 @@ JSON,
         'snapshots_cleanup' => new CommandResult(0, ''),
         // staging dir cleanup
         'staging_cleanup' => new CommandResult(0, ''),
+        // compose staging dir mkdir (base dir) — a failure fails the run
+        'compose_mkdir' => new CommandResult(0, ''),
         // Debug knobs (default off): make the SECOND poll round trip of the dump
         // container / the restic backup container throw TimeoutException, the way
         // a flaky SSH session does. The poll loops catch it and retry, so the run
@@ -1466,7 +1468,7 @@ JSON,
 
             // compose staging dir mkdir
             if (str_starts_with($command, 'mkdir -p ') && str_contains($command, '/compose')) {
-                return new CommandResult(0, '');
+                return $config['compose_mkdir'];
             }
 
             // dumps staging dir mkdir (pre-create before dump containers)

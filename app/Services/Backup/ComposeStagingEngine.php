@@ -9,6 +9,7 @@ use App\Models\Server;
 use App\Support\ShellQuote;
 use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Facades\Config;
+use RuntimeException;
 
 /**
  * Stages compose project files into the backup snapshot staging directory.
@@ -21,6 +22,10 @@ use Illuminate\Support\Facades\Config;
  *
  * When BackupImageReferences is provided, pins captured image digests into
  * compose files before staging (never pins .env files).
+ *
+ * A failure to create the BASE staging directory throws (the run fails);
+ * per-project staging failures never throw — they are recorded as
+ * 'failed' results with a reason.
  */
 class ComposeStagingEngine
 {
@@ -39,6 +44,8 @@ class ComposeStagingEngine
      *     status: 'verified'|'failed',
      *     reason?: string
      * }>
+     *
+     * @throws RuntimeException when the base staging directory cannot be created (the run fails); per-project failures never throw and are recorded as 'failed' results instead
      */
     public function runStaging(Server $server, int $backupId, string $stagingBaseDir, ?BackupImageReferences $imageReferences = null): array
     {
@@ -88,18 +95,7 @@ class ComposeStagingEngine
         // Create the base compose staging directory ONCE (even if no apps have compose data)
         $mkdirResult = $this->executor->execute($server, 'mkdir -p '.ShellQuote::quote($stagingBaseDir));
         if ($mkdirResult->failed()) {
-            // If we can't create the base dir, all staging will fail
-            foreach ($groups as $group) {
-                $results[] = [
-                    'project' => $group['project'],
-                    'working_dir' => $group['working_dir'],
-                    'files' => [],
-                    'status' => 'failed',
-                    'reason' => $this->stagingFailureReason('Failed to create base staging directory', $mkdirResult, $server),
-                ];
-            }
-
-            return $results;
+            throw new RuntimeException($this->stagingFailureReason('Failed to create base staging directory', $mkdirResult, $server));
         }
 
         foreach ($groups as $group) {
