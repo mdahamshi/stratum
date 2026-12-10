@@ -14,6 +14,8 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -30,6 +32,23 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(function (TokenMismatchException|HttpException $e, Request $request) {
+            // Laravel converts TokenMismatchException to a 419 HttpException
+            // before renderables run, so both shapes are matched here.
+            if ($e instanceof HttpException && $e->getStatusCode() !== 419) {
+                return null;
+            }
+
+            if ($request->expectsJson() || $request->hasHeader('X-Livewire')) {
+                return null;
+            }
+
+            return redirect()->route('login')->with(
+                'status',
+                __('Your session has expired. Please log in again.'),
+            );
+        });
     })
     ->withSchedule(function (Schedule $schedule): void {
         // Run every minute to check for due backup plans
