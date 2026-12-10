@@ -1289,3 +1289,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-10 task-1265 Verification: run-level no-verifiable-units message summarizes the units' actual reasons
 - 2026-12-10 task-1266 Test infra: one shared rootTreeExecutorArms helper replaces the inlined RootTree executor triple
 - 2026-12-10 task-1267 Login: expired-session form POST bounces to the login page with a notice instead of the bare 419 Page Expired page
+- 2026-12-10 task-1268 Home: / redirects authenticated users to the dashboard (guests keep the welcome landing page)
