@@ -1282,3 +1282,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-07 task-1258 Apex-domain cutover: CNAME, docsOrigin, README/CONTRIBUTING links, in-app blade links, and their two tests
 - 2026-12-07 task-1259 README top block: hero tagline alignment and badge label
 - 2026-12-10 task-1260 Caps reconcile: a missing cap lands in the form the service already declares (deploy block means deploy form) - fixes restore-test run-109 relapse
+- 2026-12-10 task-1261 Refresh composer.lock's content-hash after the license-field flip
