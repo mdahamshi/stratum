@@ -53,6 +53,7 @@ use App\Support\ShellQuote;
 use App\Support\StratumOwnedContainer;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Str;
 
 /**
  * Deep orchestrator for the five-step scratch-container verified restore test
@@ -242,11 +243,11 @@ class RestoreTestRunner
      *
      * Sets the run PASSED when at least one VerificationRunApplication child is
      * PASSED and every child is PASSED or UNVERIFIABLE; otherwise FAILED. A run
-     * where every child is UNVERIFIABLE fails with the dedicated no-verifiable-
-     * units error. rto_seconds becomes the maximum child rto_seconds (null when
-     * no child has one). Merges into the run's existing results array, preserving
-     * backup_id, disk_space and restore_safety, and writes health_check/error per
-     * the passed/failed rules.
+     * where every child is UNVERIFIABLE fails with a no-verifiable-units error
+     * that summarizes the units' actual distinct reasons. rto_seconds becomes the
+     * maximum child rto_seconds (null when no child has one). Merges into the
+     * run's existing results array, preserving backup_id, disk_space and
+     * restore_safety, and writes health_check/error per the passed/failed rules.
      */
     public function finalize(VerificationRun $run): void
     {
@@ -300,7 +301,7 @@ class RestoreTestRunner
             unset($results['failure']);
         } elseif ($unverifiableNames !== [] && $failedChildren->isEmpty() && $passedChildren->isEmpty()) {
             $results['health_check'] = 'unverifiable';
-            $results['error'] = 'No verifiable units — every subject\'s PERSISTENT data is excluded from this backup';
+            $results['error'] = 'No verifiable units — every subject is unverifiable: '.$this->unverifiableReasonSummary($children).'.';
         } else {
             $firstFailed = $failedChildren->first();
             $healthCheck = $firstFailed?->health_check;
@@ -356,6 +357,63 @@ class RestoreTestRunner
                 'health_check' => $results['health_check'],
             ]);
         }
+    }
+
+    /**
+     * Summarize the distinct unverifiable reasons from all-unverifiable children.
+     *
+     * @param  Collection<int, VerificationRunApplication>  $children
+     * @return string A semicolon-separated list of up to three unique reason
+     *                categories, with a "+N more" tail when more exist.
+     */
+    private function unverifiableReasonSummary(Collection $children): string
+    {
+        $unverifiableChildren = $children->filter(
+            fn (VerificationRunApplication $child): bool => $child->status === VerificationRunApplicationStatus::UNVERIFIABLE
+        );
+
+        $reasons = $unverifiableChildren->map(function (VerificationRunApplication $child): ?string {
+            $reason = $child->verification_run_stack_id !== null
+                ? $child->stack?->error
+                : $child->error;
+
+            if (empty($reason)) {
+                return null;
+            }
+
+            // Dedup compose-capture reasons across project names:
+            // "Stack compose files were not captured for project alpha working dir /opt/alpha (detail) The compose source is not on disk at backup time. Provide it as an excluded-mount source..."
+            // → take everything before " for project "
+            if (str_contains($reason, ' for project ')) {
+                $head = Str::before($reason, ' for project ');
+            } else {
+                // Otherwise take everything before " (" (detail parenthesis)
+                $head = Str::before($reason, ' (');
+                // If no " (", take the whole string (will be trimmed below)
+                if ($head === $reason) {
+                    $head = $reason;
+                }
+            }
+
+            // Cut the detector's fixed remedy tail
+            $remedy = UnverifiableSubjectDetector::REMEDY;
+            $head = Str::before($head, ' '.$remedy);
+
+            return trim($head);
+        })->filter()->unique()->values()->all();
+
+        if (empty($reasons)) {
+            return 'no reasons recorded on the units';
+        }
+
+        $firstThree = array_slice($reasons, 0, 3);
+        $summary = implode('; ', $firstThree);
+
+        if (count($reasons) > 3) {
+            $summary .= ' (+'.(count($reasons) - 3).' more — see each unit\'s error on the run)';
+        }
+
+        return $summary;
     }
 
     /**

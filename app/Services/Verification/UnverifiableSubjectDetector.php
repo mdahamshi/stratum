@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
  */
 final class UnverifiableSubjectDetector
 {
-    private const REMEDY = 'Provide it as an excluded-mount source when deploying the restored stack.';
+    public const REMEDY = 'Provide it as an excluded-mount source when deploying the restored stack.';
 
     /**
      * @param  Collection<int, Application>  $applications

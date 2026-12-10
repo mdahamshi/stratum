@@ -29,6 +29,7 @@ use App\Services\Verification\RestoreTestRunner;
 use App\Services\Verification\RestoreTestSubject;
 use App\Services\Verification\RestoreTestSubjectSelector;
 use App\Services\Verification\ScratchRetentionSweeper;
+use App\Services\Verification\UnverifiableSubjectDetector;
 
 /**
  * Build a runner whose subject selector is the supplied mock.
@@ -255,9 +256,220 @@ it('fails a run whose every unit is unverifiable with the exact no-verifiable-un
 
     expect($run->status)->toBe(VerificationRunStatus::FAILED)
         ->and($run->results['health_check'])->toBe('unverifiable')
-        ->and($run->results['error'])->toBe('No verifiable units — every subject\'s PERSISTENT data is excluded from this backup')
+        ->and($run->results['error'])->toBe('No verifiable units — every subject is unverifiable: PERSISTENT path /srv/excluded-stack-data is excluded from this backup; PERSISTENT path /var/lib/docker/volumes/jellyfin-db/_data is excluded from this backup.')
         ->and($run->results['unverifiable'])->toContain('Excluded Stack')
         ->and($run->results['unverifiable'])->toContain($standaloneApplication->displayName());
+});
+
+it('summarizes a shared compose-capture cause once in the no-verifiable-units message', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $standaloneApplication, $run] = createRestoreTestFixtures();
+
+    // Create two VerificationRunStack rows with UNVERIFIABLE status (compose-capture failure)
+    $stackAlpha = VerificationRunStack::create([
+        'verification_run_id' => $run->id,
+        'stack_key' => hash('sha256', "alpha\0/opt/alpha"),
+        'display_name' => 'Alpha Stack',
+        'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+        'error' => 'Stack compose files were not captured for project alpha working dir /opt/alpha (detail omitted) The compose source is not on disk at backup time.',
+        'started_at' => now(),
+        'completed_at' => now(),
+    ]);
+
+    $stackBeta = VerificationRunStack::create([
+        'verification_run_id' => $run->id,
+        'stack_key' => hash('sha256', "beta\0/opt/beta"),
+        'display_name' => 'Beta Stack',
+        'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+        'error' => 'Stack compose files were not captured for project beta working dir /opt/beta (detail omitted) The compose source is not on disk at backup time.',
+        'started_at' => now(),
+        'completed_at' => now(),
+    ]);
+
+    // Create UNVERIFIABLE children for each stack
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stackAlpha->id,
+        'application_id' => null,
+        'application_name' => 'alpha-web',
+        'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+        'error' => null,
+        'started_at' => now(),
+        'completed_at' => now(),
+    ]);
+
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'verification_run_stack_id' => $stackBeta->id,
+        'application_id' => null,
+        'application_name' => 'beta-web',
+        'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+        'error' => null,
+        'started_at' => now(),
+        'completed_at' => now(),
+    ]);
+
+    // Create one UNVERIFIABLE standalone child with excluded PERSISTENT path
+    VerificationRunApplication::create([
+        'verification_run_id' => $run->id,
+        'application_id' => $standaloneApplication->id,
+        'application_name' => $standaloneApplication->displayName(),
+        'status' => VerificationRunApplicationStatus::UNVERIFIABLE,
+        'error' => 'PERSISTENT path /srv/standalone-data is excluded from this backup '.UnverifiableSubjectDetector::REMEDY,
+        'started_at' => now(),
+        'completed_at' => now(),
+    ]);
+
+    // Build runner with selector that won't be called (zeroOrMoreTimes)
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->zeroOrMoreTimes()
+        ->andReturn(collect());
+
+    $executed = [];
+    $runner = makeUnverifiableRestoreRunner($server, $executed, $mockSelector, [
+        'snapshot_paths' => ['/var/lib/docker/volumes/jellyfin-db/_data'],
+    ]);
+
+    // Call finalize directly (prepare/verifyNext not called)
+    $runner->finalize($run);
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('unverifiable')
+        ->and($run->results['error'])->toBe('No verifiable units — every subject is unverifiable: Stack compose files were not captured; PERSISTENT path /srv/standalone-data is excluded from this backup.');
+});
+
+it('caps the reason summary at three entries with a more-count tail', function (): void {
+    config([
+        'backup.poll_interval_ms' => 10,
+        'verification.poll_interval_ms' => 10,
+    ]);
+
+    [$server, $destination, $backup, $standaloneApplication, $run] = createRestoreTestFixtures();
+
+    // Create four standalone applications with excluded PERSISTENT paths
+    $app1 = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'app-1',
+        'container_name' => 'app-1',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $app2 = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'app-2',
+        'container_name' => 'app-2',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $app3 = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'app-3',
+        'container_name' => 'app-3',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    $app4 = Application::factory()->create([
+        'server_id' => $server->id,
+        'image' => 'lscr.io/linuxserver/nginx:latest',
+        'name' => 'app-4',
+        'container_name' => 'app-4',
+        'compose_service' => 'web',
+        'runtime_env' => ['NGINX_PORT=80'],
+    ]);
+
+    // Add storage items with excluded PERSISTENT paths for each
+    foreach ([$app1, $app2, $app3, $app4] as $index => $app) {
+        $item = StorageItem::factory()->create([
+            'server_id' => $server->id,
+            'application_id' => $app->id,
+            'name' => 'data-'.($index + 1),
+            'mount_path' => '/srv/data-'.($index + 1),
+            'host_path' => '/srv/data-'.($index + 1),
+            'docker_volume_name' => null,
+            'mount_type' => MountType::BIND,
+        ]);
+
+        Classification::factory()->create([
+            'storage_item_id' => $item->id,
+            'data_nature' => DataNature::PERSISTENT,
+            'tier' => Tier::CONFIDENT,
+        ]);
+
+        BackupPlanItem::factory()->create([
+            'plan_id' => $backup->plan_id,
+            'storage_item_id' => $item->id,
+            'classification_id' => $item->classifications()->latest('id')->value('id'),
+            'policy' => Policy::EXCLUDE,
+            'included' => false,
+            'reason' => null,
+        ]);
+    }
+
+    $mockSelector = Mockery::mock(RestoreTestSubjectSelector::class);
+    $mockSelector->shouldReceive('selectUnits')
+        ->once()
+        ->andReturn(collect([
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Application,
+                key: 'app-'.$app1->id,
+                displayName: $app1->displayName(),
+                applications: collect([$app1]),
+                size: 512,
+            ),
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Application,
+                key: 'app-'.$app2->id,
+                displayName: $app2->displayName(),
+                applications: collect([$app2]),
+                size: 512,
+            ),
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Application,
+                key: 'app-'.$app3->id,
+                displayName: $app3->displayName(),
+                applications: collect([$app3]),
+                size: 512,
+            ),
+            new RestoreTestSubject(
+                kind: RestoreTestSubjectKind::Application,
+                key: 'app-'.$app4->id,
+                displayName: $app4->displayName(),
+                applications: collect([$app4]),
+                size: 512,
+            ),
+        ]));
+
+    $executed = [];
+    $runner = makeUnverifiableRestoreRunner($server, $executed, $mockSelector, [
+        'snapshot_paths' => ['/snap/other'],
+    ]);
+
+    $runner->prepare($run);
+
+    // Process all four
+    expect($runner->verifyNext($run))->toBeTrue();
+    expect($runner->verifyNext($run))->toBeTrue();
+    expect($runner->verifyNext($run))->toBeTrue();
+    expect($runner->verifyNext($run))->toBeFalse();
+
+    $runner->finalize($run);
+    $run->refresh();
+
+    expect($run->status)->toBe(VerificationRunStatus::FAILED)
+        ->and($run->results['health_check'])->toBe('unverifiable')
+        ->and($run->results['error'])->toBe('No verifiable units — every subject is unverifiable: PERSISTENT path /srv/data-1 is excluded from this backup; PERSISTENT path /srv/data-2 is excluded from this backup; PERSISTENT path /srv/data-3 is excluded from this backup (+1 more — see each unit\'s error on the run).');
 });
 
 it('marks a standalone application with an excluded PERSISTENT volume unverifiable', function (): void {
