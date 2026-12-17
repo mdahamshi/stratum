@@ -9,7 +9,7 @@ The restore wizard offers three component presets — database, persistent files
 - **Database only** — restores the captured `pg_dump`/`mysqldump` directory; the compose staging dir is excluded.
 - **Persistent only** — restores all snapshot paths except the dump dir; the compose staging dir rides along automatically.
 - **Both** — restores everything (empty include list).
-- **Detected app** — the wizard lists the server's non-archived detected apps that have data in the selected backup; picking one fills an explicit path selection (`include_paths`) derived from the backup manifest. The selected paths are the app's backed-up volume paths intersected with the snapshot (paths absent from the snapshot are never included), its compose staging files, and its ok-status database dumps. This derivation is handled by `AppRestorePathResolver::resolve()` (`app/Services/Restore/AppRestorePathResolver.php:18`).
+- **Detected stack** — the wizard lists the server's non-archived detected compose stacks (the same compose-project grouping the server page uses) that have data in the selected backup; picking one or several (multi-select) fills an explicit path selection (`include_paths`) that is the union of each picked stack's backed-up volume paths across all of the stack's containers (intersected with the snapshot: paths absent from the snapshot are never included), the stack's compose staging files, and its ok-status database dumps. This derivation is handled by `AppRestorePathResolver::resolve()` (`app/Services/Restore/AppRestorePathResolver.php:20`). Stacks are grouped by compose project via the wizard's `stacksInBackup` method (`resources/views/pages/restores/⚡create.blade.php:100`), where containers of one compose project (e.g. an app's server, redis, worker, and db containers) restore together as one stack, matching the server page's stack view.
 
 **"Cache" is greyed out, not merely unchecked** — excluded data was never a restore option (`docs/backup-model.md:225`). This matters for the Proxmox restore-safety conversation: excluded cache paths must be recreated empty on the target, not expected to reappear from the snapshot.
 
@@ -27,7 +27,7 @@ Instead of a component preset you can restore exactly the paths you choose, via 
 - Glob metacharacters (`* ? [ ] \`) in each path are backslash-escaped before shell-quoting so restic receives the literal path — proven live against `restic/restic:0.19.1` (`docs/backup-model.md:241`).
 - The target is always `RestoreRunner::buildTargetPath()` — a user-supplied `target_path` is never used (P2-13), so path selection never changes where data lands (`docs/backup-model.md:242`).
 - `include_paths_count` goes into the `restore.run` audit context on both SUCCESS and FAILURE — count only, no paths, no secrets (`docs/backup-model.md:243`).
-- Per-app selection produces a plain `include_paths` list, so the validation, cap, and target rules above apply unchanged to it.
+- Per-app selection produces a plain `include_paths` list, so the validation, cap, and target rules above apply unchanged to it. Multi-select extends this: several stacks union into one selection under the same validation, cap, and target rules.
 
 ## Fresh target, no leftovers
 
