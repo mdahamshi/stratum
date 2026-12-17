@@ -1294,3 +1294,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-17 task-1270 Per-app restore resolver: derive one app's include_paths from the backup manifest
 - 2026-12-17 task-1271 Compose coverage per-project: a path-selected restore's compose artifacts, warnings, and downloads cover exactly the projects it selected
 - 2026-12-17 task-1272 Restore wizard: pick one detected app and fill the path selection from the resolver
+- 2026-12-17 task-1273 Sync site docs with per-app restore selection and per-project compose coverage

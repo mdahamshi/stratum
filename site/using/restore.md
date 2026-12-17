@@ -9,6 +9,7 @@ The restore wizard offers three component presets — database, persistent files
 - **Database only** — restores the captured `pg_dump`/`mysqldump` directory; the compose staging dir is excluded.
 - **Persistent only** — restores all snapshot paths except the dump dir; the compose staging dir rides along automatically.
 - **Both** — restores everything (empty include list).
+- **Detected app** — the wizard lists the server's non-archived detected apps that have data in the selected backup; picking one fills an explicit path selection (`include_paths`) derived from the backup manifest. The selected paths are the app's backed-up volume paths intersected with the snapshot (paths absent from the snapshot are never included), its compose staging files, and its ok-status database dumps. This derivation is handled by `AppRestorePathResolver::resolve()` (`app/Services/Restore/AppRestorePathResolver.php:18`).
 
 **"Cache" is greyed out, not merely unchecked** — excluded data was never a restore option (`docs/backup-model.md:225`). This matters for the Proxmox restore-safety conversation: excluded cache paths must be recreated empty on the target, not expected to reappear from the snapshot.
 
@@ -26,12 +27,13 @@ Instead of a component preset you can restore exactly the paths you choose, via 
 - Glob metacharacters (`* ? [ ] \`) in each path are backslash-escaped before shell-quoting so restic receives the literal path — proven live against `restic/restic:0.19.1` (`docs/backup-model.md:241`).
 - The target is always `RestoreRunner::buildTargetPath()` — a user-supplied `target_path` is never used (P2-13), so path selection never changes where data lands (`docs/backup-model.md:242`).
 - `include_paths_count` goes into the `restore.run` audit context on both SUCCESS and FAILURE — count only, no paths, no secrets (`docs/backup-model.md:243`).
+- Per-app selection produces a plain `include_paths` list, so the validation, cap, and target rules above apply unchanged to it.
 
 ## Fresh target, no leftovers
 
 A FAILED run never leaves its partial tree behind: `RestoreRunner`'s teardown removes the target tree (`App\Services\Restore\RestoreTreeRetention`), because a partial copy of a whole snapshot can never be delivered (`docs/backup-model.md:227`). A COMPLETED run keeps its target — that tree is the delivered data.
 
-Downloads resolve `env_file` references against the staged bundle — an absolute ref whose basename is staged becomes relative (`./<basename>`) — and bundle warnings (duplicate `.env` ignored, unmatched absolute `env_file`) surface under the project's download links (`app/Services/Restore/ComposeBundleBuilder.php:86-215`).
+Downloads resolve `env_file` references against the staged bundle — an absolute ref whose basename is staged becomes relative (`./<basename>`) — and bundle warnings (duplicate `.env` ignored, unmatched absolute `env_file`) surface under the project's download links (`app/Services/Restore/ComposeBundleBuilder.php:234-332`). A path-selected restore's compose artifacts panel and downloads cover exactly the projects whose compose files it selected (per-project coverage) via `ComposeBundleBuilder::coveredComposeEntries()` (`app/Services/Restore/ComposeBundleBuilder.php:106`).
 
 The only retention window, `restore.scratch_failed_retention_days` (default 7, `config/restore.php:32`), applies to a failed **verified restore test**'s scratch tree, kept for inspection and reaped by `ScratchRetentionSweeper`. It never keeps a failed restore's target.
 
