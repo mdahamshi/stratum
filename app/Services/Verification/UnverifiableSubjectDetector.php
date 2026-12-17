@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Models\Backup;
 use App\Models\BackupPlanItem;
 use App\Models\StorageItem;
+use App\Support\PathCoverage;
 use Illuminate\Support\Collection;
 
 /**
@@ -132,33 +133,7 @@ final class UnverifiableSubjectDetector
             return true;
         }
 
-        return $this->pathUnderAnyRoot($path, $snapshotPaths);
-    }
-
-    /**
-     * @param  list<string>  $snapshotPaths
-     */
-    private function pathUnderAnyRoot(string $path, array $snapshotPaths): bool
-    {
-        $normalizedPath = rtrim($path, '/');
-
-        foreach ($snapshotPaths as $root) {
-            if ($root === '') {
-                continue;
-            }
-
-            $normalizedRoot = rtrim($root, '/');
-
-            if ($normalizedPath === $normalizedRoot) {
-                return true;
-            }
-
-            if ($normalizedRoot !== '' && str_starts_with($normalizedPath, $normalizedRoot.'/')) {
-                return true;
-            }
-        }
-
-        return false;
+        return PathCoverage::coveredBy($path, $snapshotPaths);
     }
 
     /**

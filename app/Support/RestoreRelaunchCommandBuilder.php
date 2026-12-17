@@ -28,26 +28,7 @@ final class RestoreRelaunchCommandBuilder
      */
     public static function pathIsRestored(string $path, array $roots): bool
     {
-        foreach ($roots as $root) {
-            if (! is_string($root) || $root === '') {
-                continue;
-            }
-
-            // Normalize by trimming trailing slashes for comparison
-            $normalizedRoot = rtrim($root, '/');
-            $normalizedPath = rtrim($path, '/');
-
-            if ($normalizedPath === $normalizedRoot) {
-                return true;
-            }
-
-            $prefix = $normalizedRoot.'/';
-            if (str_starts_with($normalizedPath, $prefix)) {
-                return true;
-            }
-        }
-
-        return false;
+        return PathCoverage::coveredBy($path, $roots);
     }
 
     /**

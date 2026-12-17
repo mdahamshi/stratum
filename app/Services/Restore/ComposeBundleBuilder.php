@@ -7,6 +7,7 @@ use App\Models\Restore;
 use App\Services\Backup\ResticRepository;
 use App\Services\Backup\ResticWrapper;
 use App\Services\Shared\StagedBasenames;
+use App\Support\PathCoverage;
 use InvalidArgumentException;
 
 class ComposeBundleBuilder
@@ -148,19 +149,7 @@ class ComposeBundleBuilder
         // the compose staging dir covers every non-failed entry (the old
         // composeDirRestored() contract, kept as an OR beside per-file coverage).
         $stagingDir = rtrim($this->composeStagingDir($backup), '/');
-        $wholeDirCovered = false;
-        foreach ($includePaths as $includePath) {
-            if ($includePath === '') {
-                continue;
-            }
-
-            $root = rtrim($includePath, '/');
-            if ($stagingDir === $root || str_starts_with($stagingDir, $root.'/')) {
-                $wholeDirCovered = true;
-
-                break;
-            }
-        }
+        $wholeDirCovered = PathCoverage::coveredBy($stagingDir, $includePaths);
 
         $included = [];
         foreach ($entries as $entry) {
@@ -192,7 +181,7 @@ class ComposeBundleBuilder
                     break;
                 }
 
-                if (! $this->pathCoveredByIncludes($file, $includePaths)) {
+                if (! PathCoverage::coveredBy($file, $includePaths)) {
                     $allCovered = false;
 
                     break;
@@ -207,25 +196,6 @@ class ComposeBundleBuilder
         }
 
         return $included;
-    }
-
-    /**
-     * @param  list<mixed>  $includePaths
-     */
-    private function pathCoveredByIncludes(string $path, array $includePaths): bool
-    {
-        foreach ($includePaths as $includePath) {
-            if (! is_string($includePath) || $includePath === '') {
-                continue;
-            }
-
-            $root = rtrim($includePath, '/');
-            if ($path === $root || str_starts_with($path, $root.'/')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
