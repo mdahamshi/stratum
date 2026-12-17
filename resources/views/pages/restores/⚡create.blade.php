@@ -495,12 +495,7 @@ new #[Title('Restore')] class extends Component {
 
     public function openBrowse(): void
     {
-        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
-
-        $backup = null;
-        if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->restorable()->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
-        }
+        [$server, $backup] = $this->resolvedBackupContext();
 
         // Authorize FIRST (16c) — even if null, the policy will deny
         $this->authorize('view', $server);
@@ -523,12 +518,7 @@ new #[Title('Restore')] class extends Component {
     #[On('apply-selection')]
     public function applyBrowseSelection(array $paths): void
     {
-        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
-
-        $backup = null;
-        if ($server !== null) {
-            $backup = Backup::query()->where('server_id', $server->id)->restorable()->where('id', $this->backupId)->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->first();
-        }
+        [$server, $backup] = $this->resolvedBackupContext();
 
         $this->authorize('view', $server);
         $this->authorize('view', $backup);
@@ -555,20 +545,7 @@ new #[Title('Restore')] class extends Component {
 
     public function applyStackToggle(string $stackHandle): void
     {
-        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
-
-        $backup = null;
-        if ($server !== null) {
-            $backup = Backup::query()
-                ->where('server_id', $server->id)
-                ->restorable()
-                ->where('id', $this->backupId)
-                ->where('status', BackupStatus::COMPLETED)
-                ->whereNotNull('snapshot_id')
-                ->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))
-                ->with('repository.destination')
-                ->first();
-        }
+        [$server, $backup] = $this->resolvedBackupContext();
 
         $this->authorize('view', $server);
         $this->authorize('view', $backup);
@@ -613,6 +590,29 @@ new #[Title('Restore')] class extends Component {
         $this->showBrowseModal = false;
     }
 
+
+    /**
+     * @return array{0: ?Server, 1: ?Backup}
+     */
+    private function resolvedBackupContext(): array
+    {
+        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
+
+        $backup = null;
+        if ($server !== null) {
+            $backup = Backup::query()
+                ->where('server_id', $server->id)
+                ->restorable()
+                ->where('id', $this->backupId)
+                ->where('status', BackupStatus::COMPLETED)
+                ->whereNotNull('snapshot_id')
+                ->whereHas('repository.destination', fn ($query) => $query->where('user_id', Auth::id()))
+                ->with('repository.destination')
+                ->first();
+        }
+
+        return [$server, $backup];
+    }
     /**
      * @param  list<string>  $handles
      * @return list<string>|null
