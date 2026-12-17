@@ -2452,7 +2452,8 @@ test('stacksInBackup groups sibling applications of one compose project into a s
         ->assertDontSee('Empty');
 });
 
-test('applyStackSelection fills the browse selection with the stack\'s union of paths and enters browse mode', function (): void {
+test('applyStackToggle picks a stack and fills the selection with its union of paths', function (): void {
+    // Rationale: reworked from task-1278 single-pick (applyStackSelection/selectedStackHandle) to toggle semantics (applyStackToggle/pickedStackHandles).
     $this->backup->update([
         'manifest' => [
             'snapshot_paths' => ['/srv/stack/db', '/srv/stack/web'],
@@ -2512,7 +2513,7 @@ test('applyStackSelection fills the browse selection with the stack\'s union of 
     $stack = $stacks->first(fn (array $s): bool => in_array($web->id, $s['application_ids'], true));
     expect($stack)->not->toBeNull();
 
-    $component->call('applyStackSelection', $stack['handle']);
+    $component->call('applyStackToggle', $stack['handle']);
 
     expect($component->get('selectedBrowsePaths'))->toBe([
         '/srv/stack/db',
@@ -2522,56 +2523,198 @@ test('applyStackSelection fills the browse selection with the stack\'s union of 
     ])
         ->and($component->get('hasBrowseSelection'))->toBeTrue()
         ->and($component->get('showBrowseModal'))->toBeFalse()
-        ->and($component->get('selectedStackHandle'))->toBe($stack['handle']);
+        ->and($component->get('pickedStackHandles'))->toBe([$stack['handle']]);
 
-    $component->assertSee('4 paths selected')
+    $component->assertSee('1 stack')
+        ->assertSee('4 paths selected')
         ->assertSee('Specific files selected via file browser');
 });
 
-test('applyStackSelection refuses an over-cap derived selection with the limit toast and changes nothing', function (): void {
-    config()->set('restore.browse_max_selected', 2);
-
+test('toggling a second stack unions both stacks\' paths into the selection', function (): void {
     $this->backup->update([
         'manifest' => [
-            'snapshot_paths' => ['/srv/myapp/a', '/srv/myapp/b', '/srv/myapp/c'],
+            'snapshot_paths' => ['/srv/one/data', '/srv/two/data', '/srv/two/extra'],
             'compose_files' => [],
             'db_dumps' => [],
         ],
     ]);
 
-    $app = Application::factory()->create([
+    $one = Application::factory()->create([
         'server_id' => $this->server->id,
-        'name' => 'Big App',
-        'slug' => 'big-app',
-        'compose_project' => 'big',
-        'compose_working_dir' => '/srv/big',
+        'name' => 'One',
+        'slug' => 'one',
+        'compose_project' => null,
+        'compose_working_dir' => null,
         'archived_at' => null,
     ]);
-    foreach (['/srv/myapp/a', '/srv/myapp/b', '/srv/myapp/c'] as $path) {
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $one->id,
+        'host_path' => '/srv/one/data',
+        'mount_path' => '/data',
+    ]);
+
+    $two = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Two',
+        'slug' => 'two',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $two->id,
+        'host_path' => '/srv/two/data',
+        'mount_path' => '/data',
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $two->id,
+        'host_path' => '/srv/two/extra',
+        'mount_path' => '/extra',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    $stacks = collect($component->get('stacksInBackup'));
+    $oneHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$one->id])['handle'];
+    $twoHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$two->id])['handle'];
+
+    $component->call('applyStackToggle', $oneHandle)
+        ->call('applyStackToggle', $twoHandle);
+
+    expect($component->get('pickedStackHandles'))->toBe([$oneHandle, $twoHandle])
+        ->and($component->get('selectedBrowsePaths'))->toBe([
+            '/srv/one/data',
+            '/srv/two/data',
+            '/srv/two/extra',
+        ]);
+});
+
+test('untoggling a stack removes its paths from the selection', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/one/data', '/srv/two/data'],
+            'compose_files' => [],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $one = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'One',
+        'slug' => 'one',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $one->id,
+        'host_path' => '/srv/one/data',
+        'mount_path' => '/data',
+    ]);
+
+    $two = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Two',
+        'slug' => 'two',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $two->id,
+        'host_path' => '/srv/two/data',
+        'mount_path' => '/data',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    $stacks = collect($component->get('stacksInBackup'));
+    $oneHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$one->id])['handle'];
+    $twoHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$two->id])['handle'];
+
+    $component->call('applyStackToggle', $oneHandle)
+        ->call('applyStackToggle', $twoHandle)
+        ->call('applyStackToggle', $oneHandle);
+
+    expect($component->get('pickedStackHandles'))->toBe([$twoHandle])
+        ->and($component->get('selectedBrowsePaths'))->toBe(['/srv/two/data'])
+        ->and($component->get('hasBrowseSelection'))->toBeTrue();
+});
+
+test('a toggle whose union would exceed the cap toasts the limit and changes nothing', function (): void {
+    // Rationale: reworked from single-pick over-cap to toggle semantics; union of picked+new exceeds cap so state must not change.
+    config()->set('restore.browse_max_selected', 2);
+
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/one/a', '/srv/one/b', '/srv/two/c'],
+            'compose_files' => [],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $one = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'One',
+        'slug' => 'one',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    foreach (['/srv/one/a', '/srv/one/b'] as $path) {
         StorageItem::factory()->create([
             'server_id' => $this->server->id,
-            'application_id' => $app->id,
+            'application_id' => $one->id,
             'host_path' => $path,
             'mount_path' => $path,
         ]);
     }
 
+    $two = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Two',
+        'slug' => 'two',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $two->id,
+        'host_path' => '/srv/two/c',
+        'mount_path' => '/data',
+    ]);
+
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
-        ->set('backupId', $this->backup->id)
-        ->set('selectedBrowsePaths', ['/keep/me']);
+        ->set('backupId', $this->backup->id);
 
-    $stack = collect($component->get('stacksInBackup'))->first();
-    expect($stack)->not->toBeNull();
+    $stacks = collect($component->get('stacksInBackup'));
+    $oneHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$one->id])['handle'];
+    $twoHandle = $stacks->first(fn (array $s): bool => $s['application_ids'] === [$two->id])['handle'];
 
-    $component->call('applyStackSelection', $stack['handle']);
+    $component->call('applyStackToggle', $oneHandle);
+    expect($component->get('pickedStackHandles'))->toBe([$oneHandle]);
+
+    $component->call('applyStackToggle', $twoHandle);
 
     $component->assertDispatched('toast', text: 'Selection limit of 2 paths reached.', variant: 'error');
-    expect($component->get('selectedBrowsePaths'))->toBe(['/keep/me'])
+    expect($component->get('pickedStackHandles'))->toBe([$oneHandle])
+        ->and($component->get('selectedBrowsePaths'))->toBe(['/srv/one/a', '/srv/one/b'])
         ->and($component->get('hasBrowseSelection'))->toBeTrue();
 });
 
-test('applyStackSelection with an unknown handle toasts an error and leaves the selection empty', function (): void {
+test('an unknown handle toasts an error and manual browse selection clears picked stacks', function (): void {
+    // Rationale: reworked from single-pick unknown-handle case to also assert manual browse clears pickedStackHandles (mutual exclusivity).
     $this->backup->update([
         'manifest' => [
             'snapshot_paths' => ['/srv/myapp/data'],
@@ -2580,12 +2723,37 @@ test('applyStackSelection with an unknown handle toasts an error and leaves the 
         ],
     ]);
 
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'My App',
+        'slug' => 'my-app',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => '/srv/myapp/data',
+        'mount_path' => '/data',
+    ]);
+
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
         ->set('backupId', $this->backup->id)
-        ->call('applyStackSelection', 'not-a-real-handle');
+        ->call('applyStackToggle', 'not-a-real-handle');
 
     $component->assertDispatched('toast', variant: 'error');
     expect($component->get('selectedBrowsePaths'))->toBe([])
+        ->and($component->get('pickedStackHandles'))->toBe([])
         ->and($component->get('hasBrowseSelection'))->toBeFalse();
+
+    $handle = collect($component->get('stacksInBackup'))->first()['handle'];
+    $component->call('applyStackToggle', $handle);
+    expect($component->get('pickedStackHandles'))->toBe([$handle]);
+
+    $component->call('applyBrowseSelection', ['/manual/path']);
+    expect($component->get('pickedStackHandles'))->toBe([])
+        ->and($component->get('selectedBrowsePaths'))->toBe(['/manual/path'])
+        ->and($component->get('hasBrowseSelection'))->toBeTrue();
 });

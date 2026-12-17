@@ -37,7 +37,8 @@ new #[Title('Restore')] class extends Component {
     public bool $showBrowseModal = false;
     /** @var list<string> */
     public array $selectedBrowsePaths = [];
-    public ?string $selectedStackHandle = null;
+    /** @var list<string> */
+    public array $pickedStackHandles = [];
     public bool $restoreBarDismissed = false;
 
     /**
@@ -223,7 +224,7 @@ new #[Title('Restore')] class extends Component {
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
         $this->selectedBrowsePaths = [];
-        $this->selectedStackHandle = null;
+        $this->pickedStackHandles = [];
     }
 
     public function updatedBackupId(): void
@@ -231,7 +232,7 @@ new #[Title('Restore')] class extends Component {
         $this->restoreDatabases = $this->backupHasDumps;
         $this->restorePersistent = true;
         $this->selectedBrowsePaths = [];
-        $this->selectedStackHandle = null;
+        $this->pickedStackHandles = [];
     }
 
     public function mount(): void
@@ -545,14 +546,14 @@ new #[Title('Restore')] class extends Component {
         }
 
         $this->selectedBrowsePaths = $paths;
-        $this->selectedStackHandle = null;
+        $this->pickedStackHandles = [];
         $this->showBrowseModal = false;
 
         // Applied selection switches the blade into browse mode via hasBrowseSelection;
         // checkboxes keep their values so clearing the selection restores the previous component intent.
     }
 
-    public function applyStackSelection(string $stackHandle): void
+    public function applyStackToggle(string $stackHandle): void
     {
         $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
 
@@ -586,24 +587,14 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        $apps = Application::query()
-            ->whereIn('id', $entry['application_ids'])
-            ->where('server_id', $server->id)
-            ->whereNull('archived_at')
-            ->with('storageItems')
-            ->orderBy('id')
-            ->get()
-            ->all();
+        $isPicked = in_array($stackHandle, $this->pickedStackHandles, true);
+        $nextHandles = $isPicked
+            ? array_values(array_filter($this->pickedStackHandles, static fn (string $handle): bool => $handle !== $stackHandle))
+            : [...$this->pickedStackHandles, $stackHandle];
 
-        if ($apps === []) {
-            $this->dispatch('toast', text: 'Selected stack is not available for this backup', variant: 'error');
+        $union = $this->unionPathsForStackHandles($server, $backup, $nextHandles);
 
-            return;
-        }
-
-        $derived = app(AppRestorePathResolver::class)->resolve($backup, $apps);
-
-        if ($derived === []) {
+        if ($union === null) {
             $this->dispatch('toast', text: 'Selected stack is not available for this backup', variant: 'error');
 
             return;
@@ -611,21 +602,72 @@ new #[Title('Restore')] class extends Component {
 
         $maxSelected = (int) config('restore.browse_max_selected', 50);
 
-        if (count($derived) > $maxSelected) {
+        if (count($union) > $maxSelected) {
             $this->dispatch('toast', text: "Selection limit of {$maxSelected} paths reached.", variant: 'error');
 
             return;
         }
 
-        $this->selectedBrowsePaths = $derived;
-        $this->selectedStackHandle = $stackHandle;
+        $this->pickedStackHandles = $nextHandles;
+        $this->selectedBrowsePaths = $union;
         $this->showBrowseModal = false;
+    }
+
+    /**
+     * @param  list<string>  $handles
+     * @return list<string>|null
+     */
+    private function unionPathsForStackHandles(Server $server, Backup $backup, array $handles): ?array
+    {
+        if ($handles === []) {
+            return [];
+        }
+
+        $stacksByHandle = collect($this->stacksInBackup)->keyBy('handle');
+        $resolver = app(AppRestorePathResolver::class);
+        $paths = [];
+
+        foreach ($handles as $handle) {
+            $entry = $stacksByHandle->get($handle);
+
+            if (! is_array($entry)) {
+                return null;
+            }
+
+            $apps = Application::query()
+                ->whereIn('id', $entry['application_ids'])
+                ->where('server_id', $server->id)
+                ->whereNull('archived_at')
+                ->with('storageItems')
+                ->orderBy('id')
+                ->get()
+                ->all();
+
+            if ($apps === []) {
+                return null;
+            }
+
+            $derived = $resolver->resolve($backup, $apps);
+
+            if ($derived === []) {
+                return null;
+            }
+
+            foreach ($derived as $path) {
+                $paths[$path] = true;
+            }
+        }
+
+        $union = array_keys($paths);
+        sort($union);
+
+        return array_values($union);
     }
 
     public function clearBrowseSelection(): void
     {
         $this->selectedBrowsePaths = [];
-        $this->selectedStackHandle = null;
+        $this->pickedStackHandles = [];
     }
 
     private function resetWizard(): void
@@ -633,7 +675,7 @@ new #[Title('Restore')] class extends Component {
         $this->showConfirmModal = false;
         $this->showBrowseModal = false;
         $this->selectedBrowsePaths = [];
-        $this->selectedStackHandle = null;
+        $this->pickedStackHandles = [];
         $this->backupId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
@@ -743,12 +785,12 @@ new #[Title('Restore')] class extends Component {
                             <div class="mt-3 space-y-2">
                                 @foreach ($this->stacksInBackup as $stack)
                                     @php
-                                        $isSelectedStack = $this->selectedStackHandle === $stack['handle'] && $this->hasBrowseSelection;
+                                        $isSelectedStack = in_array($stack['handle'], $this->pickedStackHandles, true);
                                         $pathCount = (int) $stack['path_count'];
                                     @endphp
                                     <button
                                         type="button"
-                                        wire:click="applyStackSelection('{{ $stack['handle'] }}')"
+                                        wire:click="applyStackToggle('{{ $stack['handle'] }}')"
                                         wire:key="restore-stack-{{ $stack['handle'] }}"
                                         data-test="restore-stack-{{ $stack['handle'] }}"
                                         @class([
@@ -824,7 +866,11 @@ new #[Title('Restore')] class extends Component {
                                         <flux:icon.check-circle class="size-5 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                                         <div>
                                             <flux:text class="font-medium text-blue-800 dark:text-blue-200">
-                                                {{ trans_choice(':count path selected|:count paths selected', count($this->selectedBrowsePaths), ['count' => count($this->selectedBrowsePaths)]) }}
+                                                @if ($this->pickedStackHandles !== [])
+                                                    {{ trans_choice(':count stack|:count stacks', count($this->pickedStackHandles), ['count' => count($this->pickedStackHandles)]) }} · {{ trans_choice(':count path selected|:count paths selected', count($this->selectedBrowsePaths), ['count' => count($this->selectedBrowsePaths)]) }}
+                                                @else
+                                                    {{ trans_choice(':count path selected|:count paths selected', count($this->selectedBrowsePaths), ['count' => count($this->selectedBrowsePaths)]) }}
+                                                @endif
                                             </flux:text>
                                             <flux:text size="sm" class="text-blue-700 dark:text-blue-300">
                                                 {{ __('Click to change selection') }}
