@@ -5,18 +5,30 @@ namespace App\Services\Restore;
 use App\Models\Application;
 use App\Models\Backup;
 use App\Models\StorageItem;
+use InvalidArgumentException;
 
 final class AppRestorePathResolver
 {
     /**
-     * Derive the backup-manifest paths that belong to a single application.
+     * Derive the backup-manifest paths that belong to the given application(s).
      *
      * Pure: reads only the backup manifest array and Eloquent relations.
      *
+     * @param  iterable<Application>  $applications
      * @return list<string>
      */
-    public function resolve(Backup $backup, Application $application): array
+    public function resolve(Backup $backup, iterable $applications): array
     {
+        $apps = [];
+        foreach ($applications as $application) {
+            $apps[] = $application;
+        }
+
+        if ($apps === []) {
+            throw new InvalidArgumentException('At least one application is required.');
+        }
+
+        $first = $apps[0];
         $manifest = is_array($backup->manifest) ? $backup->manifest : [];
 
         $snapshotPaths = $this->stringList($manifest['snapshot_paths'] ?? []);
@@ -27,9 +39,14 @@ final class AppRestorePathResolver
 
         $paths = [];
 
-        // 1. Volumes: StorageItem rows for this app whose host_path is in the snapshot.
+        // 1. Volumes: StorageItem rows for these apps whose host_path is in the snapshot.
+        $applicationIds = array_map(
+            static fn (Application $application): mixed => $application->getKey(),
+            $apps,
+        );
+
         $storageItems = StorageItem::query()
-            ->where('application_id', $application->getKey())
+            ->whereIn('application_id', $applicationIds)
             ->whereNotNull('host_path')
             ->get(['host_path']);
 
@@ -46,8 +63,8 @@ final class AppRestorePathResolver
 
         // 2. Compose files: matching project + working_dir, skipping failed entries.
         $composeFiles = $this->arrayList($manifest['compose_files'] ?? []);
-        $appProject = (string) ($application->compose_project ?? '');
-        $appWorkingDir = (string) ($application->compose_working_dir ?? '');
+        $appProject = (string) ($first->compose_project ?? '');
+        $appWorkingDir = (string) ($first->compose_working_dir ?? '');
 
         foreach ($composeFiles as $entry) {
             if (! is_array($entry)) {

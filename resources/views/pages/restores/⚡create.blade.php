@@ -110,7 +110,7 @@ new #[Title('Restore')] class extends Component {
             ->orderBy('id')
             ->get()
             ->map(function (Application $app) use ($backup, $resolver): Application {
-                $paths = $resolver->resolve($backup, $app);
+                $paths = $resolver->resolve($backup, [$app]);
                 $app->setAttribute('derived_restore_paths', $paths);
                 $app->setAttribute('derived_restore_paths_count', count($paths));
 
@@ -540,7 +540,7 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        $derived = app(AppRestorePathResolver::class)->resolve($backup, $app);
+        $derived = app(AppRestorePathResolver::class)->resolve($backup, [$app]);
 
         if ($derived === []) {
             $this->dispatch('toast', text: 'Selected app is not available for this backup', variant: 'error');

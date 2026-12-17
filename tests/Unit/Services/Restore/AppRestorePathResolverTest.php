@@ -69,7 +69,7 @@ it("derives the app's backed-up volume host paths and drops volumes absent from 
 
     $resolver = new AppRestorePathResolver;
 
-    expect($resolver->resolve($backup, $app))->toBe([
+    expect($resolver->resolve($backup, [$app]))->toBe([
         '/var/lib/docker/volumes/appdata/_data',
     ]);
 });
@@ -135,12 +135,12 @@ it("derives compose file paths for the app's project and working_dir and skips f
 
     $resolver = new AppRestorePathResolver;
 
-    expect($resolver->resolve($backup, $app))->toBe([
+    expect($resolver->resolve($backup, [$app]))->toBe([
         '/srv/myapp/.env',
         '/srv/myapp/docker-compose.yml',
     ]);
 
-    expect($resolver->resolve($backup, $nullWdApp))->toBe([
+    expect($resolver->resolve($backup, [$nullWdApp]))->toBe([
         '/srv/myapp/null-wd.yml',
     ]);
 });
@@ -199,7 +199,7 @@ it("derives ok-status dump paths for the app's compose_project and skips other p
 
     $resolver = new AppRestorePathResolver;
 
-    expect($resolver->resolve($backup, $app))->toBe([
+    expect($resolver->resolve($backup, [$app]))->toBe([
         '/var/tmp/stratum/1/2/dumps/myapp/db.sql.gz',
     ]);
 });
@@ -256,7 +256,7 @@ it('deduplicates and returns the derived paths sorted ascending', function (): v
 
     $resolver = new AppRestorePathResolver;
 
-    expect($resolver->resolve($backup, $app))->toBe([
+    expect($resolver->resolve($backup, [$app]))->toBe([
         '/a/compose.yml',
         '/a/dump.sql.gz',
         '/b/volume',
@@ -304,5 +304,106 @@ it('returns an empty list when the app has no data in the backup', function (): 
 
     $resolver = new AppRestorePathResolver;
 
-    expect($resolver->resolve($backup, $app))->toBe([]);
+    expect($resolver->resolve($backup, [$app]))->toBe([]);
+});
+
+it('unions volume paths across sibling applications of one stack', function (): void {
+    $server = Server::factory()->create();
+
+    $appA = Application::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'immich',
+        'compose_working_dir' => '/srv/immich',
+    ]);
+
+    $appB = Application::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'immich',
+        'compose_working_dir' => '/srv/immich',
+    ]);
+
+    $otherProjectApp = Application::factory()->create([
+        'server_id' => $server->id,
+        'compose_project' => 'other',
+        'compose_working_dir' => '/srv/other',
+    ]);
+
+    // Present in snapshot (union should include)
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $appA->id,
+        'mount_path' => '/data/a',
+        'host_path' => '/volumes/immich-server/_data',
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $appB->id,
+        'mount_path' => '/data/b',
+        'host_path' => '/volumes/immich-db/_data',
+    ]);
+
+    // Sibling volume absent from snapshot (must be dropped)
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $appB->id,
+        'mount_path' => '/data/cache',
+        'host_path' => '/volumes/immich-cache/_data',
+    ]);
+
+    // Different project app's volume (must not leak in)
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'application_id' => $otherProjectApp->id,
+        'mount_path' => '/data/other',
+        'host_path' => '/volumes/other/_data',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'snapshot_paths' => [
+                '/volumes/immich-db/_data/',
+                '/volumes/immich-server/_data',
+                '/volumes/other/_data',
+            ],
+            'compose_files' => [
+                [
+                    'project' => 'immich',
+                    'working_dir' => '/srv/immich',
+                    'files' => ['/srv/immich/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'immich',
+                    'status' => 'ok',
+                    'dump_path' => '/var/tmp/stratum/1/2/dumps/immich/db.sql.gz',
+                ],
+            ],
+        ],
+    ]);
+
+    $resolver = new AppRestorePathResolver;
+
+    expect($resolver->resolve($backup, [$appA, $appB]))->toBe([
+        '/srv/immich/docker-compose.yml',
+        '/var/tmp/stratum/1/2/dumps/immich/db.sql.gz',
+        '/volumes/immich-db/_data',
+        '/volumes/immich-server/_data',
+    ]);
+});
+
+it('throws InvalidArgumentException when the applications iterable is empty', function (): void {
+    $server = Server::factory()->create();
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => ['snapshot_paths' => []],
+    ]);
+
+    $resolver = new AppRestorePathResolver;
+
+    expect(fn (): array => $resolver->resolve($backup, []))
+        ->toThrow(InvalidArgumentException::class);
 });
