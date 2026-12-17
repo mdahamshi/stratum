@@ -19,11 +19,7 @@ trait ProvidesRestoreArtifacts
 {
     public function composeArtifactsFor(Restore $restore): array
     {
-        if (! app(ComposeBundleBuilder::class)->composeDirRestored($restore)) {
-            return [];
-        }
-
-        return app(ComposeBundleBuilder::class)->describe($restore->backup);
+        return app(ComposeBundleBuilder::class)->coveredComposeEntries($restore);
     }
 
     /**
@@ -149,7 +145,8 @@ trait ProvidesRestoreArtifacts
     public function downloadCompose(int $restoreId, string $project, string $filename): StreamedResponse
     {
         $restore = $this->authorizeDownload($restoreId);
-        abort_unless(app(ComposeBundleBuilder::class)->composeDirRestored($restore), 403);
+        $coveredProjects = array_column(app(ComposeBundleBuilder::class)->coveredComposeEntries($restore), 'project');
+        abort_unless(in_array($project, $coveredProjects, true), 403);
         $entries = app(ComposeBundleBuilder::class)->build($restore);
         foreach ($entries as $entry) {
             if (($entry['project'] ?? '') !== $project) {
@@ -175,7 +172,8 @@ trait ProvidesRestoreArtifacts
     public function downloadEnv(int $restoreId, string $project): StreamedResponse
     {
         $restore = $this->authorizeDownload($restoreId);
-        abort_unless(app(ComposeBundleBuilder::class)->composeDirRestored($restore), 403);
+        $coveredProjects = array_column(app(ComposeBundleBuilder::class)->coveredComposeEntries($restore), 'project');
+        abort_unless(in_array($project, $coveredProjects, true), 403);
         $entries = app(ComposeBundleBuilder::class)->build($restore);
         foreach ($entries as $entry) {
             if (($entry['project'] ?? '') !== $project) {

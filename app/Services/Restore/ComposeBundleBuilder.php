@@ -28,11 +28,24 @@ class ComposeBundleBuilder
     {
         $entries = $backup->manifest['compose_files'] ?? [];
 
+        return $this->groupManifestEntries(is_array($entries) ? $entries : []);
+    }
+
+    /**
+     * @param  array<mixed, mixed>  $entries
+     * @return list<array{project: string, working_dir: string, files: list<string>, has_env: bool}>
+     */
+    private function groupManifestEntries(array $entries): array
+    {
         // Group raw entries by (project, working_dir), merging files union.
         $groups = [];
         foreach ($entries as $entry) {
-            $project = $entry['project'] ?? 'unknown';
-            $workingDir = $entry['working_dir'] ?? '';
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            $project = is_string($entry['project'] ?? null) ? $entry['project'] : 'unknown';
+            $workingDir = is_string($entry['working_dir'] ?? null) ? $entry['working_dir'] : '';
             $key = $project."\x00".$workingDir;
             if (! isset($groups[$key])) {
                 $groups[$key] = [
@@ -41,7 +54,13 @@ class ComposeBundleBuilder
                     'paths' => [],
                 ];
             }
-            foreach (($entry['files'] ?? []) as $path) {
+
+            $entryFiles = $entry['files'] ?? [];
+            if (! is_array($entryFiles)) {
+                continue;
+            }
+
+            foreach ($entryFiles as $path) {
                 $path = (string) $path;
                 if (! in_array($path, $groups[$key]['paths'], true)) {
                     $groups[$key]['paths'][] = $path;
@@ -81,22 +100,127 @@ class ComposeBundleBuilder
         return $result;
     }
 
-    public function composeDirRestored(Restore $restore): bool
+    /**
+     * @return list<array{project: string, working_dir: string, files: list<string>, has_env: bool}>
+     */
+    public function coveredComposeEntries(Restore $restore): array
     {
-        $composeDir = rtrim($this->composeStagingDir($restore->backup), '/');
+        return $this->groupManifestEntries($this->coveredManifestEntries($restore));
+    }
 
-        if (is_null($restore->include_paths)) {
-            return $restore->restore_persistent === true;
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function coveredManifestEntries(Restore $restore): array
+    {
+        $backup = $restore->backup;
+        $entries = $backup->manifest['compose_files'] ?? [];
+
+        if (! is_array($entries)) {
+            return [];
         }
 
-        foreach ($restore->include_paths as $path) {
-            if ($path === '') {
+        if (is_null($restore->include_paths)) {
+            if (! $restore->restore_persistent) {
+                return [];
+            }
+
+            $included = [];
+            foreach ($entries as $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+
+                $status = $entry['status'] ?? 'ok';
+                if (is_string($status) && $status === 'failed') {
+                    continue;
+                }
+
+                $included[] = $entry;
+            }
+
+            return $included;
+        }
+
+        $includePaths = $restore->include_paths;
+
+        // Whole-directory route: any include path that is ancestor-or-equal of
+        // the compose staging dir covers every non-failed entry (the old
+        // composeDirRestored() contract, kept as an OR beside per-file coverage).
+        $stagingDir = rtrim($this->composeStagingDir($backup), '/');
+        $wholeDirCovered = false;
+        foreach ($includePaths as $includePath) {
+            if ($includePath === '') {
                 continue;
             }
 
-            $root = rtrim($path, '/');
+            $root = rtrim($includePath, '/');
+            if ($stagingDir === $root || str_starts_with($stagingDir, $root.'/')) {
+                $wholeDirCovered = true;
 
-            if ($composeDir === $root || str_starts_with($composeDir, $root.'/')) {
+                break;
+            }
+        }
+
+        $included = [];
+        foreach ($entries as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+
+            $status = $entry['status'] ?? 'ok';
+            if (is_string($status) && $status === 'failed') {
+                continue;
+            }
+
+            if ($wholeDirCovered) {
+                $included[] = $entry;
+
+                continue;
+            }
+
+            $files = $entry['files'] ?? [];
+            if (! is_array($files)) {
+                continue;
+            }
+
+            $allCovered = true;
+            foreach ($files as $file) {
+                if (! is_string($file) || $file === '') {
+                    $allCovered = false;
+
+                    break;
+                }
+
+                if (! $this->pathCoveredByIncludes($file, $includePaths)) {
+                    $allCovered = false;
+
+                    break;
+                }
+            }
+
+            if (! $allCovered) {
+                continue;
+            }
+
+            $included[] = $entry;
+        }
+
+        return $included;
+    }
+
+    /**
+     * @param  list<mixed>  $includePaths
+     */
+    private function pathCoveredByIncludes(string $path, array $includePaths): bool
+    {
+        foreach ($includePaths as $includePath) {
+            if (! is_string($includePath) || $includePath === '') {
+                continue;
+            }
+
+            $root = rtrim($includePath, '/');
+            if ($path === $root || str_starts_with($path, $root.'/')) {
                 return true;
             }
         }
@@ -126,13 +250,13 @@ class ComposeBundleBuilder
         $hostPaths = $backup->server->storageItems->pluck('host_path')->filter()->values()->all();
 
         $snapshotId = (string) $backup->snapshot_id;
-        $manifestEntries = $backup->manifest['compose_files'] ?? [];
+        $manifestEntries = $this->coveredManifestEntries($restore);
 
         // Group raw entries by (project, working_dir), merging files union.
         $groups = [];
         foreach ($manifestEntries as $entry) {
-            $project = $entry['project'] ?? 'unknown';
-            $workingDir = $entry['working_dir'] ?? '';
+            $project = is_string($entry['project'] ?? null) ? $entry['project'] : 'unknown';
+            $workingDir = is_string($entry['working_dir'] ?? null) ? $entry['working_dir'] : '';
             $key = $project."\x00".$workingDir;
             if (! isset($groups[$key])) {
                 $groups[$key] = [
@@ -141,7 +265,11 @@ class ComposeBundleBuilder
                     'paths' => [],
                 ];
             }
-            foreach (($entry['files'] ?? []) as $path) {
+            $files = $entry['files'] ?? [];
+            if (! is_array($files)) {
+                continue;
+            }
+            foreach ($files as $path) {
                 $path = (string) $path;
                 if (! in_array($path, $groups[$key]['paths'], true)) {
                     $groups[$key]['paths'][] = $path;
@@ -204,7 +332,9 @@ class ComposeBundleBuilder
 
     public function persistWarnings(Restore $restore): void
     {
-        if (! $this->composeDirRestored($restore)) {
+        $coveredEntries = $this->coveredComposeEntries($restore);
+
+        if ($coveredEntries === []) {
             $restore->update(['compose_warnings' => null]);
             $restore->refresh();
 

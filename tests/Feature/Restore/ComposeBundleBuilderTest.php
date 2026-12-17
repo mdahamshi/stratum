@@ -757,14 +757,255 @@ it('persistWarnings() writes the per-project warning projection when compose dir
     expect($restore3->compose_warnings)->toBeNull();
 });
 
-it('composeDirRestored() is available on the builder and matches the trait predicate', function (): void {
+it('a path-selected restore covering one project\'s compose file paths lists exactly that project\'s compose artifacts', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user);
 
     $server = Server::factory()->create(['user_id' => $user->id]);
     $backup = Backup::factory()->create([
         'server_id' => $server->id,
-        'manifest' => [],
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+    ]);
+
+    $builder = app(ComposeBundleBuilder::class);
+
+    expect($builder->coveredComposeEntries($restore))->toBe([
+        [
+            'project' => 'app',
+            'working_dir' => '/opt/app',
+            'files' => ['docker-compose.yml'],
+            'has_env' => true,
+        ],
+    ]);
+});
+
+it('a path-selected restore selecting the whole compose staging dir covers every non-failed entry', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => [app(ComposeBundleBuilder::class)->composeStagingDir($backup)],
+    ]);
+
+    $builder = app(ComposeBundleBuilder::class);
+
+    expect($builder->coveredComposeEntries($restore))->toBe([
+        [
+            'project' => 'app',
+            'working_dir' => '/opt/app',
+            'files' => ['docker-compose.yml'],
+            'has_env' => false,
+        ],
+        [
+            'project' => 'db',
+            'working_dir' => '/opt/db',
+            'files' => ['docker-compose.yml'],
+            'has_env' => false,
+        ],
+    ]);
+});
+
+it('a path-selected restore covering no compose file paths lists no compose artifacts', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/other/path'],
+    ]);
+
+    $builder = app(ComposeBundleBuilder::class);
+
+    expect($builder->coveredComposeEntries($restore))->toBe([]);
+});
+
+it('a component-mode restore still lists every project\'s compose artifacts and a non-persistent one lists none', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml'],
+                ],
+            ],
+        ],
+    ]);
+
+    $persistent = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => null,
+    ]);
+    $nonPersistent = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/2',
+        'restore_persistent' => false,
+        'include_paths' => null,
+    ]);
+
+    $builder = app(ComposeBundleBuilder::class);
+    $expected = $builder->describe($backup);
+
+    expect($builder->coveredComposeEntries($persistent))->toBe($expected)
+        ->and($builder->coveredComposeEntries($nonPersistent))->toBe([]);
+});
+
+it('persistWarnings persists warnings only for the covered project on a path-selected restore', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    StorageItem::factory()->create([
+        'server_id' => $server->id,
+        'host_path' => '/data/app',
+    ]);
+
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+                ],
+                [
+                    'project' => 'db',
+                    'working_dir' => '/opt/db',
+                    'files' => ['/opt/db/docker-compose.yml', '/opt/db/.env'],
+                ],
+            ],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $server->id,
+        'backup_id' => $backup->id,
+        'target_path' => '/var/tmp/restore/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/opt/app/docker-compose.yml', '/opt/app/.env'],
+    ]);
+
+    $composeYaml = "services:\n  web:\n    image: nginx\n    env_file: /opt/app/unmatched.env\n";
+    $envContent = "FOO=bar\n";
+
+    $executed = [];
+    $servers = [];
+    app()->instance(ServerExecutor::class, cannedDumpExecutor($executed, $servers, [
+        'dump_logs_by_path' => [
+            'docker-compose.yml' => $composeYaml,
+            '.env' => $envContent,
+        ],
+    ]));
+    app()->instance(ResticRepository::class, new ResticRepository);
+
+    $builder = app(ComposeBundleBuilder::class);
+    $builder->persistWarnings($restore);
+    $restore->refresh();
+
+    expect($restore->compose_warnings)->toBe([
+        ['project' => 'app', 'warnings' => ['env_file /opt/app/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file']],
+    ]);
+
+    $dumpedPaths = collect($executed)
+        ->filter(fn (string $command): bool => str_contains($command, ' dump '))
+        ->implode("\n");
+    expect($dumpedPaths)->toContain('/opt/app/docker-compose.yml')
+        ->and($dumpedPaths)->not->toContain('/opt/db/');
+});
+
+it('coveredComposeEntries() is available on the builder and returns a non-empty list for a null-include_paths persistent restore', function (): void {
+    // Whole-directory coverage predicate replaced by per-project coverage via coveredComposeEntries().
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $server = Server::factory()->create(['user_id' => $user->id]);
+    $backup = Backup::factory()->create([
+        'server_id' => $server->id,
+        'manifest' => [
+            'compose_files' => [
+                [
+                    'project' => 'app',
+                    'working_dir' => '/opt/app',
+                    'files' => ['/opt/app/docker-compose.yml'],
+                ],
+            ],
+        ],
     ]);
     $restore = Restore::factory()->create([
         'server_id' => $server->id,
@@ -775,6 +1016,6 @@ it('composeDirRestored() is available on the builder and matches the trait predi
     ]);
 
     $builder = app(ComposeBundleBuilder::class);
-    // composeStagingDir uses config staging_dir; predicate true
-    expect($builder->composeDirRestored($restore))->toBeTrue();
+
+    expect($builder->coveredComposeEntries($restore))->not->toBeEmpty();
 });
