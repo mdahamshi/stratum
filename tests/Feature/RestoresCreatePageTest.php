@@ -13,6 +13,7 @@ use App\Models\Backup;
 use App\Models\BackupDestination;
 use App\Models\BackupPlan;
 use App\Models\BackupPlanItem;
+use App\Models\ComposeStack;
 use App\Models\Deployment;
 use App\Models\Restore;
 use App\Models\Server;
@@ -2308,63 +2309,97 @@ it('renders the backup created_at in the user timezone', function (): void {
     $component->assertSee('2026-01-15 12:00');
 });
 
-test('appsInBackup lists only non-archived apps whose data exists in the selected backup\'s snapshot', function (): void {
+test('stacksInBackup groups sibling applications of one compose project into a single entry', function (): void {
     $this->backup->update([
         'manifest' => [
             'snapshot_paths' => [
-                '/srv/app-a/data',
-                '/srv/other/data',
+                '/srv/stack/db',
+                '/srv/stack/web',
+                '/srv/solo/data',
             ],
-            'compose_files' => [],
+            'compose_files' => [
+                [
+                    'project' => 'mystack',
+                    'working_dir' => '/srv/stack',
+                    'files' => ['/srv/stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
             'db_dumps' => [],
         ],
     ]);
 
-    $appB = Application::factory()->create([
+    $siblingA = Application::factory()->create([
         'server_id' => $this->server->id,
-        'name' => 'Beta',
-        'slug' => 'beta',
+        'name' => 'Web',
+        'slug' => 'web',
         'name_override' => null,
-        'compose_project' => 'beta',
-        'compose_working_dir' => '/srv/beta',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
         'archived_at' => null,
     ]);
     StorageItem::factory()->create([
         'server_id' => $this->server->id,
-        'application_id' => $appB->id,
-        'host_path' => '/srv/app-a/data',
+        'application_id' => $siblingA->id,
+        'host_path' => '/srv/stack/web',
         'mount_path' => '/data',
     ]);
 
-    $appA = Application::factory()->create([
+    $siblingB = Application::factory()->create([
         'server_id' => $this->server->id,
-        'name' => 'Alpha',
-        'slug' => 'alpha',
+        'name' => 'DB',
+        'slug' => 'db',
         'name_override' => null,
-        'compose_project' => 'alpha',
-        'compose_working_dir' => '/srv/alpha',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
         'archived_at' => null,
     ]);
     StorageItem::factory()->create([
         'server_id' => $this->server->id,
-        'application_id' => $appA->id,
-        'host_path' => '/srv/app-a/data',
+        'application_id' => $siblingB->id,
+        'host_path' => '/srv/stack/db',
+        'mount_path' => '/var/lib/postgresql/data',
+    ]);
+
+    $siblingC = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Worker',
+        'slug' => 'worker',
+        'name_override' => null,
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
+        'archived_at' => null,
+    ]);
+
+    $standalone = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Solo',
+        'slug' => 'solo',
+        'name_override' => null,
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $standalone->id,
+        'host_path' => '/srv/solo/data',
         'mount_path' => '/data',
     ]);
 
-    // Archived app with matching data - must be excluded.
+    // Archived app in same stack - must be excluded.
     $archived = Application::factory()->create([
         'server_id' => $this->server->id,
         'name' => 'Archived',
         'slug' => 'archived',
-        'compose_project' => 'archived',
-        'compose_working_dir' => '/srv/archived',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
         'archived_at' => now(),
     ]);
     StorageItem::factory()->create([
         'server_id' => $this->server->id,
         'application_id' => $archived->id,
-        'host_path' => '/srv/app-a/data',
+        'host_path' => '/srv/stack/db',
         'mount_path' => '/data',
     ]);
 
@@ -2373,7 +2408,7 @@ test('appsInBackup lists only non-archived apps whose data exists in the selecte
         'server_id' => $this->server->id,
         'name' => 'Empty',
         'slug' => 'empty',
-        'compose_project' => 'empty',
+        'compose_project' => 'emptyproj',
         'compose_working_dir' => '/srv/empty',
         'archived_at' => null,
     ]);
@@ -2384,77 +2419,116 @@ test('appsInBackup lists only non-archived apps whose data exists in the selecte
         'mount_path' => '/data',
     ]);
 
-    // Empty when no backup is selected.
-    $noBackup = Livewire::test('pages::restores.create')
-        ->set('serverId', $this->server->id);
-    expect($noBackup->get('appsInBackup'))->toBeEmpty();
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    $stacks = collect($component->get('stacksInBackup'));
+
+    // Sibling rows sharing project+working_dir collapse into one entry.
+    $mystack = $stacks->first(fn (array $stack): bool => in_array($siblingA->id, $stack['application_ids'], true));
+    expect($mystack)->not->toBeNull();
+    expect($mystack['application_ids'])->toEqualCanonicalizing([$siblingA->id, $siblingB->id, $siblingC->id]);
+    // Union count: /srv/stack/db, /srv/stack/web, /srv/stack/docker-compose.yml
+    expect($mystack['path_count'])->toBe(3);
+    expect($mystack['handle'])->toBe(md5(ComposeStack::keyFor('mystack', '/srv/stack')));
+
+    // Standalone null-project app stays its own entry.
+    $solo = $stacks->first(fn (array $stack): bool => in_array($standalone->id, $stack['application_ids'], true));
+    expect($solo)->not->toBeNull();
+    expect($solo['application_ids'])->toBe([$standalone->id]);
+    expect($solo['handle'])->toBe(md5('app-'.$standalone->id));
+
+    // Only two entries total (stack + standalone). Archived and no-data excluded.
+    expect($stacks)->toHaveCount(2);
+    expect($stacks->pluck('application_ids')->flatten()->all())
+        ->not->toContain($archived->id)
+        ->not->toContain($empty->id);
+
+    // Section renders with display names and path counts.
+    $component->assertSee('Apps in this backup')
+        ->assertSee('Solo')
+        ->assertDontSee('Archived')
+        ->assertDontSee('Empty');
+});
+
+test('applyStackSelection fills the browse selection with the stack\'s union of paths and enters browse mode', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/stack/db', '/srv/stack/web'],
+            'compose_files' => [
+                [
+                    'project' => 'mystack',
+                    'working_dir' => '/srv/stack',
+                    'files' => ['/srv/stack/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [
+                [
+                    'compose_project' => 'mystack',
+                    'status' => 'ok',
+                    'dump_path' => '/var/lib/stratum/db-dumps/db.sql.gz',
+                ],
+            ],
+        ],
+    ]);
+
+    $web = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Web',
+        'slug' => 'web',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $web->id,
+        'host_path' => '/srv/stack/web',
+        'mount_path' => '/data',
+    ]);
+
+    $db = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'DB',
+        'slug' => 'db',
+        'compose_project' => 'mystack',
+        'compose_working_dir' => '/srv/stack',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $db->id,
+        'host_path' => '/srv/stack/db',
+        'mount_path' => '/var/lib/postgresql/data',
+    ]);
 
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
         ->set('backupId', $this->backup->id);
 
-    $apps = $component->get('appsInBackup');
+    $stacks = collect($component->get('stacksInBackup'));
+    $stack = $stacks->first(fn (array $s): bool => in_array($web->id, $s['application_ids'], true));
+    expect($stack)->not->toBeNull();
 
-    // Ordered by id ascending (deterministic), regardless of creation/name order.
-    $sortedIds = collect([$appA->id, $appB->id])->sort()->values()->all();
-    expect($apps->pluck('id')->all())->toBe($sortedIds);
-
-    // Section renders with displayName and derived path count.
-    $component->assertSee('Apps in this backup')
-        ->assertSee('Alpha')
-        ->assertSee('Beta')
-        ->assertDontSee('Archived')
-        ->assertDontSee('Empty');
-});
-
-test('applyAppSelection fills the browse selection with the resolver\'s derived paths and enters browse mode', function (): void {
-    $this->backup->update([
-        'manifest' => [
-            'snapshot_paths' => ['/srv/myapp/data'],
-            'compose_files' => [
-                [
-                    'project' => 'myapp',
-                    'working_dir' => '/srv/myapp',
-                    'files' => ['/srv/myapp/docker-compose.yml'],
-                    'status' => 'ok',
-                ],
-            ],
-            'db_dumps' => [],
-        ],
-    ]);
-
-    $app = Application::factory()->create([
-        'server_id' => $this->server->id,
-        'name' => 'My App',
-        'slug' => 'myapp',
-        'compose_project' => 'myapp',
-        'compose_working_dir' => '/srv/myapp',
-        'archived_at' => null,
-    ]);
-    StorageItem::factory()->create([
-        'server_id' => $this->server->id,
-        'application_id' => $app->id,
-        'host_path' => '/srv/myapp/data',
-        'mount_path' => '/data',
-    ]);
-
-    $component = Livewire::test('pages::restores.create')
-        ->set('serverId', $this->server->id)
-        ->set('backupId', $this->backup->id)
-        ->call('applyAppSelection', $app->id);
+    $component->call('applyStackSelection', $stack['handle']);
 
     expect($component->get('selectedBrowsePaths'))->toBe([
-        '/srv/myapp/data',
-        '/srv/myapp/docker-compose.yml',
+        '/srv/stack/db',
+        '/srv/stack/docker-compose.yml',
+        '/srv/stack/web',
+        '/var/lib/stratum/db-dumps/db.sql.gz',
     ])
         ->and($component->get('hasBrowseSelection'))->toBeTrue()
-        ->and($component->get('showBrowseModal'))->toBeFalse();
+        ->and($component->get('showBrowseModal'))->toBeFalse()
+        ->and($component->get('selectedStackHandle'))->toBe($stack['handle']);
 
-    $component->assertSee('2 paths selected')
+    $component->assertSee('4 paths selected')
         ->assertSee('Specific files selected via file browser');
 });
 
-test('applyAppSelection refuses an over-cap derived selection with the limit toast and changes nothing', function (): void {
+test('applyStackSelection refuses an over-cap derived selection with the limit toast and changes nothing', function (): void {
     config()->set('restore.browse_max_selected', 2);
 
     $this->backup->update([
@@ -2485,15 +2559,19 @@ test('applyAppSelection refuses an over-cap derived selection with the limit toa
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
         ->set('backupId', $this->backup->id)
-        ->set('selectedBrowsePaths', ['/keep/me'])
-        ->call('applyAppSelection', $app->id);
+        ->set('selectedBrowsePaths', ['/keep/me']);
+
+    $stack = collect($component->get('stacksInBackup'))->first();
+    expect($stack)->not->toBeNull();
+
+    $component->call('applyStackSelection', $stack['handle']);
 
     $component->assertDispatched('toast', text: 'Selection limit of 2 paths reached.', variant: 'error');
     expect($component->get('selectedBrowsePaths'))->toBe(['/keep/me'])
         ->and($component->get('hasBrowseSelection'))->toBeTrue();
 });
 
-test('applyAppSelection with an id outside appsInBackup toasts an error and leaves the selection empty', function (): void {
+test('applyStackSelection with an unknown handle toasts an error and leaves the selection empty', function (): void {
     $this->backup->update([
         'manifest' => [
             'snapshot_paths' => ['/srv/myapp/data'],
@@ -2505,7 +2583,7 @@ test('applyAppSelection with an id outside appsInBackup toasts an error and leav
     $component = Livewire::test('pages::restores.create')
         ->set('serverId', $this->server->id)
         ->set('backupId', $this->backup->id)
-        ->call('applyAppSelection', 999999);
+        ->call('applyStackSelection', 'not-a-real-handle');
 
     $component->assertDispatched('toast', variant: 'error');
     expect($component->get('selectedBrowsePaths'))->toBe([])

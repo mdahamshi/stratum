@@ -9,10 +9,12 @@ use App\Livewire\Concerns\ProvidesRestoreArtifacts;
 use App\Livewire\Restore\FileBrowser;
 use App\Models\Application;
 use App\Models\Backup;
+use App\Models\ComposeStack;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
 use App\Services\Restore\AppRestorePathResolver;
+use App\Services\StorageDiscovery\ApplicationNaming;
 use App\Services\Restore\RestoreRunner;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -35,7 +37,7 @@ new #[Title('Restore')] class extends Component {
     public bool $showBrowseModal = false;
     /** @var list<string> */
     public array $selectedBrowsePaths = [];
-    public ?int $selectedAppId = null;
+    public ?string $selectedStackHandle = null;
     public bool $restoreBarDismissed = false;
 
     /**
@@ -87,37 +89,81 @@ new #[Title('Restore')] class extends Component {
 
     /**
      * Non-archived applications on the selected server whose data exists in
-     * the selected backup snapshot, ordered by id ascending.
+     * the selected backup snapshot, grouped by compose stack.
      *
-     * @return Collection<int, Application>
+     * Null-project apps are individual groups (never merged into one null pile).
+     *
+     * @return list<array{handle: string, display_name: string, path_count: int, application_ids: list<int>}>
      */
     #[Computed]
-    public function appsInBackup(): Collection
+    public function stacksInBackup(): array
     {
         $backup = $this->selectedBackup;
         $server = $this->selectedServer;
 
         if ($backup === null || $server === null) {
-            return collect();
+            return [];
         }
 
-        $resolver = app(AppRestorePathResolver::class);
-
-        return Application::query()
+        $applications = Application::query()
             ->where('server_id', $server->id)
             ->whereNull('archived_at')
             ->with('storageItems')
             ->orderBy('id')
-            ->get()
-            ->map(function (Application $app) use ($backup, $resolver): Application {
-                $paths = $resolver->resolve($backup, [$app]);
-                $app->setAttribute('derived_restore_paths', $paths);
-                $app->setAttribute('derived_restore_paths_count', count($paths));
+            ->get();
 
-                return $app;
-            })
-            ->filter(fn (Application $app): bool => (int) $app->getAttribute('derived_restore_paths_count') > 0)
-            ->values();
+        if ($applications->isEmpty()) {
+            return [];
+        }
+
+        /** @var array<string, list<Application>> $groups */
+        $groups = [];
+        foreach ($applications as $application) {
+            $groupKey = $application->compose_project !== null
+                ? ComposeStack::keyFor($application->compose_project, $application->compose_working_dir)
+                : 'app-'.$application->id;
+
+            $groups[$groupKey][] = $application;
+        }
+
+        $stackRows = ComposeStack::query()
+            ->where('server_id', $server->id)
+            ->get()
+            ->keyBy(fn (ComposeStack $stack): string => ComposeStack::keyFor($stack->compose_project, $stack->compose_working_dir));
+
+        $resolver = app(AppRestorePathResolver::class);
+        $entries = [];
+
+        foreach ($groups as $groupKey => $groupApps) {
+            $derived = $resolver->resolve($backup, $groupApps);
+
+            if ($derived === []) {
+                continue;
+            }
+
+            $first = $groupApps[0];
+            $isStandalone = $first->compose_project === null;
+
+            if ($isStandalone) {
+                $displayName = $first->displayName();
+            } else {
+                $stackRow = $stackRows->get($groupKey);
+                $displayName = is_string($stackRow?->name_override) && $stackRow->name_override !== ''
+                    ? $stackRow->name_override
+                    : (ApplicationNaming::projectLabels($server->id, ApplicationNaming::factsFor(collect($groupApps)))[$first->compose_project] ?? $first->compose_project);
+            }
+
+            $entries[] = [
+                'handle' => md5($groupKey),
+                'display_name' => $displayName,
+                'path_count' => count($derived),
+                'application_ids' => array_map(static fn (Application $app): int => (int) $app->id, $groupApps),
+            ];
+        }
+
+        usort($entries, static fn (array $a, array $b): int => strnatcasecmp($a['display_name'], $b['display_name']));
+
+        return $entries;
     }
 
     #[Computed]
@@ -177,7 +223,7 @@ new #[Title('Restore')] class extends Component {
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
         $this->selectedBrowsePaths = [];
-        $this->selectedAppId = null;
+        $this->selectedStackHandle = null;
     }
 
     public function updatedBackupId(): void
@@ -185,7 +231,7 @@ new #[Title('Restore')] class extends Component {
         $this->restoreDatabases = $this->backupHasDumps;
         $this->restorePersistent = true;
         $this->selectedBrowsePaths = [];
-        $this->selectedAppId = null;
+        $this->selectedStackHandle = null;
     }
 
     public function mount(): void
@@ -499,14 +545,14 @@ new #[Title('Restore')] class extends Component {
         }
 
         $this->selectedBrowsePaths = $paths;
-        $this->selectedAppId = null;
+        $this->selectedStackHandle = null;
         $this->showBrowseModal = false;
 
         // Applied selection switches the blade into browse mode via hasBrowseSelection;
         // checkboxes keep their values so clearing the selection restores the previous component intent.
     }
 
-    public function applyAppSelection(int $applicationId): void
+    public function applyStackSelection(string $stackHandle): void
     {
         $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
 
@@ -532,18 +578,33 @@ new #[Title('Restore')] class extends Component {
             return;
         }
 
-        $app = $this->appsInBackup->firstWhere('id', $applicationId);
+        $entry = collect($this->stacksInBackup)->firstWhere('handle', $stackHandle);
 
-        if (! $app instanceof Application) {
-            $this->dispatch('toast', text: 'Selected app is not available for this backup', variant: 'error');
+        if (! is_array($entry)) {
+            $this->dispatch('toast', text: 'Selected stack is not available for this backup', variant: 'error');
 
             return;
         }
 
-        $derived = app(AppRestorePathResolver::class)->resolve($backup, [$app]);
+        $apps = Application::query()
+            ->whereIn('id', $entry['application_ids'])
+            ->where('server_id', $server->id)
+            ->whereNull('archived_at')
+            ->with('storageItems')
+            ->orderBy('id')
+            ->get()
+            ->all();
+
+        if ($apps === []) {
+            $this->dispatch('toast', text: 'Selected stack is not available for this backup', variant: 'error');
+
+            return;
+        }
+
+        $derived = app(AppRestorePathResolver::class)->resolve($backup, $apps);
 
         if ($derived === []) {
-            $this->dispatch('toast', text: 'Selected app is not available for this backup', variant: 'error');
+            $this->dispatch('toast', text: 'Selected stack is not available for this backup', variant: 'error');
 
             return;
         }
@@ -557,14 +618,14 @@ new #[Title('Restore')] class extends Component {
         }
 
         $this->selectedBrowsePaths = $derived;
-        $this->selectedAppId = $app->id;
+        $this->selectedStackHandle = $stackHandle;
         $this->showBrowseModal = false;
     }
 
     public function clearBrowseSelection(): void
     {
         $this->selectedBrowsePaths = [];
-        $this->selectedAppId = null;
+        $this->selectedStackHandle = null;
     }
 
     private function resetWizard(): void
@@ -572,7 +633,7 @@ new #[Title('Restore')] class extends Component {
         $this->showConfirmModal = false;
         $this->showBrowseModal = false;
         $this->selectedBrowsePaths = [];
-        $this->selectedAppId = null;
+        $this->selectedStackHandle = null;
         $this->backupId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
@@ -668,39 +729,39 @@ new #[Title('Restore')] class extends Component {
                 <flux:card>
                     <flux:heading size="sm">{{ __('Choose what to restore') }}</flux:heading>
 
-                    @if ($this->appsInBackup->isNotEmpty())
+                    @if ($this->stacksInBackup !== [])
                         <div class="mt-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700" data-test="apps-in-backup">
                             <div class="flex items-center justify-between gap-3">
                                 <div>
                                     <flux:heading size="xs">{{ __('Apps in this backup') }}</flux:heading>
                                     <flux:text size="sm" class="text-zinc-500">
-                                        {{ __('Pick an app to fill the restore selection with its backed-up paths.') }}
+                                        {{ __('Pick a stack to fill the restore selection with its backed-up paths.') }}
                                     </flux:text>
                                 </div>
                             </div>
 
                             <div class="mt-3 space-y-2">
-                                @foreach ($this->appsInBackup as $app)
+                                @foreach ($this->stacksInBackup as $stack)
                                     @php
-                                        $isSelectedApp = $this->selectedAppId === $app->id && $this->hasBrowseSelection;
-                                        $pathCount = (int) $app->getAttribute('derived_restore_paths_count');
+                                        $isSelectedStack = $this->selectedStackHandle === $stack['handle'] && $this->hasBrowseSelection;
+                                        $pathCount = (int) $stack['path_count'];
                                     @endphp
                                     <button
                                         type="button"
-                                        wire:click="applyAppSelection({{ $app->id }})"
-                                        wire:key="restore-app-{{ $app->id }}"
-                                        data-test="restore-app-{{ $app->id }}"
+                                        wire:click="applyStackSelection('{{ $stack['handle'] }}')"
+                                        wire:key="restore-stack-{{ $stack['handle'] }}"
+                                        data-test="restore-stack-{{ $stack['handle'] }}"
                                         @class([
                                             'flex w-full items-center justify-between gap-4 rounded-lg border px-3 py-2 text-left transition',
-                                            'border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/30' => $isSelectedApp,
-                                            'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/60' => ! $isSelectedApp,
+                                            'border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/30' => $isSelectedStack,
+                                            'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/60' => ! $isSelectedStack,
                                         ])
-                                        aria-pressed="{{ $isSelectedApp ? 'true' : 'false' }}"
+                                        aria-pressed="{{ $isSelectedStack ? 'true' : 'false' }}"
                                     >
                                         <div class="min-w-0">
                                             <div class="flex items-center gap-2">
-                                                <span class="truncate font-medium text-zinc-900 dark:text-zinc-100">{{ $app->displayName() }}</span>
-                                                @if ($isSelectedApp)
+                                                <span class="truncate font-medium text-zinc-900 dark:text-zinc-100">{{ $stack['display_name'] }}</span>
+                                                @if ($isSelectedStack)
                                                     <flux:icon.check-circle variant="mini" class="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
                                                 @endif
                                             </div>
@@ -710,10 +771,10 @@ new #[Title('Restore')] class extends Component {
                                         </div>
                                         <span @class([
                                             'text-sm font-medium',
-                                            'text-blue-700 dark:text-blue-300' => $isSelectedApp,
-                                            'text-zinc-600 dark:text-zinc-300' => ! $isSelectedApp,
+                                            'text-blue-700 dark:text-blue-300' => $isSelectedStack,
+                                            'text-zinc-600 dark:text-zinc-300' => ! $isSelectedStack,
                                         ])>
-                                            {{ $isSelectedApp ? __('Selected') : __('Use paths') }}
+                                            {{ $isSelectedStack ? __('Selected') : __('Use paths') }}
                                         </span>
                                     </button>
                                 @endforeach
