@@ -1301,3 +1301,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-17 task-1279 Multi-stack selection: checkbox toggles union several stacks' paths into one restore
 - 2026-12-17 task-1280 Sync site docs with the stack-grouped, multi-select restore picker
 - 2026-12-17 task-1275 Restore wizard: one resolvedBackupContext() helper replaces the triplicated server+backup lookup
+- 2026-12-17 task-1276 Drop the dead storageItems eager-load from the restore wizard's appsInBackup

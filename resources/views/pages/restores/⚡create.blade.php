@@ -109,7 +109,6 @@ new #[Title('Restore')] class extends Component {
         $applications = Application::query()
             ->where('server_id', $server->id)
             ->whereNull('archived_at')
-            ->with('storageItems')
             ->orderBy('id')
             ->get();
 
