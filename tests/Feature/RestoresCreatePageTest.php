@@ -2307,3 +2307,207 @@ it('renders the backup created_at in the user timezone', function (): void {
 
     $component->assertSee('2026-01-15 12:00');
 });
+
+test('appsInBackup lists only non-archived apps whose data exists in the selected backup\'s snapshot', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => [
+                '/srv/app-a/data',
+                '/srv/other/data',
+            ],
+            'compose_files' => [],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $appB = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Beta',
+        'slug' => 'beta',
+        'name_override' => null,
+        'compose_project' => 'beta',
+        'compose_working_dir' => '/srv/beta',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $appB->id,
+        'host_path' => '/srv/app-a/data',
+        'mount_path' => '/data',
+    ]);
+
+    $appA = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Alpha',
+        'slug' => 'alpha',
+        'name_override' => null,
+        'compose_project' => 'alpha',
+        'compose_working_dir' => '/srv/alpha',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $appA->id,
+        'host_path' => '/srv/app-a/data',
+        'mount_path' => '/data',
+    ]);
+
+    // Archived app with matching data - must be excluded.
+    $archived = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Archived',
+        'slug' => 'archived',
+        'compose_project' => 'archived',
+        'compose_working_dir' => '/srv/archived',
+        'archived_at' => now(),
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $archived->id,
+        'host_path' => '/srv/app-a/data',
+        'mount_path' => '/data',
+    ]);
+
+    // Non-archived app but no data in this snapshot - must be excluded.
+    $empty = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Empty',
+        'slug' => 'empty',
+        'compose_project' => 'empty',
+        'compose_working_dir' => '/srv/empty',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $empty->id,
+        'host_path' => '/srv/not-in-snapshot',
+        'mount_path' => '/data',
+    ]);
+
+    // Empty when no backup is selected.
+    $noBackup = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+    expect($noBackup->get('appsInBackup'))->toBeEmpty();
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id);
+
+    $apps = $component->get('appsInBackup');
+
+    // Ordered by id ascending (deterministic), regardless of creation/name order.
+    $sortedIds = collect([$appA->id, $appB->id])->sort()->values()->all();
+    expect($apps->pluck('id')->all())->toBe($sortedIds);
+
+    // Section renders with displayName and derived path count.
+    $component->assertSee('Apps in this backup')
+        ->assertSee('Alpha')
+        ->assertSee('Beta')
+        ->assertDontSee('Archived')
+        ->assertDontSee('Empty');
+});
+
+test('applyAppSelection fills the browse selection with the resolver\'s derived paths and enters browse mode', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/myapp/data'],
+            'compose_files' => [
+                [
+                    'project' => 'myapp',
+                    'working_dir' => '/srv/myapp',
+                    'files' => ['/srv/myapp/docker-compose.yml'],
+                    'status' => 'ok',
+                ],
+            ],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'My App',
+        'slug' => 'myapp',
+        'compose_project' => 'myapp',
+        'compose_working_dir' => '/srv/myapp',
+        'archived_at' => null,
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => '/srv/myapp/data',
+        'mount_path' => '/data',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('applyAppSelection', $app->id);
+
+    expect($component->get('selectedBrowsePaths'))->toBe([
+        '/srv/myapp/data',
+        '/srv/myapp/docker-compose.yml',
+    ])
+        ->and($component->get('hasBrowseSelection'))->toBeTrue()
+        ->and($component->get('showBrowseModal'))->toBeFalse();
+
+    $component->assertSee('2 paths selected')
+        ->assertSee('Specific files selected via file browser');
+});
+
+test('applyAppSelection refuses an over-cap derived selection with the limit toast and changes nothing', function (): void {
+    config()->set('restore.browse_max_selected', 2);
+
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/myapp/a', '/srv/myapp/b', '/srv/myapp/c'],
+            'compose_files' => [],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'name' => 'Big App',
+        'slug' => 'big-app',
+        'compose_project' => 'big',
+        'compose_working_dir' => '/srv/big',
+        'archived_at' => null,
+    ]);
+    foreach (['/srv/myapp/a', '/srv/myapp/b', '/srv/myapp/c'] as $path) {
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'host_path' => $path,
+            'mount_path' => $path,
+        ]);
+    }
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->set('selectedBrowsePaths', ['/keep/me'])
+        ->call('applyAppSelection', $app->id);
+
+    $component->assertDispatched('toast', text: 'Selection limit of 2 paths reached.', variant: 'error');
+    expect($component->get('selectedBrowsePaths'))->toBe(['/keep/me'])
+        ->and($component->get('hasBrowseSelection'))->toBeTrue();
+});
+
+test('applyAppSelection with an id outside appsInBackup toasts an error and leaves the selection empty', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'snapshot_paths' => ['/srv/myapp/data'],
+            'compose_files' => [],
+            'db_dumps' => [],
+        ],
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->set('backupId', $this->backup->id)
+        ->call('applyAppSelection', 999999);
+
+    $component->assertDispatched('toast', variant: 'error');
+    expect($component->get('selectedBrowsePaths'))->toBe([])
+        ->and($component->get('hasBrowseSelection'))->toBeFalse();
+});

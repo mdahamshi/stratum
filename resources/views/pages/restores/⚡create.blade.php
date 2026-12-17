@@ -12,6 +12,7 @@ use App\Models\Backup;
 use App\Models\Restore;
 use App\Models\Server;
 use App\Services\AuditLogger;
+use App\Services\Restore\AppRestorePathResolver;
 use App\Services\Restore\RestoreRunner;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -34,6 +35,7 @@ new #[Title('Restore')] class extends Component {
     public bool $showBrowseModal = false;
     /** @var list<string> */
     public array $selectedBrowsePaths = [];
+    public ?int $selectedAppId = null;
     public bool $restoreBarDismissed = false;
 
     /**
@@ -81,6 +83,41 @@ new #[Title('Restore')] class extends Component {
         }
 
         return Backup::query()->where('server_id', $this->selectedServer->id)->restorable()->where('status', BackupStatus::COMPLETED)->whereNotNull('snapshot_id')->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))->with('repository.destination')->orderByDesc('id')->get();
+    }
+
+    /**
+     * Non-archived applications on the selected server whose data exists in
+     * the selected backup snapshot, ordered by id ascending.
+     *
+     * @return Collection<int, Application>
+     */
+    #[Computed]
+    public function appsInBackup(): Collection
+    {
+        $backup = $this->selectedBackup;
+        $server = $this->selectedServer;
+
+        if ($backup === null || $server === null) {
+            return collect();
+        }
+
+        $resolver = app(AppRestorePathResolver::class);
+
+        return Application::query()
+            ->where('server_id', $server->id)
+            ->whereNull('archived_at')
+            ->with('storageItems')
+            ->orderBy('id')
+            ->get()
+            ->map(function (Application $app) use ($backup, $resolver): Application {
+                $paths = $resolver->resolve($backup, $app);
+                $app->setAttribute('derived_restore_paths', $paths);
+                $app->setAttribute('derived_restore_paths_count', count($paths));
+
+                return $app;
+            })
+            ->filter(fn (Application $app): bool => (int) $app->getAttribute('derived_restore_paths_count') > 0)
+            ->values();
     }
 
     #[Computed]
@@ -139,12 +176,16 @@ new #[Title('Restore')] class extends Component {
         $this->backupId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
+        $this->selectedBrowsePaths = [];
+        $this->selectedAppId = null;
     }
 
     public function updatedBackupId(): void
     {
         $this->restoreDatabases = $this->backupHasDumps;
         $this->restorePersistent = true;
+        $this->selectedBrowsePaths = [];
+        $this->selectedAppId = null;
     }
 
     public function mount(): void
@@ -458,15 +499,72 @@ new #[Title('Restore')] class extends Component {
         }
 
         $this->selectedBrowsePaths = $paths;
+        $this->selectedAppId = null;
         $this->showBrowseModal = false;
 
         // Applied selection switches the blade into browse mode via hasBrowseSelection;
         // checkboxes keep their values so clearing the selection restores the previous component intent.
     }
 
+    public function applyAppSelection(int $applicationId): void
+    {
+        $server = Server::query()->where('user_id', Auth::id())->where('id', $this->serverId)->first();
+
+        $backup = null;
+        if ($server !== null) {
+            $backup = Backup::query()
+                ->where('server_id', $server->id)
+                ->restorable()
+                ->where('id', $this->backupId)
+                ->where('status', BackupStatus::COMPLETED)
+                ->whereNotNull('snapshot_id')
+                ->whereHas('repository.destination', fn($query) => $query->where('user_id', Auth::id()))
+                ->with('repository.destination')
+                ->first();
+        }
+
+        $this->authorize('view', $server);
+        $this->authorize('view', $backup);
+
+        if ($server === null || $backup === null) {
+            $this->dispatch('toast', text: 'Select a server and a backup to restore', variant: 'error');
+
+            return;
+        }
+
+        $app = $this->appsInBackup->firstWhere('id', $applicationId);
+
+        if (! $app instanceof Application) {
+            $this->dispatch('toast', text: 'Selected app is not available for this backup', variant: 'error');
+
+            return;
+        }
+
+        $derived = app(AppRestorePathResolver::class)->resolve($backup, $app);
+
+        if ($derived === []) {
+            $this->dispatch('toast', text: 'Selected app is not available for this backup', variant: 'error');
+
+            return;
+        }
+
+        $maxSelected = (int) config('restore.browse_max_selected', 50);
+
+        if (count($derived) > $maxSelected) {
+            $this->dispatch('toast', text: "Selection limit of {$maxSelected} paths reached.", variant: 'error');
+
+            return;
+        }
+
+        $this->selectedBrowsePaths = $derived;
+        $this->selectedAppId = $app->id;
+        $this->showBrowseModal = false;
+    }
+
     public function clearBrowseSelection(): void
     {
         $this->selectedBrowsePaths = [];
+        $this->selectedAppId = null;
     }
 
     private function resetWizard(): void
@@ -474,6 +572,7 @@ new #[Title('Restore')] class extends Component {
         $this->showConfirmModal = false;
         $this->showBrowseModal = false;
         $this->selectedBrowsePaths = [];
+        $this->selectedAppId = null;
         $this->backupId = null;
         $this->restoreDatabases = false;
         $this->restorePersistent = true;
@@ -568,6 +667,59 @@ new #[Title('Restore')] class extends Component {
             @if ($this->selectedBackup !== null)
                 <flux:card>
                     <flux:heading size="sm">{{ __('Choose what to restore') }}</flux:heading>
+
+                    @if ($this->appsInBackup->isNotEmpty())
+                        <div class="mt-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-700" data-test="apps-in-backup">
+                            <div class="flex items-center justify-between gap-3">
+                                <div>
+                                    <flux:heading size="xs">{{ __('Apps in this backup') }}</flux:heading>
+                                    <flux:text size="sm" class="text-zinc-500">
+                                        {{ __('Pick an app to fill the restore selection with its backed-up paths.') }}
+                                    </flux:text>
+                                </div>
+                            </div>
+
+                            <div class="mt-3 space-y-2">
+                                @foreach ($this->appsInBackup as $app)
+                                    @php
+                                        $isSelectedApp = $this->selectedAppId === $app->id && $this->hasBrowseSelection;
+                                        $pathCount = (int) $app->getAttribute('derived_restore_paths_count');
+                                    @endphp
+                                    <button
+                                        type="button"
+                                        wire:click="applyAppSelection({{ $app->id }})"
+                                        wire:key="restore-app-{{ $app->id }}"
+                                        data-test="restore-app-{{ $app->id }}"
+                                        @class([
+                                            'flex w-full items-center justify-between gap-4 rounded-lg border px-3 py-2 text-left transition',
+                                            'border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/30' => $isSelectedApp,
+                                            'border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:border-zinc-600 dark:hover:bg-zinc-800/60' => ! $isSelectedApp,
+                                        ])
+                                        aria-pressed="{{ $isSelectedApp ? 'true' : 'false' }}"
+                                    >
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2">
+                                                <span class="truncate font-medium text-zinc-900 dark:text-zinc-100">{{ $app->displayName() }}</span>
+                                                @if ($isSelectedApp)
+                                                    <flux:icon.check-circle variant="mini" class="size-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                                                @endif
+                                            </div>
+                                            <flux:text size="sm" class="text-zinc-500">
+                                                {{ trans_choice(':count path|:count paths', $pathCount, ['count' => $pathCount]) }}
+                                            </flux:text>
+                                        </div>
+                                        <span @class([
+                                            'text-sm font-medium',
+                                            'text-blue-700 dark:text-blue-300' => $isSelectedApp,
+                                            'text-zinc-600 dark:text-zinc-300' => ! $isSelectedApp,
+                                        ])>
+                                            {{ $isSelectedApp ? __('Selected') : __('Use paths') }}
+                                        </span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
 
                     <div class="mt-4 grid gap-3 sm:grid-cols-3">
                         <div class="space-y-3">
