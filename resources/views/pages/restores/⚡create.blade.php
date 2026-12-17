@@ -637,7 +637,6 @@ new #[Title('Restore')] class extends Component {
                 ->whereIn('id', $entry['application_ids'])
                 ->where('server_id', $server->id)
                 ->whereNull('archived_at')
-                ->with('storageItems')
                 ->orderBy('id')
                 ->get()
                 ->all();
