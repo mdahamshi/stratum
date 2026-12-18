@@ -127,19 +127,105 @@ trait ProvidesRestoreArtifacts
             return collect();
         }
 
-        $applications = Application::where('server_id', $serverId)->whereNotNull('image')->whereNotNull('runtime_env')->whereRaw("runtime_env::text != '[]'")->with('storageItems')->get();
+        $applications = Application::where('server_id', $serverId)
+            ->whereNotNull('image')
+            ->whereNotNull('runtime_env')
+            ->whereRaw("runtime_env::text != '[]'")
+            ->with('storageItems')
+            ->get();
 
         return $applications
-            ->filter(function (Application $app) use ($restoredPaths): bool {
-                foreach ($app->storageItems as $storageItem) {
-                    if ($storageItem->host_path !== null && RestoreRelaunchCommandBuilder::pathIsRestored($storageItem->host_path, $restoredPaths)) {
-                        return true;
-                    }
-                }
-
-                return false;
-            })
+            ->filter(fn (Application $app): bool => $this->applicationIsCoveredForRelaunch($app, $restoredPaths))
             ->values();
+    }
+
+    /**
+     * Stack relaunch entries for restored stacks that have at least one covered application.
+     *
+     * @return list<array{project: string, working_dir: string, label: string, command: string, files: list<string>, has_env: bool}>
+     */
+    public function stackRelaunchEntriesFor(Restore $restore): array
+    {
+        if (! $restore->restore_persistent || $restore->target_path === null || $restore->target_path === '') {
+            return [];
+        }
+
+        $restoredPaths = $this->restoredHostPathsFor($restore);
+        $serverId = $restore->server_id ?? $this->selectedServer?->id;
+
+        if ($serverId === null) {
+            return [];
+        }
+
+        $applications = Application::where('server_id', $serverId)
+            ->whereNotNull('image')
+            ->whereNotNull('runtime_env')
+            ->whereRaw("runtime_env::text != '[]'")
+            ->with('storageItems')
+            ->get();
+
+        $coveredApplications = $applications
+            ->filter(fn (Application $app): bool => $this->applicationIsCoveredForRelaunch($app, $restoredPaths));
+
+        if ($coveredApplications->isEmpty()) {
+            return [];
+        }
+
+        $labels = $this->composeProjectLabelsFor($restore);
+        $builder = app(RestoreRelaunchCommandBuilder::class);
+        $entries = [];
+
+        foreach (app(ComposeBundleBuilder::class)->coveredComposeEntries($restore) as $entry) {
+            $project = (string) $entry['project'];
+            $workingDir = (string) $entry['working_dir'];
+            $files = array_values(array_filter($entry['files'] ?? [], fn (mixed $file): bool => is_string($file)));
+            $hasEnv = (bool) $entry['has_env'];
+
+            $hasCoveredApplication = $coveredApplications->contains(function (Application $app) use ($project, $workingDir): bool {
+                $appProject = (string) ($app->compose_project ?? '');
+                $appWorkingDir = (string) ($app->compose_working_dir ?? '');
+
+                return $appProject === $project && $appWorkingDir === $workingDir;
+            });
+
+            if (! $hasCoveredApplication) {
+                continue;
+            }
+
+            $entries[] = [
+                'project' => $project,
+                'working_dir' => $workingDir,
+                'label' => $labels[$project] ?? 'unknown-compose-project',
+                'command' => $builder->buildStackCommand($project, $files, $hasEnv),
+                'files' => $files,
+                'has_env' => $hasEnv,
+            ];
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @param  list<string>  $restoredPaths
+     */
+    private function applicationIsCoveredForRelaunch(Application $app, array $restoredPaths): bool
+    {
+        if ($app->image === null) {
+            return false;
+        }
+
+        $runtimeEnv = $app->runtime_env;
+        if (! is_array($runtimeEnv) || $runtimeEnv === []) {
+            return false;
+        }
+
+        foreach ($app->storageItems as $storageItem) {
+            if ($storageItem->host_path !== null && RestoreRelaunchCommandBuilder::pathIsRestored($storageItem->host_path, $restoredPaths)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function downloadCompose(int $restoreId, string $project, string $filename): StreamedResponse

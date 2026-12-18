@@ -217,6 +217,21 @@ test('pathIsRestored boundary helper and mount filter with restored roots bounda
     expect(substr_count($command, '/target/target/'))->toBe(0);
 });
 
+test('builds a stack compose command with files and env file', function (): void {
+    expect($this->builder->buildStackCommand('abc123def456', ['docker-compose.yml'], true))
+        ->toBe("docker compose -p abc123def456-restored -f 'docker-compose.yml' --env-file '.env' up -d");
+});
+
+test('builds a stack compose command without env file and preserves file order', function (): void {
+    expect($this->builder->buildStackCommand('p', ['docker-compose.yml', 'docker-compose.override.yml'], false))
+        ->toBe("docker compose -p p-restored -f 'docker-compose.yml' -f 'docker-compose.override.yml' up -d");
+});
+
+test('stack command with no files keeps only the env file flag', function (): void {
+    expect($this->builder->buildStackCommand('p', [], true))
+        ->toBe("docker compose -p p-restored --env-file '.env' up -d");
+});
+
 test('build: empty restoredPaths produces no -v flags at all', function (): void {
     $application = new Application([
         'slug' => 'my-app',

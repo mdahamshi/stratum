@@ -89,4 +89,24 @@ final class RestoreRelaunchCommandBuilder
             .$mountFlags
             .' '.ShellQuote::quote($image);
     }
+
+    /**
+     * Build a docker compose command for relaunching a restored stack.
+     *
+     * @param  list<string>  $files
+     */
+    public function buildStackCommand(string $project, array $files, bool $hasEnv): string
+    {
+        $command = 'docker compose -p '.$project.'-restored';
+
+        foreach ($files as $file) {
+            $command .= ' -f '.ShellQuote::quote($file);
+        }
+
+        if ($hasEnv) {
+            $command .= ' --env-file '.ShellQuote::quote('.env');
+        }
+
+        return $command.' up -d';
+    }
 }

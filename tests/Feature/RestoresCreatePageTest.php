@@ -21,6 +21,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Services\Backup\ResticRepository;
 use App\Services\Restore\ComposeBundleBuilder;
+use App\Support\RestoreRelaunchCommandBuilder;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -2756,4 +2757,107 @@ test('an unknown handle toasts an error and manual browse selection clears picke
     expect($component->get('pickedStackHandles'))->toBe([])
         ->and($component->get('selectedBrowsePaths'))->toBe(['/manual/path'])
         ->and($component->get('hasBrowseSelection'))->toBeTrue();
+});
+
+test('stackRelaunchEntriesFor returns one entry per covered stack with label, command, files', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [[
+                'project' => 'proj1',
+                'working_dir' => '/w',
+                'files' => ['/w/docker-compose.yml', '/w/.env'],
+                'status' => 'ok',
+            ]],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/5/12',
+        'restore_persistent' => true,
+        'include_paths' => [app(ComposeBundleBuilder::class)->composeStagingDir($this->backup)],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'proj1',
+        'compose_working_dir' => '/w',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['X=1'],
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => app(ComposeBundleBuilder::class)->composeStagingDir($this->backup),
+        'mount_path' => '/data',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $entries = $component->instance()->stackRelaunchEntriesFor($restore);
+
+    expect($entries)->toHaveCount(1);
+
+    $entry = $entries[0];
+    $expectedLabel = $component->instance()->composeProjectLabelsFor($restore)['proj1'] ?? 'unknown-compose-project';
+
+    expect($entry['project'])->toBe('proj1')
+        ->and($entry['files'])->toBe(['docker-compose.yml'])
+        ->and($entry['has_env'])->toBeTrue()
+        ->and($entry['command'])->toBe(app(RestoreRelaunchCommandBuilder::class)->buildStackCommand('proj1', ['docker-compose.yml'], true))
+        ->and($entry['label'])->toBe($expectedLabel);
+});
+
+test('stackRelaunchEntriesFor excludes stacks with no covered application and non-restore_persistent restores', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [[
+                'project' => 'proj1',
+                'working_dir' => '/w',
+                'files' => ['/w/docker-compose.yml'],
+                'status' => 'ok',
+            ]],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/5/12',
+        'restore_persistent' => true,
+        'include_paths' => [app(ComposeBundleBuilder::class)->composeStagingDir($this->backup)],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'compose_project' => 'proj1',
+        'compose_working_dir' => '/w',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['X=1'],
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => null,
+        'mount_path' => '/data',
+    ]);
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    expect($component->instance()->stackRelaunchEntriesFor($restore))->toBe([]);
+
+    $nonPersistent = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/5/13',
+        'restore_persistent' => false,
+    ]);
+
+    expect($component->instance()->stackRelaunchEntriesFor($nonPersistent))->toBe([]);
 });
