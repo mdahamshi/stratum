@@ -1303,3 +1303,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-17 task-1275 Restore wizard: one resolvedBackupContext() helper replaces the triplicated server+backup lookup
 - 2026-12-17 task-1276 Drop the dead storageItems eager-load from the restore wizard's appsInBackup
 - 2026-12-18 task-1281 Drop the dead storageItems eager-load from the restore picker's per-pick re-fetch
+- 2026-12-18 task-1282 RestoreComposeRewriter side-by-side protocol: named-volume remap, container_name alias, isolated network

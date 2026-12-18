@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\Restore\RestoreComposeRewriter;
+use Symfony\Component\Yaml\Yaml;
 
 it('rewrites bind-mount source equal to known host_path', function (): void {
     $yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - /data/app:/var/www\n    environment:\n      FOO: bar\n    ports:\n      - '80:80'\n    networks:\n      - webnet\n";
@@ -9,15 +10,14 @@ it('rewrites bind-mount source equal to known host_path', function (): void {
     expect($out)->toContain('/restore/target/data/app:/var/www');
     expect($out)->toContain('FOO: bar');
     expect($out)->toContain("'80:80'");
-    expect($out)->toContain('webnet');
+    expect($out)->toContain('stratum-restore');
 });
 
-it('leaves named volumes untouched', function (): void {
+it('rewrites named-volume short entries to restored-tree volume binds', function (): void {
     $yaml = "services:\n  web:\n    volumes:\n      - dbdata:/var/lib/mysql\n";
     $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
     $out = $rewriter->rewrite($yaml);
-    expect($out)->toContain('dbdata:/var/lib/mysql');
-    expect($out)->not->toContain('/restore/target');
+    expect($out)->toContain('/restore/target/var/lib/docker/volumes/dbdata/_data:/var/lib/mysql');
 });
 
 it('handles long syntax bind mounts', function (): void {
@@ -145,4 +145,75 @@ it('appends an unmatched-env warning for scalar and object forms', function (): 
     expect($warnings2)->toBe([
         'env_file /data/coolify/source/unmatched.env was not staged into the bundle; the restored stack will not start until you provide it beside the compose file',
     ]);
+});
+
+it('remaps named volumes in long syntax (type volume and absent type)', function (): void {
+    $yaml = <<<'YAML'
+services:
+  db:
+    image: postgres
+    volumes:
+      - type: volume
+        source: dbdata
+        target: /var/lib/mysql
+  cache:
+    image: redis
+    volumes:
+      - source: cachedata
+        target: /data
+YAML;
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    $parsed = Yaml::parse($out, Yaml::PARSE_CUSTOM_TAGS);
+    expect($parsed['services']['db']['volumes'][0]['source'])->toBe('/restore/target/var/lib/docker/volumes/dbdata/_data');
+    expect($parsed['services']['db']['volumes'][0]['target'])->toBe('/var/lib/mysql');
+    expect($parsed['services']['db']['volumes'][0]['type'])->toBe('volume');
+    expect($parsed['services']['cache']['volumes'][0]['source'])->toBe('/restore/target/var/lib/docker/volumes/cachedata/_data');
+    expect($parsed['services']['cache']['volumes'][0]['target'])->toBe('/data');
+});
+
+it('strips container_name and re-exposes it as a stratum-restore alias', function (): void {
+    $yaml = <<<'YAML'
+services:
+  db:
+    image: postgres
+    container_name: my-db
+YAML;
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    $parsed = Yaml::parse($out, Yaml::PARSE_CUSTOM_TAGS);
+    expect($parsed['services']['db'])->not->toHaveKey('container_name');
+    expect($parsed['services']['db']['networks'])->toBe([
+        'stratum-restore' => ['aliases' => ['my-db']],
+    ]);
+});
+
+it('services without container_name join stratum-restore plainly', function (): void {
+    $yaml = <<<'YAML'
+services:
+  web:
+    image: nginx
+YAML;
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    $parsed = Yaml::parse($out, Yaml::PARSE_CUSTOM_TAGS);
+    expect($parsed['services']['web']['networks'])->toBe(['stratum-restore']);
+});
+
+it('isolates networks: top-level networks replaced with stratum-restore => null and service network refs removed', function (): void {
+    $yaml = <<<'YAML'
+services:
+  web:
+    image: nginx
+    networks:
+      - webnet
+networks:
+  webnet:
+    driver: bridge
+YAML;
+    $rewriter = new RestoreComposeRewriter('/restore/target', ['/data/app']);
+    $out = $rewriter->rewrite($yaml);
+    $parsed = Yaml::parse($out, Yaml::PARSE_CUSTOM_TAGS);
+    expect($parsed['networks'])->toBe(['stratum-restore' => null]);
+    expect($parsed['services']['web']['networks'])->toBe(['stratum-restore']);
 });

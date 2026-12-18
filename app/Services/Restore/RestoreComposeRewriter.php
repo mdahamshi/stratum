@@ -8,16 +8,38 @@ use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
- * Rewrites compose file bind sources for restore.
+ * Rewrites a restore compose file for a side-by-side relaunch against the
+ * restored tree, never touching live data.
  *
- * Volume bind sources are rewritten against the restored target path. Service-level
- * env_file entries are also resolved against the files staged into the bundle:
- * relative entries pass through untouched; an absolute entry whose basename is in
- * the staged basename set is rewritten to './<basename>'; an absolute entry with
- * no staged match stays untouched in the restore artifact path and records a
- * warning. The env_file shape-dispatch and basename-match core is shared via
- * App\Services\Shared\EnvFileEntryResolver (deploy/verification terminals
- * live in DeployComposeRewriter).
+ * - Bind-source remap: absolute bind-mount sources that equal or fall under a
+ *   known restored host path are rewritten to {targetPath}/{hostPath...}
+ *   (longest-first, exact-or-under boundary) via prefixHostPath().
+ * - Named-volume remap: named-volume sources (short syntax `name:target[:mode]`
+ *   where parts[0] contains no '/' and does not start with '.'; long syntax with
+ *   a non-empty source not starting with '/' whose type is 'volume' or absent)
+ *   are rewritten to {targetPath}/var/lib/docker/volumes/{name}/_data so the
+ *   restored tree is mounted instead of the live Docker volume. A volume that
+ *   was not restored mounts an empty directory Docker creates — never the live
+ *   volume. Relative sources starting with '.', absolute bind sources, and
+ *   single-part entries are left on their existing treatment.
+ * - container_name alias: each service's container_name (non-empty string) is
+ *   captured then removed; the service is forced onto the declared
+ *   `stratum-restore` network with that name as an alias so runtime env entries
+ *   addressing the old container name still resolve inside the isolated stack.
+ *   Services without a container_name join `stratum-restore` plainly.
+ * - Network isolation: the top-level networks section is replaced with
+ *   `['stratum-restore' => null]` (default driver, project-scoped real name
+ *   `{project}-restored_stratum-restore`) so restored stacks never collide and no
+ *   live/external network is joined. No internal flag, no labels.
+ * - env_file: service-level env_file entries are resolved against the files
+ *   staged into the bundle. Relative entries pass through untouched; an absolute
+ *   entry whose basename is in the staged basename set is rewritten to
+ *   './<basename>'; an absolute entry with no staged match stays untouched in the
+ *   restore artifact path and records a warning. Shape-dispatch and basename-match
+ *   live in App\Services\Shared\EnvFileEntryResolver.
+ * - Top-level volumes declarations are left as-is (unreferenced after remap).
+ * - Parse/dump failures return the input unchanged; !reset custom tags are
+ *   preserved; non-array or services-less documents are unchanged.
  */
 class RestoreComposeRewriter
 {
@@ -33,12 +55,6 @@ class RestoreComposeRewriter
 
     /**
      * Rewrite the compose YAML for restore.
-     *
-     * Volume bind sources are rewritten against the restored target path. Service-level
-     * env_file entries are resolved against the staged bundle: relative entries pass
-     * through untouched; an absolute entry whose basename matches a staged basename
-     * is rewritten to './<basename>'; an absolute entry with no staged match stays
-     * untouched in the restore artifact path and records a warning in $warnings.
      *
      * @param  array<int, string>  $warnings  Collected per-entry warnings (by reference)
      *
@@ -60,22 +76,40 @@ class RestoreComposeRewriter
             if (! is_array($service)) {
                 continue;
             }
+
+            // Capture container_name before stripping it so it can be re-exposed
+            // as a per-network DNS alias on the isolated restore network.
+            $containerName = (isset($service['container_name']) && is_string($service['container_name']) && $service['container_name'] !== '')
+                ? $service['container_name']
+                : null;
+            unset($data['services'][$name]['container_name']);
+
             if (isset($service['volumes']) && is_array($service['volumes'])) {
                 foreach ($service['volumes'] as $i => $volume) {
                     if (is_string($volume)) {
                         // short syntax: "src:dst:mode"
                         $parts = explode(':', $volume, 3);
-                        if (count($parts) >= 2 && ($prefix = $this->prefixHostPath($parts[0], $hostPaths)) !== false) {
-                            $parts[0] = $prefix;
-                            $data['services'][$name]['volumes'][$i] = implode(':', $parts);
+                        if (count($parts) >= 2) {
+                            $source = $parts[0];
+                            if (($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
+                                $parts[0] = $prefix;
+                                $data['services'][$name]['volumes'][$i] = implode(':', $parts);
+                            } elseif ($this->isNamedVolumeShortSource($source)) {
+                                $parts[0] = $this->namedVolumeRestorePath($source);
+                                $data['services'][$name]['volumes'][$i] = implode(':', $parts);
+                            }
                         }
 
                         continue;
                     }
-                    if (is_array($volume) && isset($volume['type']) && $volume['type'] === 'bind') {
+                    if (is_array($volume)) {
                         $source = $volume['source'] ?? null;
-                        if (is_string($source) && ($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
+                        $type = $volume['type'] ?? null;
+
+                        if (is_string($source) && $type === 'bind' && ($prefix = $this->prefixHostPath($source, $hostPaths)) !== false) {
                             $data['services'][$name]['volumes'][$i]['source'] = $prefix;
+                        } elseif ($this->isNamedVolumeLongEntry($source, $type)) {
+                            $data['services'][$name]['volumes'][$i]['source'] = $this->namedVolumeRestorePath($source);
                         }
                     }
                 }
@@ -97,7 +131,17 @@ class RestoreComposeRewriter
                 );
                 // Unknown top-level shape: leave untouched (handled by shared).
             }
+
+            // Force every service onto the isolated restore network.
+            if ($containerName !== null) {
+                $data['services'][$name]['networks'] = ['stratum-restore' => ['aliases' => [$containerName]]];
+            } else {
+                $data['services'][$name]['networks'] = ['stratum-restore'];
+            }
         }
+
+        // Replace top-level networks with the single isolated restore network.
+        $data['networks'] = ['stratum-restore' => null];
 
         try {
             return Yaml::dump($data, 4, 2);
@@ -127,6 +171,33 @@ class RestoreComposeRewriter
         }
 
         return false;
+    }
+
+    private function isNamedVolumeShortSource(string $source): bool
+    {
+        return $source !== ''
+            && ! str_starts_with($source, '/')
+            && ! str_starts_with($source, '.')
+            && ! str_contains($source, '/');
+    }
+
+    private function isNamedVolumeLongEntry(mixed $source, mixed $type): bool
+    {
+        if (! is_string($source) || $source === '' || str_starts_with($source, '/')) {
+            return false;
+        }
+
+        if ($type !== null && $type !== 'volume') {
+            return false;
+        }
+
+        // A relative path-like source (starts with '.') is not a named volume.
+        return ! str_starts_with($source, '.');
+    }
+
+    private function namedVolumeRestorePath(string $name): string
+    {
+        return rtrim($this->targetPath, '/').'/var/lib/docker/volumes/'.$name.'/_data';
     }
 
     /**
