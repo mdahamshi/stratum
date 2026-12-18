@@ -5,13 +5,13 @@
         $stackEntries = is_array($stackEntries) ? $stackEntries : [];
         $isCoveredByStack = function ($app) use ($stackEntries): bool {
             $appProject = (string) ($app->compose_project ?? '');
-            $appWorkingDir = (string) ($app->compose_working_dir ?? '');
+            $appWorkingDir = is_string($app->compose_working_dir) ? $app->compose_working_dir : null;
 
             foreach ($stackEntries as $entry) {
                 $project = (string) ($entry['project'] ?? '');
-                $workingDir = (string) ($entry['working_dir'] ?? '');
+                $workingDir = is_string($entry['working_dir'] ?? null) ? $entry['working_dir'] : null;
 
-                if ($appProject === $project && $appWorkingDir === $workingDir) {
+                if (\App\Models\ComposeStack::keyFor($appProject, $appWorkingDir) === \App\Models\ComposeStack::keyFor($project, $workingDir)) {
                     return true;
                 }
             }

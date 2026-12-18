@@ -4,6 +4,7 @@ namespace App\Livewire\Concerns;
 
 use App\Enums\RestoreStatus;
 use App\Models\Application;
+use App\Models\ComposeStack;
 use App\Models\Restore;
 use App\Services\Restore\ComposeBundleBuilder;
 use App\Services\StorageDiscovery\ApplicationNaming;
@@ -17,6 +18,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 trait ProvidesRestoreArtifacts
 {
+    /**
+     * @var array{paths: list<string>, apps: Collection<int, Application>}|null
+     */
+    private ?array $relaunchDataContext = null;
+
+    private ?int $relaunchDataContextRestoreId = null;
+
     public function composeArtifactsFor(Restore $restore): array
     {
         return app(ComposeBundleBuilder::class)->coveredComposeEntries($restore);
@@ -115,16 +123,35 @@ trait ProvidesRestoreArtifacts
      */
     public function relaunchApplicationsFor(Restore $restore): Collection
     {
+        return $this->relaunchDataContextFor($restore)['apps'];
+    }
+
+    /**
+     * @return array{paths: list<string>, apps: Collection<int, Application>}
+     */
+    private function relaunchDataContextFor(Restore $restore): array
+    {
+        $restoreId = $restore->getKey();
+
+        if ($this->relaunchDataContext !== null && $this->relaunchDataContextRestoreId === $restoreId) {
+            return $this->relaunchDataContext;
+        }
+
         if (! $restore->restore_persistent) {
-            return collect();
+            $this->relaunchDataContext = ['paths' => [], 'apps' => collect()];
+            $this->relaunchDataContextRestoreId = $restoreId;
+
+            return $this->relaunchDataContext;
         }
 
         $restoredPaths = $this->restoredHostPathsFor($restore);
-
         $serverId = $restore->server_id ?? $this->selectedServer?->id;
 
         if ($serverId === null) {
-            return collect();
+            $this->relaunchDataContext = ['paths' => $restoredPaths, 'apps' => collect()];
+            $this->relaunchDataContextRestoreId = $restoreId;
+
+            return $this->relaunchDataContext;
         }
 
         $applications = Application::where('server_id', $serverId)
@@ -134,9 +161,17 @@ trait ProvidesRestoreArtifacts
             ->with('storageItems')
             ->get();
 
-        return $applications
+        $coveredApplications = $applications
             ->filter(fn (Application $app): bool => $this->applicationIsCoveredForRelaunch($app, $restoredPaths))
             ->values();
+
+        $this->relaunchDataContext = [
+            'paths' => $restoredPaths,
+            'apps' => $coveredApplications,
+        ];
+        $this->relaunchDataContextRestoreId = $restoreId;
+
+        return $this->relaunchDataContext;
     }
 
     /**
@@ -150,22 +185,7 @@ trait ProvidesRestoreArtifacts
             return [];
         }
 
-        $restoredPaths = $this->restoredHostPathsFor($restore);
-        $serverId = $restore->server_id ?? $this->selectedServer?->id;
-
-        if ($serverId === null) {
-            return [];
-        }
-
-        $applications = Application::where('server_id', $serverId)
-            ->whereNotNull('image')
-            ->whereNotNull('runtime_env')
-            ->whereRaw("runtime_env::text != '[]'")
-            ->with('storageItems')
-            ->get();
-
-        $coveredApplications = $applications
-            ->filter(fn (Application $app): bool => $this->applicationIsCoveredForRelaunch($app, $restoredPaths));
+        $coveredApplications = $this->relaunchDataContextFor($restore)['apps'];
 
         if ($coveredApplications->isEmpty()) {
             return [];
@@ -182,10 +202,8 @@ trait ProvidesRestoreArtifacts
             $hasEnv = (bool) $entry['has_env'];
 
             $hasCoveredApplication = $coveredApplications->contains(function (Application $app) use ($project, $workingDir): bool {
-                $appProject = (string) ($app->compose_project ?? '');
-                $appWorkingDir = (string) ($app->compose_working_dir ?? '');
-
-                return $appProject === $project && $appWorkingDir === $workingDir;
+                return ComposeStack::keyFor((string) ($app->compose_project ?? ''), $app->compose_working_dir)
+                    === ComposeStack::keyFor($project, $workingDir);
             });
 
             if (! $hasCoveredApplication) {
