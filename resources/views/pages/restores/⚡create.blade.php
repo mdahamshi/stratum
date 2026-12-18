@@ -1000,7 +1000,7 @@ new #[Title('Restore')] class extends Component {
                             </div>
 
                             @if ($showRelaunchCommand)
-                                <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" />
+                                <x-restore.relaunch-commands :restore="$restore" :applications="$this->relaunchApplicationsFor($restore)" :restored-paths="$this->restoredHostPathsFor($restore)" :stack-entries="$this->stackRelaunchEntriesFor($restore)" />
                             @endif
                         @endif
                     @empty

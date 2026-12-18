@@ -24,7 +24,7 @@
             @if ($deployAfterRestore)
                 {{ __('Named docker volumes are remapped, database dumps are imported, and data is moved to the deploy root.') }}
             @else
-                {{ __('Named docker volumes are left as-is and need manual handling.') }}
+                {{ __('Compose files are rewritten against the restored tree — bind and named volumes mount from the restored copy; volumes that were not restored mount empty. Relaunching is manual — no automatic deploy.') }}
             @endif
         </flux:text>
     </div>

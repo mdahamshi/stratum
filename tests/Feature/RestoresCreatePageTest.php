@@ -1492,7 +1492,7 @@ test('COMPLETED restore row renders Download compose as Flux ghost button with d
         ->assertSee('bg-transparent', escape: false);
 
     // The hint text should still render beside the button, unmodified
-    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+    $component->assertSee('Compose files are rewritten against the restored tree — bind and named volumes mount from the restored copy; volumes that were not restored mount empty. Relaunching is manual — no automatic deploy.');
 
     Restore::where('status', RestoreStatus::COMPLETED)->delete();
     $failedRestore = Restore::factory()->create([
@@ -1693,7 +1693,7 @@ test('COMPLETED migration restore with zero project deployments renders target_p
         ->assertSee('data-test="copy-relaunch-command"', escape: false);
 
     // Should show the "manual compose" wording
-    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+    $component->assertSee('Compose files are rewritten against the restored tree — bind and named volumes mount from the restored copy; volumes that were not restored mount empty. Relaunching is manual — no automatic deploy.');
 });
 
 /**
@@ -1756,7 +1756,7 @@ test('COMPLETED same-host restore keeps current rendering target_path relaunch m
         ->assertSee('data-test="copy-relaunch-command"', escape: false);
 
     // Should show the "manual compose" wording
-    $component->assertSee('Named docker volumes are left as-is and need manual handling.');
+    $component->assertSee('Compose files are rewritten against the restored tree — bind and named volumes mount from the restored copy; volumes that were not restored mount empty. Relaunching is manual — no automatic deploy.');
 });
 
 /**
@@ -2860,4 +2860,166 @@ test('stackRelaunchEntriesFor excludes stacks with no covered application and no
     ]);
 
     expect($component->instance()->stackRelaunchEntriesFor($nonPersistent))->toBe([]);
+});
+
+test('stack relaunch renders one compose command per covered stack and hides that stack’s per-app commands', function (): void {
+    $stagingDir = app(ComposeBundleBuilder::class)->composeStagingDir($this->backup);
+
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [[
+                'project' => 'proj1',
+                'working_dir' => '/w',
+                'files' => ['/w/docker-compose.yml', '/w/.env'],
+                'status' => 'ok',
+            ]],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => [$stagingDir],
+    ]);
+
+    foreach (['stack-one', 'stack-two'] as $slug) {
+        $app = Application::factory()->create([
+            'server_id' => $this->server->id,
+            'slug' => $slug,
+            'name' => $slug,
+            'compose_project' => 'proj1',
+            'compose_working_dir' => '/w',
+            'image' => 'nginx:latest',
+            'runtime_env' => ['X=1'],
+        ]);
+        StorageItem::factory()->create([
+            'server_id' => $this->server->id,
+            'application_id' => $app->id,
+            'host_path' => $stagingDir.'/'.$slug,
+            'mount_path' => '/data',
+        ]);
+    }
+
+    $component = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id);
+
+    $html = $component->html();
+
+    expect(substr_count($html, 'data-test="copy-stack-relaunch-command"'))->toBe(1)
+        ->and($html)->not->toContain('docker run -d --name')
+        ->toContain('Download the compose files below into one directory on the server, then run this command from that directory.')
+        ->toContain('docker compose -p proj1-restored');
+});
+
+test('standalone app keeps its per-app docker run alongside a covered stack', function (): void {
+    $stagingDir = app(ComposeBundleBuilder::class)->composeStagingDir($this->backup);
+
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [[
+                'project' => 'proj1',
+                'working_dir' => '/w',
+                'files' => ['/w/docker-compose.yml', '/w/.env'],
+                'status' => 'ok',
+            ]],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => [$stagingDir, '/data/standalone'],
+    ]);
+
+    $stackApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'stack-app',
+        'name' => 'Stack App',
+        'compose_project' => 'proj1',
+        'compose_working_dir' => '/w',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['X=1'],
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $stackApp->id,
+        'host_path' => $stagingDir.'/stack',
+        'mount_path' => '/data',
+    ]);
+
+    $standaloneApp = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'standalone',
+        'name' => 'Standalone',
+        'compose_project' => null,
+        'compose_working_dir' => null,
+        'image' => 'nginx:latest',
+        'runtime_env' => ['X=1'],
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $standaloneApp->id,
+        'host_path' => '/data/standalone',
+        'mount_path' => '/data',
+    ]);
+
+    $html = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->html();
+
+    expect(substr_count($html, 'data-test="copy-stack-relaunch-command"'))->toBe(1)
+        ->and(substr_count($html, 'data-test="copy-relaunch-command"'))->toBe(1)
+        ->and($html)->toContain('docker run -d --name standalone-restored');
+});
+
+test('stack member without a covered compose bundle keeps its per-app docker run', function (): void {
+    $this->backup->update([
+        'manifest' => [
+            'compose_files' => [[
+                'project' => 'proj1',
+                'working_dir' => '/w',
+                'files' => ['/w/docker-compose.yml', '/w/.env'],
+                'status' => 'ok',
+            ]],
+        ],
+    ]);
+
+    $restore = Restore::factory()->create([
+        'server_id' => $this->server->id,
+        'backup_id' => $this->backup->id,
+        'status' => RestoreStatus::COMPLETED,
+        'target_path' => '/var/tmp/stratum/restores/1/1/1',
+        'restore_persistent' => true,
+        'include_paths' => ['/data/stack'],
+    ]);
+
+    $app = Application::factory()->create([
+        'server_id' => $this->server->id,
+        'slug' => 'stack-app',
+        'name' => 'Stack App',
+        'compose_project' => 'proj1',
+        'compose_working_dir' => '/w',
+        'image' => 'nginx:latest',
+        'runtime_env' => ['X=1'],
+    ]);
+    StorageItem::factory()->create([
+        'server_id' => $this->server->id,
+        'application_id' => $app->id,
+        'host_path' => '/data/stack',
+        'mount_path' => '/data',
+    ]);
+
+    $html = Livewire::test('pages::restores.create')
+        ->set('serverId', $this->server->id)
+        ->html();
+
+    expect(substr_count($html, 'data-test="copy-stack-relaunch-command"'))->toBe(0)
+        ->and(substr_count($html, 'data-test="copy-relaunch-command"'))->toBe(1)
+        ->and($html)->toContain('docker run -d --name stack-app-restored');
 });

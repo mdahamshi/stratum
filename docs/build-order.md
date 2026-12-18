@@ -1305,3 +1305,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-18 task-1281 Drop the dead storageItems eager-load from the restore picker's per-pick re-fetch
 - 2026-12-18 task-1282 RestoreComposeRewriter side-by-side protocol: named-volume remap, container_name alias, isolated network
 - 2026-12-18 task-1283 Stack relaunch command: buildStackCommand + stackRelaunchEntriesFor (covered-stack data seam)
+- 2026-12-18 task-1284 Render the stack relaunch command and retire per-app docker run for covered stacks
