@@ -33,7 +33,17 @@ Instead of a component preset you can restore exactly the paths you choose, via 
 
 A FAILED run never leaves its partial tree behind: `RestoreRunner`'s teardown removes the target tree (`App\Services\Restore\RestoreTreeRetention`), because a partial copy of a whole snapshot can never be delivered (`docs/backup-model.md:227`). A COMPLETED run keeps its target — that tree is the delivered data.
 
-Downloads resolve `env_file` references against the staged bundle — an absolute ref whose basename is staged becomes relative (`./<basename>`) — and bundle warnings (duplicate `.env` ignored, unmatched absolute `env_file`) surface under the project's download links (`app/Services/Restore/ComposeBundleBuilder.php:234-332`). A path-selected restore's compose artifacts panel and downloads cover exactly the projects whose compose files it selected (per-project coverage) via `ComposeBundleBuilder::coveredComposeEntries()` (`app/Services/Restore/ComposeBundleBuilder.php:106`).
+Downloads resolve `env_file` references against the staged bundle — an absolute ref whose basename is staged becomes relative (`./<basename>`) — and bundle warnings (duplicate `.env` ignored, unmatched absolute `env_file`) surface under the project's download links (`app/Services/Restore/ComposeBundleBuilder.php:234-332`). A path-selected restore's compose artifacts panel and downloads cover exactly the projects whose compose files it selected (per-project coverage) via `ComposeBundleBuilder::coveredComposeEntries()` (`app/Services/Restore/ComposeBundleBuilder.php:106`). The downloaded files are rewritten against the restored tree for a side-by-side relaunch — see [Relaunch a restored stack](#relaunch-a-restored-stack). Stacks and containers without covered compose files keep the per-app `docker run` command as fallback.
+
+## Relaunch a restored stack
+
+A COMPLETED persistent restore surfaces relaunch artifacts: for every stack whose compose files were covered by `ComposeBundleBuilder::coveredComposeEntries()` (`app/Services/Restore/ComposeBundleBuilder.php:106`), `RestoreRelaunchCommandBuilder::buildStackCommand()` (`app/Support/RestoreRelaunchCommandBuilder.php:98`) assembles one `docker compose -p {project}-restored … up -d` command per restored stack, one per covered compose project.
+
+The downloads serve compose files rewritten against the restored tree via `RestoreComposeRewriter` (`app/Services/Restore/RestoreComposeRewriter.php:44`): bind sources are remapped to the restored tree, named volumes are remapped to `{targetPath}/var/lib/docker/volumes/{name}/_data` (unrestored volumes mount empty), each service's `container_name` is re-exposed as a DNS alias on the isolated `stratum-restore` network (no live/external network is joined), and the top-level `networks` section is replaced with `['stratum-restore' => null]`.
+
+The side-by-side guarantee is preserved: volumes that were not restored mount empty; restores are never in-place (architecture rule 9, `docs/backup-model.md:217`); the original live data is untouched.
+
+Stacks and containers without covered compose files keep the per-app `docker run` command as fallback. The UI cites the Relaunch command section component (`resources/views/components/restore/relaunch-commands.blade.php:29-50`) rendered in two places: `resources/views/pages/restores/⚡create.blade.php:1003` and `resources/views/pages/servers/⚡migrate.blade.php:1897`.
 
 The only retention window, `restore.scratch_failed_retention_days` (default 7, `config/restore.php:32`), applies to a failed **verified restore test**'s scratch tree, kept for inspection and reaped by `ScratchRetentionSweeper`. It never keeps a failed restore's target.
 
