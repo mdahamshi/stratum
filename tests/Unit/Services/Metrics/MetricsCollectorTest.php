@@ -15,6 +15,7 @@ use App\Models\StorageItem;
 use App\Models\User;
 use App\Models\VerificationRun;
 use App\Services\Metrics\MetricsCollector;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -340,6 +341,9 @@ it('returns null avg_rto_seconds when no PASSED runs with rto_seconds', function
 });
 
 it('calculates first_backup_seconds from server creation to first completed backup', function (): void {
+    $base = Carbon::parse('2026-01-15 12:00:00');
+
+    Carbon::setTestNow($base);
     $server = Server::factory()->create([
         'user_id' => $this->user->id,
         'connection_status' => 'connected',
@@ -363,6 +367,8 @@ it('calculates first_backup_seconds from server creation to first completed back
     // 2 hours = 7200 seconds, first backup at 1 hour ago = 3600 seconds after creation
     // So 7200 - 3600 = 3600 seconds
     expect($metrics['first_backup_seconds'])->toBe(3600);
+
+    Carbon::setTestNow();
 });
 
 it('returns null first_backup_seconds when no completed backup exists', function (): void {

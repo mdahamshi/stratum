@@ -1308,3 +1308,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-18 task-1284 Render the stack relaunch command and retire per-app docker run for covered stacks
 - 2026-12-18 task-1285 Document the stack relaunch on site/using/restore.md
 - 2026-12-18 task-1286 Route stack matching through ComposeStack::keyFor and share the covered-applications context
+- 2026-12-18 task-1287 Freeze time in the MetricsCollectorTest first-backup delta test
