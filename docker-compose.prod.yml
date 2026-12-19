@@ -2,7 +2,7 @@
 #
 # This file differs from docker-compose.yml ONLY in image acquisition:
 # - docker-compose.yml (dev): build stanzas, local stratum:latest tag
-# - docker-compose.prod.yml (prod): ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}, NO build key
+# - docker-compose.prod.yml (prod): ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}, NO build key
 #
 # The dev file is the source of truth for the environment variable list (x-app-environment
 # anchor). This file copies that anchor verbatim; two files by design, no YAML include.
@@ -11,9 +11,7 @@
 # stores them across redeploys. ${VAR:-default} values mirror .env.example.
 # Local docker-stack runs carry local values in the .env SERVICE_* lines.
 #
-# Operator promote: Jenkins pushes :latest + :<short-sha> to GHCR; operator sets
-# STRATUM_TAG to the short SHA of the audited build in Coolify env vars; webhook pulls
-# and swaps. Rollback: set STRATUM_TAG to the previous SHA.
+# Operator promote: the GitHub Actions docker workflow (.github/workflows/docker.yml) builds and pushes images — a v* tag yields vX.Y.Z + :<short-sha> and tags stable; a push to main yields latest + :<short-sha>. The workflow tags stable on v* tag builds, so an unset STRATUM_TAG falls back to the last release instead of an untracked main build. Operator sets STRATUM_TAG to the audited short SHA or release tag in Coolify env vars; webhook pulls and swaps. Rollback: set STRATUM_TAG to the previous SHA (never :latest).
 #
 # The compose_config_prod gate validates every interpolated variable resolves from
 # .env.example:
@@ -47,7 +45,7 @@ x-app-environment: &app-environment
 
 services:
   app:
-    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}
     restart: unless-stopped
     environment: *app-environment
     depends_on:
@@ -65,7 +63,7 @@ services:
       start_period: 40s
 
   horizon:
-    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}
     restart: unless-stopped
     entrypoint: ["php"]
     command: ["artisan", "horizon"]
@@ -86,7 +84,7 @@ services:
       start_period: 40s
 
   scheduler:
-    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}
     restart: unless-stopped
     entrypoint: ["php"]
     command: ["artisan", "schedule:work"]
@@ -108,7 +106,7 @@ services:
 
   # one-shot release step — migrates once per stack-up; app roles start only after it completes successfully
   migrate:
-    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}
+    image: ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}
     restart: "no"
     entrypoint: ["php"]
     command: ["artisan", "migrate", "--force"]

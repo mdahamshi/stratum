@@ -51,7 +51,7 @@ Full walkthrough: https://storvanta.app/start/quick-start
 
 ## Releases
 
-SemVer tags (e.g. `v0.1.0`) on `main` are the release registry. The Actions docker workflow builds images tagged `vX.Y.Z`, `latest`, and a short SHA; deploys pin `STRATUM_TAG`.
+SemVer tags (e.g. `v0.1.0`) on `main` are the release registry. The Actions docker workflow builds images tagged `vX.Y.Z`, `stable`, `latest`, and a short SHA; deploys pin `STRATUM_TAG`.
 
 ## Contributing
 

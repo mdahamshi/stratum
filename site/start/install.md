@@ -76,7 +76,7 @@ docker compose up -d
 
 ### Prod variant
 
-`docker-compose.prod.yml` is identical except it pulls the image instead of building it — `ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-latest}`, no `build` key (`docker-compose.prod.yml:50`). The promote flow described in the file: Jenkins pushes `:latest` and `:<short-sha>` to GHCR; the operator sets `STRATUM_TAG` to the audited short SHA; rollback is setting it to the previous SHA (`docker-compose.prod.yml:14-16`). Validate with `docker compose -f docker-compose.prod.yml --env-file .env.example config --quiet` (`docker-compose.prod.yml:19-20`).
+`docker-compose.prod.yml` is identical except it pulls the image instead of building it — `ghcr.io/${GHCR_REPO}:${STRATUM_TAG:-stable}`, no `build` key (`docker-compose.prod.yml:48`). The GitHub Actions docker workflow (`.github/workflows/docker.yml`) builds and pushes images: a `v*` tag yields `vX.Y.Z` + a short SHA and tags `stable`; a push to `main` yields `latest` + a short SHA. `stable` follows releases only, so an unset `STRATUM_TAG` falls back to the last release instead of an untracked main build (`docker-compose.prod.yml:14`). The operator sets `STRATUM_TAG` to the audited short SHA or release tag; rollback is setting it to the previous SHA (never `:latest`). Validate with `docker compose -f docker-compose.prod.yml --env-file .env.example config --quiet` (`docker-compose.prod.yml:16-18`).
 
 ## What is NOT finished here
 
