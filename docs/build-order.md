@@ -1315,3 +1315,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-19 task-1291 Repoint every repo and GHCR reference to the storvanta organization
 - 2026-12-19 task-1292 Stage A audit: page inventory, conventions, doc verification (docs/design-system/audit-findings.md)
 - 2026-12-19 task-1293 Stage A brand identity: foundation, logo, color system, homepage annex (docs/design-system/brand-identity.md)
+- 2026-12-19 task-1294 Stage A design tokens + typography (docs/design-system/design-tokens.md, typography.md)
