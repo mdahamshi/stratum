@@ -1317,3 +1317,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-19 task-1293 Stage A brand identity: foundation, logo, color system, homepage annex (docs/design-system/brand-identity.md)
 - 2026-12-19 task-1294 Stage A design tokens + typography (docs/design-system/design-tokens.md, typography.md)
 - 2026-12-19 task-1295 Stage A component catalog (docs/design-system/components.md)
+- 2026-12-19 task-1296 Stage A layout standards + page guidelines (docs/design-system/layouts.md, page-guidelines.md)
