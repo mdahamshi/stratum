@@ -129,7 +129,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${SERVICE_PASSWORD_64_REDIS}"]
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a '${SERVICE_PASSWORD_64_REDIS}' --no-auth-warning ping"]
       interval: 10s
       timeout: 5s
       retries: 5
