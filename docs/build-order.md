@@ -1312,3 +1312,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-19 task-1288 Guard the duplicated x-app-environment anchor across the two compose files with a pest test
 - 2026-12-19 task-1289 Default the prod image fallback to :stable and tag stable on release builds
 - 2026-12-19 task-1290 Make the redis healthchecks verify auth
+- 2026-12-19 task-1291 Repoint every repo and GHCR reference to the storvanta organization

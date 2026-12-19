@@ -128,7 +128,7 @@ Brand decisions are settled - do not re-litigate. Interactive elements are Acces
 
 ### Issue tracker
 
-GitHub Issues at `https://github.com/mdahamshi/stratum/issues` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues at `https://github.com/storvanta/stratum/issues` via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

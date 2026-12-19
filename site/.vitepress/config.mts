@@ -1,7 +1,7 @@
 import { defineConfig, type HeadConfig } from 'vitepress'
 import { withMermaid } from 'vitepress-plugin-mermaid'
 
-const repoEditBase = 'https://github.com/mdahamshi/stratum/edit/main/site'
+const repoEditBase = 'https://github.com/storvanta/stratum/edit/main/site'
 
 const docsOrigin = 'https://storvanta.app'
 
@@ -69,7 +69,7 @@ export default withMermaid(
     },
     themeConfig: {
       logo: '/logo.svg',
-      socialLink: { icon: 'github', link: 'https://github.com/mdahamshi/stratum' },
+      socialLink: { icon: 'github', link: 'https://github.com/storvanta/stratum' },
       nav: [
         { text: 'Home', link: '/' },
         { text: 'Docs', link: '/start/what-is-storvanta' },

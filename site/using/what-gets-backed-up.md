@@ -31,4 +31,4 @@ Storage whose bytes live on another host — NFS, NFSv4, CIFS, SMB2/SMB3, 9P, vi
 ## See also
 
 - [Shared mounts](/concepts/shared-mounts) — the shared-mount mechanism and policy resolver
-- Spec sources (summarized): [docs/classification-model.md](https://github.com/mdahamshi/stratum/blob/main/docs/classification-model.md), [docs/backup-model.md](https://github.com/mdahamshi/stratum/blob/main/docs/backup-model.md), [docs/roadmap.md](https://github.com/mdahamshi/stratum/blob/main/docs/roadmap.md)
+- Spec sources (summarized): [docs/classification-model.md](https://github.com/storvanta/stratum/blob/main/docs/classification-model.md), [docs/backup-model.md](https://github.com/storvanta/stratum/blob/main/docs/backup-model.md), [docs/roadmap.md](https://github.com/storvanta/stratum/blob/main/docs/roadmap.md)

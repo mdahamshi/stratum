@@ -2,7 +2,7 @@
 
 ## 15f — Deploy = Human Gate
 
-Images are built and pushed by the **GitHub Actions docker workflow** (`.github/workflows/docker.yml`): a `v*` tag produces `ghcr.io/mdahamshi/stratum:vX.Y.Z` plus a short-SHA tag and `stable`, and a push to `main` produces `latest` plus a short-SHA tag. **Jenkins is PARKED as of 2026-11-22** — its config is kept, not deleted, but it is no longer the build lane. Deploy is a **deliberate manual promote**, not an auto-deploy on merge. Two paths:
+Images are built and pushed by the **GitHub Actions docker workflow** (`.github/workflows/docker.yml`): a `v*` tag produces `ghcr.io/storvanta/stratum:vX.Y.Z` plus a short-SHA tag and `stable`, and a push to `main` produces `latest` plus a short-SHA tag. **Jenkins is PARKED as of 2026-11-22** — its config is kept, not deleted, but it is no longer the build lane. Deploy is a **deliberate manual promote**, not an auto-deploy on merge. Two paths:
 
 ### First-rehearsal (Docker Compose resource + build-on-host)
 
@@ -24,7 +24,7 @@ Images are built and pushed by the **GitHub Actions docker workflow** (`.github/
 ### Steady-state (GHCR promote)
 
 - Coolify resource type: **Docker Compose** pointing at `docker-compose.prod.yml` in the repo.
-- The **GitHub Actions docker workflow** builds and pushes the image: a `v*` tag yields `ghcr.io/mdahamshi/stratum:vX.Y.Z` plus a short-SHA tag and `stable`, and a push to `main` yields `latest` plus a short-SHA tag. The promote mechanics carry over verbatim (audit a build, promote via `STRATUM_TAG` to the audited short SHA or the released tag, rollback to the previous tag). `STRATUM_TAG` unset falls back to `stable` (the last release); rollback still never references `:latest`.
+- The **GitHub Actions docker workflow** builds and pushes the image: a `v*` tag yields `ghcr.io/storvanta/stratum:vX.Y.Z` plus a short-SHA tag and `stable`, and a push to `main` yields `latest` plus a short-SHA tag. The promote mechanics carry over verbatim (audit a build, promote via `STRATUM_TAG` to the audited short SHA or the released tag, rollback to the previous tag). `STRATUM_TAG` unset falls back to `stable` (the last release); rollback still never references `:latest`.
 - Operator sets `STRATUM_TAG` in Coolify env vars to the short SHA of the audited build (promote) or the previous SHA (rollback).
 - Coolify webhook pulls the tagged image and swaps containers.
 - The prod sidebar version displays the promoted image tag (`STRATUM_TAG`); the first-rehearsal/dev resource falls back to Coolify's `SOURCE_COMMIT` (shortened to 7 characters when it is a full SHA).
@@ -84,3 +84,7 @@ In both cases, the concrete `:<short-sha>` tag pushed by `docker-build-push.sh` 
 | **scheduler** | Scheduled tasks | `schedule:work` |
 | **postgres** | Primary data store | — |
 | **redis** | Queue broker + cache | — |
+
+## 2026-12-19 org move
+
+The repo moved to the `storvanta` GitHub organization. Images publish to `ghcr.io/storvanta/stratum` from now on; a first publish creates a new GHCR package that defaults to **private** - flip it to public (or give the Coolify `read:packages` credential access to the new org's package) before anything relies on anonymous pulls, and update `GHCR_REPO` in Coolify to `storvanta/stratum`. The old `ghcr.io/mdahamshi/stratum` package keeps its archived images and stops receiving new builds.

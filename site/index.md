@@ -16,7 +16,7 @@ hero:
     - text: How it works
       link: /start/what-is-storvanta
     - text: GitHub
-      link: https://github.com/mdahamshi/stratum
+      link: https://github.com/storvanta/stratum
 features:
   - title: Classify before you back up
     details: 'Storvanta classifies every Docker volume and bind mount as persistent, regeneratable, derived, or not-backable before a backup plan is built, so you know exactly what''s included.'
@@ -78,7 +78,7 @@ flowchart LR
 ## Quick start
 
 ```bash
-git clone https://github.com/mdahamshi/stratum.git
+git clone https://github.com/storvanta/stratum.git
 cd stratum
 docker compose up -d
 ```
@@ -102,5 +102,5 @@ Early v0.1 — see [known limitations](/known-limitations).
 ## CTA
 
 - [Docs](/start/what-is-storvanta)
-- [GitHub](https://github.com/mdahamshi/stratum) (invite a star)
-- [roadmap](https://github.com/mdahamshi/stratum/tree/main/docs/roadmap.md)
+- [GitHub](https://github.com/storvanta/stratum) (invite a star)
+- [roadmap](https://github.com/storvanta/stratum/tree/main/docs/roadmap.md)

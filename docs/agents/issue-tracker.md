@@ -1,16 +1,16 @@
 # Issue Tracker
 
-Issues for this repo live in GitHub Issues at `https://github.com/mdahamshi/stratum/issues`
-(repo `mdahamshi/stratum`).
+Issues for this repo live in GitHub Issues at `https://github.com/storvanta/stratum/issues`
+(repo `storvanta/stratum`).
 
 ## How to read and write issues
 
 Use the `gh` CLI (authenticated via `gh auth login`):
 
-- **Create:** `gh issue create --repo mdahamshi/stratum --title "..." --body "..." --label "needs-triage"`
-- **List open:** `gh issue list --repo mdahamshi/stratum --state open`
-- **View:** `gh issue view <number> --repo mdahamshi/stratum`
-- **Comment:** `gh issue comment <number> --repo mdahamshi/stratum --body "..."`
+- **Create:** `gh issue create --repo storvanta/stratum --title "..." --body "..." --label "needs-triage"`
+- **List open:** `gh issue list --repo storvanta/stratum --state open`
+- **View:** `gh issue view <number> --repo storvanta/stratum`
+- **Comment:** `gh issue comment <number> --repo storvanta/stratum --body "..."`
 
 Labels are resolved by name against the `triage-labels.md` mapping before being
 passed to `--label`. The five canonical labels are `needs-triage`, `needs-info`,

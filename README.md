@@ -12,7 +12,7 @@
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Docs](https://img.shields.io/badge/storvanta.app-blue)](https://storvanta.app)
-[![CI](https://github.com/mdahamshi/stratum/actions/workflows/ci.yml/badge.svg)](https://github.com/mdahamshi/stratum/actions/workflows/ci.yml)
+[![CI](https://github.com/storvanta/stratum/actions/workflows/ci.yml/badge.svg)](https://github.com/storvanta/stratum/actions/workflows/ci.yml)
 
 ## What is Storvanta
 
@@ -29,7 +29,7 @@ It connects to your servers over SSH (never as root), discovers every Docker vol
 | **Where backups go** | Any S3-compatible destination: S3, B2, R2, Wasabi, MinIO, Hetzner, RustFS — whatever restic already speaks ([backup model](https://storvanta.app/reference/config-and-env)) |
 | **How it runs** | SSH-only in v1 — one `ServerExecutor` abstraction, no agent, no live Proxmox API ([execution seam](https://storvanta.app/architecture/server-executor)) |
 | **How recovery is proved** | Restores land in a fresh location next to the original, never in-place; a weekly/on-demand verified restore produces the Recovery Score ([Recovery Score](https://storvanta.app/trust/recovery-score)) |
-| **What it is not** | Not a PaaS, not a restic GUI, not a Proxmox competitor, not a managed control plane ([roadmap](https://github.com/mdahamshi/stratum/tree/main/docs/roadmap.md)) |
+| **What it is not** | Not a PaaS, not a restic GUI, not a Proxmox competitor, not a managed control plane ([roadmap](https://github.com/storvanta/stratum/tree/main/docs/roadmap.md)) |
 
 <p align="center">
   <img src="site/public/screenshots/dashboard.png" alt="Storvanta dashboard — backup savings, server and run status, and the last verified restore at a glance" width="720">
@@ -42,7 +42,7 @@ It connects to your servers over SSH (never as root), discovers every Docker vol
 ## Quick start
 
 ```bash
-git clone https://github.com/mdahamshi/stratum.git
+git clone https://github.com/storvanta/stratum.git
 cd stratum
 docker compose up -d
 ```
