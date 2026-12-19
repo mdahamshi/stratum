@@ -1319,3 +1319,4 @@ points you to for this task."* Then name the specific item below. Implement the 
 - 2026-12-19 task-1295 Stage A component catalog (docs/design-system/components.md)
 - 2026-12-19 task-1296 Stage A layout standards + page guidelines (docs/design-system/layouts.md, page-guidelines.md)
 - 2026-12-19 task-1297 Stage A interaction and accessibility standards (docs/design-system/interaction-patterns.md)
+- 2026-12-19 task-1298 Stage A closing index (docs/design-system/README.md)
